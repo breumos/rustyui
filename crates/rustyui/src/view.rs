@@ -1,6 +1,6 @@
 //! Turning values into something on the screen: views, children and text.
 
-use crate::{runtime::Slot, widgets::text::text};
+use crate::{mount::Slot, widgets::text::text};
 use gpui::{AnyElement, IntoElement, SharedString};
 use std::{
     collections::HashMap,

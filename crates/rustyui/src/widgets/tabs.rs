@@ -4,7 +4,7 @@ use super::{
     cover::cover,
     shared::{Tone, native, pressable, use_native, visual_text},
 };
-use crate::{AnyView, Bind, IntoText, Read, THEME, View, raw, runtime::mount_fn, view::for_tuples};
+use crate::{AnyView, Bind, IntoText, Read, THEME, View, mount::mount_fn, raw, view::for_tuples};
 use gpui::{
     FocusHandle, InteractiveElement, ParentElement, Role, StatefulInteractiveElement, Styled, div,
     prelude::FluentBuilder, px,

@@ -1,6 +1,8 @@
 //! Opening the window of an app.
 
-use crate::{Read, THEME, Theme, View, icons::IconAssets, runtime, widgets::feedback::toast_layer};
+use crate::{
+    Read, THEME, Theme, View, icons::IconAssets, mount, runtime, widgets::feedback::toast_layer,
+};
 use gpui::{
     App, AppContext, Bounds, Context, Entity, Global, InteractiveElement, IntoElement,
     ParentElement, Render, SharedString, Styled, TitlebarOptions, Window, WindowBounds,
@@ -156,8 +158,8 @@ impl Render for WindowRoot {
             .bg(theme.background.hsla())
             .text_color(theme.text.hsla())
             .text_size(px(14.))
-            .child(runtime::mount_fn(move |_, _| root()).0)
-            .child(runtime::mount_fn(|_, _| toast_layer()).0)
+            .child(mount::mount_fn(move |_, _| root()).0)
+            .child(mount::mount_fn(|_, _| toast_layer()).0)
             .child(tooltip_overlay(cx))
     }
 }

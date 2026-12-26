@@ -7,11 +7,8 @@
 //! User code (builders, comparisons, destructors) may call back into the runtime, so it never runs
 //! while [`RUNTIME`] is borrowed.
 
-use crate::{AnyView, Callback, State};
-use gpui::{
-    AnyElement, App, AppContext, AsyncApp, Bounds, Context, Element, ElementId, Entity, EntityId,
-    GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels, Render, Window,
-};
+use crate::{Callback, State, effects::Effect};
+use gpui::{App, AsyncApp, EntityId};
 use std::{
     any::Any,
     cell::{Cell, RefCell},
@@ -19,7 +16,7 @@ use std::{
     panic::Location,
     rc::Rc,
     sync::{Mutex, PoisonError},
-    thread::{self, ThreadId},
+    thread::{self, LocalKey, ThreadId},
 };
 
 const BUSY: &str = "this value is already in use: leave the closure of with() or update() before \
@@ -36,8 +33,8 @@ const CYCLE: &str = "a derived value cannot be calculated from itself";
 static APP_THREAD: Mutex<Option<ThreadId>> = Mutex::new(None);
 
 pub(crate) type ValueId = u64;
-type TaskId = u64;
-type Place = &'static Location<'static>;
+pub(crate) type TaskId = u64;
+pub(crate) type Place = &'static Location<'static>;
 
 thread_local! {
     static RUNTIME: RefCell<Runtime> = RefCell::default();
@@ -47,8 +44,6 @@ thread_local! {
     static BUILDING: RefCell<Vec<Rc<RefCell<Memory>>>> = const { RefCell::new(Vec::new()) };
     /// The `#[hook]` calls being run, outermost first.
     static HOOKS: RefCell<Vec<Place>> = const { RefCell::new(Vec::new()) };
-    /// Collects `on_cleanup` calls while an effect runs.
-    static CLEANUPS: RefCell<Option<Vec<Cleanup>>> = const { RefCell::new(None) };
     /// The derived values that are being brought up to date, innermost last.
     static REFRESHING: RefCell<Vec<ValueId>> = const { RefCell::new(Vec::new()) };
 }
@@ -109,6 +104,29 @@ pub(crate) struct Seen {
     version: u64,
 }
 
+/// A value on one of the stacks above, taken off when this is dropped, also after a panic.
+struct Pushed<T: 'static>(&'static LocalKey<RefCell<Vec<T>>>);
+
+impl<T> Pushed<T> {
+    fn new(stack: &'static LocalKey<RefCell<Vec<T>>>, value: T) -> Self {
+        stack.with_borrow_mut(|stack| stack.push(value));
+        Self(stack)
+    }
+
+    /// Takes the value off now, to use it.
+    fn pop(self) -> Option<T> {
+        let stack = self.0;
+        std::mem::forget(self);
+        stack.with_borrow_mut(Vec::pop)
+    }
+}
+
+impl<T> Drop for Pushed<T> {
+    fn drop(&mut self) {
+        let _ = self.0.try_with(|stack| stack.borrow_mut().pop());
+    }
+}
+
 fn with_runtime<R>(f: impl FnOnce(&mut Runtime) -> R) -> R {
     RUNTIME.with(|runtime| f(&mut runtime.borrow_mut()))
 }
@@ -167,10 +185,6 @@ pub(crate) fn install(cx: &mut App) {
 pub(crate) fn app() -> AsyncApp {
     with_runtime(|runtime| runtime.app.clone()).expect(NO_APP)
 }
-
-// ---------------------------------------------------------------------------------------------
-// Values
-// ---------------------------------------------------------------------------------------------
 
 fn add_value(data: Box<dyn Any>, derived: Option<Derivation>) -> ValueId {
     with_runtime(|runtime| {
@@ -271,45 +285,21 @@ pub(crate) fn write<T: 'static, R>(id: ValueId, f: impl FnOnce(&mut T) -> R) -> 
     result
 }
 
-// ---------------------------------------------------------------------------------------------
-// Tracking
-// ---------------------------------------------------------------------------------------------
-
-/// Takes the tracker off the stack again, also when the code being tracked panics.
-struct ReaderGuard;
-
-impl ReaderGuard {
-    fn push(tracker: Option<Tracker>) -> Self {
-        READERS.with(|readers| readers.borrow_mut().push(tracker));
-        Self
-    }
-
-    fn finish(self) -> Vec<Seen> {
-        let tracker = READERS.with(|readers| readers.borrow_mut().pop());
-        std::mem::forget(self);
-        tracker.flatten().map(|t| t.seen).unwrap_or_default()
-    }
-}
-
-impl Drop for ReaderGuard {
-    fn drop(&mut self) {
-        let _ = READERS.try_with(|readers| readers.borrow_mut().pop());
-    }
-}
-
 /// Runs `f` and returns which values it read.
 fn track<R>(reader: Reader, f: impl FnOnce() -> R) -> (R, Vec<Seen>) {
-    let guard = ReaderGuard::push(Some(Tracker {
+    let tracker = Tracker {
         reader,
         seen: Vec::new(),
-    }));
+    };
+    let guard = Pushed::new(&READERS, Some(tracker));
     let result = f();
-    (result, guard.finish())
+    let seen = guard.pop().flatten().map(|tracker| tracker.seen);
+    (result, seen.unwrap_or_default())
 }
 
 /// Runs `f` without subscribing anyone to what it reads.
 pub(crate) fn untracked<R>(f: impl FnOnce() -> R) -> R {
-    let _guard = ReaderGuard::push(None);
+    let _guard = Pushed::new(&READERS, None);
     f()
 }
 
@@ -388,7 +378,7 @@ fn refresh(value: &Value, id: ValueId) -> u64 {
     let cycle = REFRESHING.with_borrow(|refreshing| refreshing.contains(&id));
     assert!(!cycle, "{CYCLE}");
     if derivation.stale.replace(false) {
-        let _guard = Refreshing::new(id);
+        let _guard = Pushed::new(&REFRESHING, id);
         let reader = Reader::Derived(id);
         let inputs = derivation.inputs.borrow().clone();
         if inputs.is_empty() || any_changed(&inputs) {
@@ -403,22 +393,6 @@ fn refresh(value: &Value, id: ValueId) -> u64 {
         }
     }
     value.version.get()
-}
-
-/// Keeps `REFRESHING` right while a derived value is brought up to date.
-struct Refreshing;
-
-impl Refreshing {
-    fn new(id: ValueId) -> Self {
-        REFRESHING.with_borrow_mut(|refreshing| refreshing.push(id));
-        Self
-    }
-}
-
-impl Drop for Refreshing {
-    fn drop(&mut self) {
-        REFRESHING.with_borrow_mut(|refreshing| refreshing.pop());
-    }
 }
 
 /// Marks everything that depends on this value. The subscriptions end here and are renewed when the
@@ -474,13 +448,9 @@ fn flush(cx: &mut App) {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// What a widget keeps between builds
-// ---------------------------------------------------------------------------------------------
-
 /// The state of one widget on the screen. It is dropped when the widget is removed.
 #[derive(Default)]
-struct Memory {
+pub(crate) struct Memory {
     entity: Option<EntityId>,
     /// One entry per `use_*` call, found by where the call stands in the source code.
     slots: HashMap<Vec<Place>, Box<dyn Any>>,
@@ -518,6 +488,25 @@ impl Drop for Memory {
     }
 }
 
+/// Builds a widget: what `build` reads and the `use_*` calls in it belong to this widget.
+pub(crate) fn build_widget<R>(
+    memory: &Rc<RefCell<Memory>>,
+    entity: EntityId,
+    build: impl FnOnce() -> R,
+) -> R {
+    {
+        let mut memory = memory.borrow_mut();
+        memory.used.clear();
+        memory.entity = Some(entity);
+    }
+    let _guard = Pushed::new(&BUILDING, memory.clone());
+    let result = track_view(entity, build);
+    for effect in &memory.borrow().effects {
+        effect.stop_if_unused();
+    }
+    result
+}
+
 fn memory() -> Rc<RefCell<Memory>> {
     BUILDING
         .with(|building| building.borrow().last().cloned())
@@ -527,21 +516,11 @@ fn memory() -> Rc<RefCell<Memory>> {
         )
 }
 
-/// Keeps `HOOKS` right while a `#[hook]` function runs.
-#[doc(hidden)]
-pub struct HookScope(());
-
-impl Drop for HookScope {
-    fn drop(&mut self) {
-        let _ = HOOKS.try_with(|hooks| hooks.borrow_mut().pop());
-    }
-}
-
 /// Everything until the scope is dropped belongs to the hook called at `place`.
 #[doc(hidden)]
-pub fn hook_scope(place: Place) -> HookScope {
-    HOOKS.with(|hooks| hooks.borrow_mut().push(place));
-    HookScope(())
+#[must_use = "the scope lasts until it is dropped"]
+pub fn hook_scope(place: Place) -> impl Sized {
+    Pushed::new(&HOOKS, place)
 }
 
 /// What the `use_*` call at `place` keeps between builds, made by `init` the first time.
@@ -573,6 +552,12 @@ pub(crate) fn slot<V: Clone + 'static>(place: Place, init: impl FnOnce() -> V) -
 pub(crate) fn owned(id: ValueId) -> ValueId {
     memory().borrow_mut().values.push(id);
     id
+}
+
+/// Stops the effect when the current widget is removed or built without it.
+pub(crate) fn owned_effect(effect: Effect) -> Effect {
+    memory().borrow_mut().effects.push(effect.clone());
+    effect
 }
 
 /// A copyable function that always calls the newest version of a callback prop.
@@ -613,83 +598,18 @@ pub fn latest<A: 'static>(name: &'static str, callback: Callback<A>) -> Latest<A
     Latest(State::from_id(id))
 }
 
-// ---------------------------------------------------------------------------------------------
-// Effects and tasks
-// ---------------------------------------------------------------------------------------------
-
-type Cleanup = Box<dyn FnOnce()>;
-
-/// One effect of a widget. It is stopped when the widget is removed or built without it.
-#[derive(Clone, Default)]
-pub(crate) struct Effect(Rc<EffectState>);
-
-#[derive(Default)]
-struct EffectState {
-    cleanups: RefCell<Vec<Cleanup>>,
-    /// Whether the build that is going on has come across it.
-    used: Cell<bool>,
-    /// Whether the effect has run, or is about to, and was not stopped since.
-    active: Cell<bool>,
+/// Until [`end_task`], the values of widgets that are removed are kept.
+pub(crate) fn start_task() -> TaskId {
+    with_runtime(|runtime| {
+        runtime.last_task += 1;
+        runtime.running_tasks.insert(runtime.last_task);
+        runtime.last_task
+    })
 }
 
-impl Effect {
-    pub(crate) fn for_widget() -> Self {
-        let effect = Self::default();
-        memory().borrow_mut().effects.push(effect.clone());
-        effect
-    }
-
-    /// Notes that this build uses the effect. Returns whether it is still active.
-    pub(crate) fn keep(&self) -> bool {
-        self.0.used.set(true);
-        self.0.active.get()
-    }
-
-    /// Runs `effect` after drawing, and before that the clean-up of the previous run.
-    pub(crate) fn start(&self, effect: impl FnOnce() + 'static) {
-        self.0.active.set(true);
-        let this = self.clone();
-        spawn(async move {
-            if this.0.active.get() {
-                this.clean_up();
-                CLEANUPS.set(Some(Vec::new()));
-                effect();
-                this.0.cleanups.replace(CLEANUPS.take().unwrap_or_default());
-            }
-        });
-    }
-
-    fn stop(&self) {
-        self.0.active.set(false);
-        self.clean_up();
-    }
-
-    /// Stops the effect after drawing if this build did not use it.
-    fn stop_if_unused(&self) {
-        if !self.0.used.take() && self.0.active.replace(false) {
-            let this = self.clone();
-            spawn(async move {
-                if !this.0.active.get() {
-                    this.clean_up();
-                }
-            });
-        }
-    }
-
-    fn clean_up(&self) {
-        let cleanups = self.0.cleanups.take();
-        cleanups.into_iter().for_each(|cleanup| cleanup());
-    }
-}
-
-#[track_caller]
-pub(crate) fn add_cleanup(cleanup: Cleanup) {
-    CLEANUPS.with_borrow_mut(|cleanups| {
-        cleanups
-            .as_mut()
-            .expect("on_cleanup only works inside use_effect")
-            .push(cleanup);
-    });
+pub(crate) fn end_task(task: TaskId) {
+    let _ = RUNTIME.try_with(|runtime| runtime.borrow_mut().running_tasks.remove(&task));
+    free_values();
 }
 
 /// Frees the values of removed widgets, except those that a running task may still use. Those are
@@ -723,234 +643,10 @@ fn free_values() {
     });
 }
 
-/// Keeps the values of widgets that are removed while a task runs.
-struct TaskGuard(TaskId);
-
-impl TaskGuard {
-    fn new() -> Self {
-        with_runtime(|runtime| {
-            runtime.last_task += 1;
-            runtime.running_tasks.insert(runtime.last_task);
-            Self(runtime.last_task)
-        })
-    }
-}
-
-impl Drop for TaskGuard {
-    fn drop(&mut self) {
-        let _ = RUNTIME.try_with(|runtime| runtime.borrow_mut().running_tasks.remove(&self.0));
-        free_values();
-    }
-}
-
-/// Runs a future on the main thread. State stays usable in it even if its widget is removed.
-pub(crate) fn spawn(future: impl Future<Output = ()> + 'static) {
-    let guard = TaskGuard::new();
-    app()
-        .spawn(async move |_| {
-            let _guard = guard;
-            future.await;
-        })
-        .detach();
-}
-
 /// How many values of removed widgets are still kept for running tasks.
 #[cfg(feature = "testing")]
 pub(crate) fn retained_values() -> usize {
     with_runtime(|runtime| runtime.retained.len())
-}
-
-// ---------------------------------------------------------------------------------------------
-// Mounting into GPUI
-// ---------------------------------------------------------------------------------------------
-
-/// The props of a widget, and how to build it from them. `#[widget]` implements this.
-#[doc(hidden)]
-pub trait Widget: Sized + 'static {
-    fn build(self, window: &mut Window, cx: &mut App) -> AnyView;
-}
-
-/// Places a widget on the screen. It gets its own state and is drawn again on its own.
-#[doc(hidden)]
-pub fn mount<W: Widget>(widget: W) -> AnyView {
-    AnyView(MountedWidget(Some(widget)).into_any_element())
-}
-
-/// Like [`mount`], for a closure, which also gets GPUI's window and context.
-///
-/// Built-in widgets use it to reach GPUI. It is also for content that is built later than its
-/// parent, such as the rows of a virtual list: without it, reads in there would not be tracked.
-pub(crate) fn mount_fn(build: impl FnOnce(&mut Window, &mut App) -> AnyView + 'static) -> AnyView {
-    struct FromFn<F>(F);
-    impl<F: FnOnce(&mut Window, &mut App) -> AnyView + 'static> Widget for FromFn<F> {
-        fn build(self, window: &mut Window, cx: &mut App) -> AnyView {
-            (self.0)(window, cx)
-        }
-    }
-    mount(FromFn(build))
-}
-
-/// The GPUI entity behind one widget on the screen.
-struct Host<W> {
-    memory: Rc<RefCell<Memory>>,
-    /// The parent passes new props each time it is drawn.
-    props: Option<W>,
-}
-
-struct BuildGuard;
-
-impl Drop for BuildGuard {
-    fn drop(&mut self) {
-        let _ = BUILDING.try_with(|building| building.borrow_mut().pop());
-    }
-}
-
-impl<W: Widget> Render for Host<W> {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let entity = cx.entity_id();
-        {
-            let mut memory = self.memory.borrow_mut();
-            memory.used.clear();
-            memory.entity = Some(entity);
-        }
-        let props = self
-            .props
-            .take()
-            .expect("the parent passes props on every build");
-        BUILDING.with(|building| building.borrow_mut().push(self.memory.clone()));
-        let _guard = BuildGuard;
-        let view = track_view(entity, || props.build(window, cx));
-        for effect in &self.memory.borrow().effects {
-            effect.stop_if_unused();
-        }
-        view.0
-    }
-}
-
-/// Finds or makes the [`Host`] for its place on the screen, and draws it there.
-struct MountedWidget<W>(Option<W>);
-
-impl<W: Widget> Element for MountedWidget<W> {
-    type RequestLayoutState = AnyElement;
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        Some(ElementId::Name(std::any::type_name::<W>().into()))
-    }
-
-    fn source_location(&self) -> Option<Place> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        id: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, AnyElement) {
-        let id = id.expect("the element has an id");
-        let host = window.with_element_state(id, |host: Option<Entity<Host<W>>>, _| {
-            let host = host.unwrap_or_else(|| {
-                cx.new(|_| Host {
-                    memory: Rc::default(),
-                    props: None,
-                })
-            });
-            (host.clone(), host)
-        });
-        host.update(cx, |host, _| host.props = self.0.take());
-        let mut element = host.into_any_element();
-        (element.request_layout(window, cx), element)
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        element: &mut AnyElement,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        element.prepaint(window, cx);
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        element: &mut AnyElement,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        element.paint(window, cx);
-    }
-}
-
-/// Gives a child its own identity, so state follows it when its siblings change.
-pub(crate) struct Slot {
-    key: ElementId,
-    child: AnyElement,
-}
-
-impl Slot {
-    pub(crate) fn new(key: impl Into<ElementId>, child: AnyElement) -> Self {
-        Self {
-            key: key.into(),
-            child,
-        }
-    }
-}
-
-impl Element for Slot {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        Some(self.key.clone())
-    }
-
-    fn source_location(&self) -> Option<Place> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        (self.child.request_layout(window, cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.child.prepaint(window, cx);
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.child.paint(window, cx);
-    }
 }
 
 #[cfg(test)]

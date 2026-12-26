@@ -2,7 +2,8 @@
 
 use crate::{
     Read, State, Write,
-    runtime::{self, Effect, Seen},
+    effects::{self, Effect},
+    runtime::{self, Seen},
 };
 use gpui::Task;
 use std::{cell::RefCell, fmt::Display, panic::Location, rc::Rc, time::Duration};
@@ -71,7 +72,7 @@ where
 {
     let (last_input, this) = runtime::slot(Location::caller(), || {
         let last_input = Rc::new(RefCell::new(None::<D>));
-        (last_input, Effect::for_widget())
+        (last_input, runtime::owned_effect(Effect::default()))
     });
     if this.keep() && last_input.borrow().as_ref() == Some(&input) {
         return;
@@ -84,7 +85,7 @@ where
 /// and when the widget is drawn without the effect.
 #[track_caller]
 pub fn on_cleanup(cleanup: impl FnOnce() + 'static) {
-    runtime::add_cleanup(Box::new(cleanup));
+    effects::add_cleanup(Box::new(cleanup));
 }
 
 /// Something that is loaded, made with [`use_resource`].
@@ -185,7 +186,7 @@ where
 /// # }
 /// ```
 pub fn spawn(work: impl Future<Output = ()> + 'static) {
-    runtime::spawn(work);
+    effects::spawn(work);
 }
 
 /// Waits inside async work: `sleep(Duration::from_secs(1)).await`.
