@@ -1,9 +1,19 @@
 //! Fields to type in.
 
 use super::shared::{field, field_box, focus_ring, native, use_native, visual_text};
-use crate::{AnyView, Bind, Callback, IntoText, View, raw};
-use gpui::{InteractiveElement, KeyDownEvent, ParentElement, StatefulInteractiveElement};
-use gpui_base::{A11yDisabledExt, TestSupportExt};
+use crate::{AnyView, Bind, Callback, IntoText, Read, THEME, View, raw};
+use gpui::{
+    App, AppContext, Context, Div, Entity, EntityInputHandler, InteractiveElement, MouseButton,
+    ParentElement, Pixels, Role, StatefulInteractiveElement, Styled, Window, px,
+};
+use gpui_base::{
+    A11yDisabledExt, TestSupportExt,
+    input::{
+        IndentInline, InputAccessibility, InputBaseState, InputEvent, InputModeKind, InputState,
+        OutdentInline, TextareaState,
+    },
+};
+use std::{cell::RefCell, mem, rc::Rc};
 
 /// A field for one line of text. The label is shown above it.
 pub fn text_field<Kind>(label: impl IntoText<Kind>, value: impl Into<Bind<String>>) -> TextField {
@@ -63,20 +73,29 @@ impl TextField {
 
 impl View for TextField {
     fn view(self) -> AnyView {
-        let role = if self.password {
-            gpui::Role::PasswordInput
-        } else {
-            gpui::Role::TextInput
-        };
-        let on_submit = self.on_submit;
-        simple_field(SimpleField {
-            role,
-            label: self.label,
-            value: self.value,
-            placeholder: self.placeholder,
-            hide_label: self.hide_label,
-            disabled: self.disabled,
-            on_enter: Box::new(move |_| on_submit.call(())),
+        native(move |window, cx| {
+            let editor = use_native(|| cx.new(|cx| InputState::new(window, cx)));
+            if editor.read(cx).presentation().is_masked() != self.password {
+                editor.update(cx, |editor, cx| {
+                    editor.set_masked(self.password, window, cx);
+                });
+            }
+            let role = if self.password {
+                Role::PasswordInput
+            } else {
+                Role::TextInput
+            };
+            let field = Field {
+                role,
+                label: self.label,
+                value: self.value,
+                placeholder: self.placeholder,
+                height: None,
+                hide_label: self.hide_label,
+                disabled: self.disabled,
+                on_submit: self.on_submit,
+            };
+            field.build(&editor, window, cx)
         })
     }
 }
@@ -131,80 +150,331 @@ impl TextArea {
 
 impl View for TextArea {
     fn view(self) -> AnyView {
-        simple_field(SimpleField {
-            role: gpui::Role::MultilineTextInput,
-            label: self.label,
-            value: self.value,
-            placeholder: self.placeholder,
-            hide_label: self.hide_label,
-            disabled: self.disabled,
-            on_enter: Box::new(|value| {
-                let mut text = value.get();
-                text.push('\n');
-                value.set(text);
-            }),
+        native(move |window, cx| {
+            let editor = use_native(|| cx.new(|cx| TextareaState::new(window, cx)));
+            let lines = window.line_height() * self.rows.max(1);
+            let field = Field {
+                role: Role::MultilineTextInput,
+                label: self.label,
+                value: self.value,
+                placeholder: self.placeholder,
+                height: Some(lines + 2. * (AREA_PADDING + px(1.))),
+                hide_label: self.hide_label,
+                disabled: self.disabled,
+                on_submit: Callback::default(),
+            };
+            field.build(&editor, window, cx)
         })
     }
 }
 
-type OnEnter = Box<dyn Fn(&Bind<String>)>;
+/// Above and below the text of a `text_area`.
+const AREA_PADDING: Pixels = px(5.);
 
-/// A stand-in until the fields use `gpui-base`'s editor: typing at the end, Backspace and Enter.
-struct SimpleField {
-    role: gpui::Role,
+/// What both fields have in common.
+struct Field {
+    role: Role,
     label: String,
     value: Bind<String>,
     placeholder: String,
+    /// The outer height of a field with several lines.
+    height: Option<Pixels>,
     hide_label: bool,
     disabled: bool,
-    on_enter: OnEnter,
+    on_submit: Callback,
 }
 
-fn simple_field(props: SimpleField) -> AnyView {
-    native(move |_, cx| {
-        let focus = use_native(|| cx.focus_handle().tab_stop(true));
-        let SimpleField {
-            value, on_enter, ..
-        } = props;
-        let content = value.get();
-        let shown = match (props.role, content.is_empty()) {
-            (_, true) => props.placeholder.clone(),
-            (gpui::Role::PasswordInput, _) => "*".repeat(content.chars().count()),
-            _ => content.clone(),
-        };
-
-        let mut input = field_box(props.disabled)
-            .id("field")
-            .role(props.role)
-            .aria_label(props.label.clone())
-            .aria_value(content)
-            .aria_placeholder(props.placeholder)
-            .test_support()
-            .child(visual_text(&shown));
-        if !props.disabled {
-            input = input
-                .track_focus(&focus)
-                .focus(focus_ring)
-                .on_click(move |_, window, cx| window.focus(&focus, cx))
-                .on_key_down(move |event, _, _| edit(&value, event, &on_enter));
+impl Field {
+    fn build<M: InputModeKind>(
+        self,
+        editor: &Entity<InputBaseState<M>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyView {
+        let sync = use_native(|| {
+            Rc::new(RefCell::new(Sync {
+                bind: self.value.clone(),
+                on_submit: Callback::default(),
+                bound: String::new(),
+                typed: String::new(),
+            }))
+        });
+        {
+            let mut sync = sync.borrow_mut();
+            sync.bind = self.value.clone();
+            sync.on_submit = self.on_submit.clone();
         }
-        raw(field(
-            &props.label,
-            props.hide_label,
-            input.a11y_disabled(props.disabled),
-        ))
-    })
-}
+        use_native(|| {
+            let sync = sync.clone();
+            let react = move |editor: Entity<_>, event: &_, window: &mut Window, cx: &mut App| {
+                match event {
+                    InputEvent::Change => typed(&sync, &editor, cx),
+                    InputEvent::PressEnter { .. } => {
+                        let on_submit = sync.borrow().on_submit.clone();
+                        on_submit.call(());
+                        // An input method can insert text before the next drawing. That must not
+                        // bring back what `on_submit` cleared.
+                        show_bound(&sync, &editor, window, cx);
+                    }
+                    InputEvent::Focus | InputEvent::Blur => {}
+                }
+            };
+            Rc::new(window.subscribe(editor, cx, react))
+        });
+        show_bound(&sync, editor, window, cx);
 
-fn edit(value: &Bind<String>, event: &KeyDownEvent, on_enter: &dyn Fn(&Bind<String>)) {
-    let mut text = value.get();
-    match (event.keystroke.key.as_str(), &event.keystroke.key_char) {
-        ("enter", _) => return on_enter(value),
-        ("backspace", _) => {
-            text.pop();
+        if self.disabled {
+            return self.build_disabled(editor, cx);
         }
-        ("tab", _) | (_, None) => return,
-        (_, Some(typed)) => text.push_str(typed),
+
+        editor.update(cx, |editor, cx| {
+            if *editor.presentation().placeholder() != self.placeholder {
+                editor.set_placeholder(self.placeholder.clone(), window, cx);
+            }
+            editor.set_accessibility(
+                InputAccessibility::new(Some(self.role))
+                    .with_label(Some(self.label.clone().into()))
+                    .with_placeholder(Some(self.placeholder.clone().into()))
+                    .with_value_exposed(self.role != Role::PasswordInput),
+            );
+        });
+
+        let mut frame = self.frame().cursor_text().child(editor.clone());
+        if editor
+            .read(cx)
+            .presentation()
+            .focus_handle()
+            .is_focused(window)
+        {
+            let style = frame.style();
+            *style = focus_ring(mem::take(style));
+        }
+        if self.height.is_some() {
+            // The editor would indent. Tab has to leave the field, or the keyboard is stuck in it.
+            frame = frame
+                .capture_action(|_: &IndentInline, window, cx| move_focus("root::Tab", window, cx))
+                .capture_action(|_: &OutdentInline, window, cx| {
+                    move_focus("root::TabPrev", window, cx);
+                });
+        }
+
+        let editor = editor.clone();
+        let field = field(&self.label, self.hide_label, frame).on_mouse_down(
+            MouseButton::Left,
+            move |_, window, cx| {
+                // A click on the text itself has already been handled.
+                if !window.default_prevented() {
+                    editor.update(cx, |editor, cx| editor.focus(window, cx));
+                    window.prevent_default();
+                }
+            },
+        );
+        raw(field)
     }
-    value.set(text);
+
+    /// The editor cannot be skipped by Tab or tell screen readers that it is disabled, so a
+    /// disabled field only shows the text.
+    fn build_disabled<M: InputModeKind>(
+        self,
+        editor: &Entity<InputBaseState<M>>,
+        cx: &App,
+    ) -> AnyView {
+        let value = editor.read(cx).value().to_string();
+        let is_password = self.role == Role::PasswordInput;
+        let mut shown = if value.is_empty() {
+            visual_text(&self.placeholder).text_color(THEME.get().muted_text.hsla())
+        } else if is_password {
+            visual_text(&"•".repeat(value.chars().count()))
+        } else {
+            visual_text(&value)
+        };
+        let mut frame = self
+            .frame()
+            .id("field")
+            .role(self.role)
+            .aria_label(self.label.clone())
+            .aria_placeholder(self.placeholder.clone());
+        if !is_password {
+            frame = frame.aria_value(value);
+        }
+        if self.height.is_some() {
+            shown = shown.w_full();
+            frame = frame.overflow_y_scroll();
+        } else {
+            shown = shown.whitespace_nowrap();
+            frame = frame.overflow_hidden();
+        }
+        let frame = frame.test_support().child(shown).a11y_disabled(true);
+        raw(field(&self.label, self.hide_label, frame))
+    }
+
+    fn frame(&self) -> Div {
+        let frame = field_box(self.disabled).flex_none();
+        match self.height {
+            Some(height) => frame.items_start().h(height).py(AREA_PADDING),
+            None => frame,
+        }
+    }
+}
+
+fn move_focus(action: &str, window: &mut Window, cx: &mut App) {
+    cx.stop_propagation();
+    let action = cx
+        .build_action(action, None)
+        .expect("`gpui-base` moves the focus with this action");
+    window.dispatch_action(action, cx);
+}
+
+/// Keeps the bound value and the text of the editor the same.
+///
+/// Each side is compared with what it was when they last agreed. So the bound value only replaces
+/// the text if someone else changed it, and never because a drawing came between two keys or
+/// during the composition of a letter, which the editor does not report until it is complete.
+struct Sync {
+    bind: Bind<String>,
+    on_submit: Callback,
+    bound: String,
+    /// Not always equal to `bound`: a field for one line leaves out line breaks.
+    typed: String,
+}
+
+/// The editor changed: passes its text to the bound value.
+fn typed<M: InputModeKind>(sync: &RefCell<Sync>, editor: &Entity<InputBaseState<M>>, cx: &App) {
+    let text = editor.read(cx).value().to_string();
+    let bind = {
+        let mut sync = sync.borrow_mut();
+        if sync.typed == text {
+            return;
+        }
+        sync.typed.clone_from(&text);
+        sync.bound.clone_from(&text);
+        sync.bind.clone()
+    };
+    bind.set(text);
+}
+
+/// Passes the bound value to the editor, if it changed.
+fn show_bound<M: InputModeKind>(
+    sync: &RefCell<Sync>,
+    editor: &Entity<InputBaseState<M>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let bind = sync.borrow().bind.clone();
+    let value = bind.get();
+    if sync.borrow().bound == value {
+        return;
+    }
+    let typed = editor.update(cx, |editor, cx| {
+        replace_text(editor, &value, window, cx);
+        editor.value().to_string()
+    });
+    let mut sync = sync.borrow_mut();
+    sync.bound = value;
+    sync.typed = typed;
+}
+
+fn replace_text<M: InputModeKind>(
+    editor: &mut InputBaseState<M>,
+    new: &str,
+    window: &mut Window,
+    cx: &mut Context<InputBaseState<M>>,
+) {
+    let old = editor.value();
+    if old == new {
+        return;
+    }
+    if !editor.presentation().focus_handle().is_focused(window) {
+        // Starts over, also with undo: the field may show another record now.
+        editor.set_value(new.to_string(), window, cx);
+        return;
+    }
+
+    // Someone is typing here. Changing only what is different keeps their place and undo.
+    let caret = moved_caret(&old, new, editor.cursor());
+    let start = common_start(old.chars(), new.chars());
+    let (old_rest, new_rest) = (&old[start..], &new[start..]);
+    let end = common_start(old_rest.chars().rev(), new_rest.chars().rev());
+    let utf16 = |text: &str| text.encode_utf16().count();
+    let first = utf16(&old[..start]);
+    let last = first + utf16(&old_rest[..old_rest.len() - end]);
+    let changed = &new_rest[..new_rest.len() - end];
+    editor.replace_text_in_range(Some(first..last), changed, window, cx);
+    if editor.cursor() != caret {
+        editor.set_selected_range(caret..caret, cx);
+    }
+}
+
+/// How many bytes are the same at the start.
+fn common_start(a: impl Iterator<Item = char>, b: impl Iterator<Item = char>) -> usize {
+    a.zip(b)
+        .take_while(|(a, b)| a == b)
+        .map(|(letter, _)| letter.len_utf8())
+        .sum()
+}
+
+/// Where the caret belongs after a text was changed from outside: before the same text, else
+/// after the same text. The editor rounds it down to a whole letter.
+fn moved_caret(old: &str, new: &str, caret: usize) -> usize {
+    let (before, after) = old.split_at(caret);
+    if new.ends_with(after) {
+        new.len() - after.len()
+    } else if new.starts_with(before) {
+        caret
+    } else {
+        caret.min(new.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Atom, Write, atom, testing};
+    use gpui::VisualContext;
+
+    static NAME: Atom<String> = atom(String::new);
+    static OTHER: Atom<u32> = atom(|| 0);
+
+    thread_local! {
+        static EDITOR: RefCell<Option<Entity<InputState>>> = const { RefCell::new(None) };
+    }
+
+    // In here because only the operating system can start a composition, not `testing`.
+    // Bug: a drawing during composition removes the letters that are not final yet.
+    #[test]
+    fn a_drawing_does_not_interrupt_an_input_method() {
+        fn page() -> AnyView {
+            native(|window, cx| {
+                let _ = OTHER.get();
+                let editor = use_native(|| cx.new(|cx| InputState::new(window, cx)));
+                EDITOR.set(Some(editor.clone()));
+                let field = Field {
+                    role: Role::TextInput,
+                    label: "Name".into(),
+                    value: (&NAME).into(),
+                    placeholder: String::new(),
+                    height: None,
+                    hide_label: false,
+                    disabled: false,
+                    on_submit: Callback::default(),
+                };
+                field.build(&editor, window, cx)
+            })
+        }
+        let mut app = testing::open(page);
+        app.click("Name");
+        let editor = EDITOR.take().unwrap();
+        app.context()
+            .update_window_entity(&editor, |editor, window, cx| {
+                editor.replace_and_mark_text_in_range(None, "か", None, window, cx);
+            });
+        app.change(|| OTHER.set(1));
+        assert_eq!(app.get("Name").value.as_deref(), Some("か"));
+
+        app.context()
+            .update_window_entity(&editor, |editor, window, cx| {
+                editor.replace_text_in_range(None, "蚊", window, cx);
+            });
+        app.change(|| assert_eq!(NAME.get(), "蚊"));
+    }
 }
