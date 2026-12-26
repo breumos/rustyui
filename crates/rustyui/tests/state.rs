@@ -286,3 +286,51 @@ fn a_cycle_that_appears_later_stops() {
     let mut app = testing::open(|| text(&RIGHT));
     app.change(|| LOOP.set(true));
 }
+
+fn count_up(n: State<u32>) {
+    spawn(async move {
+        sleep(Duration::from_secs(1)).await;
+        n.update(|n| *n += 1);
+        log(f!("clock {n}"));
+        count_up(n);
+    });
+}
+
+#[widget]
+fn clock() -> impl View {
+    let seconds = use_state(0);
+    let saving = use_state(true);
+    use_effect(seconds, count_up);
+    let save = move || {
+        spawn(async move {
+            sleep(Duration::from_secs(1)).await;
+            spawn(async move {
+                sleep(Duration::from_secs(1)).await;
+                saving.set(false);
+                log(f!("saving {saving}"));
+            });
+        });
+    };
+    button("save").on_press(save)
+}
+
+#[widget]
+fn clock_page() -> impl View {
+    let show = use_state(true);
+    column((
+        when(show.get(), clock),
+        button("leave").on_press(move || show.set(false)),
+    ))
+}
+
+// Bug: a task that was started by a task stopped the app once its widget was gone.
+#[test]
+fn a_task_started_by_a_task_can_use_state_after_its_widget_is_gone() {
+    logged();
+    let mut app = testing::open(clock_page);
+    app.click("save");
+    app.click("leave");
+    app.advance(Duration::from_secs(1));
+    app.advance(Duration::from_secs(1));
+    assert_eq!(logged(), ["clock 1", "clock 2", "saving false"]);
+}

@@ -95,13 +95,13 @@ impl Drop for TaskGuard {
     }
 }
 
-/// Runs a future on the main thread. State stays usable in it even if its widget is removed.
+/// Runs a future on the main thread. State stays usable in it, and in the tasks that it starts,
+/// even if its widget is removed.
 pub(crate) fn spawn(future: impl Future<Output = ()> + 'static) {
     let guard = TaskGuard::new();
-    runtime::app()
-        .spawn(async move |_| {
-            let _guard = guard;
-            future.await;
-        })
-        .detach();
+    let work = runtime::in_scope(async move {
+        let _guard = guard;
+        future.await;
+    });
+    runtime::app().spawn(async move |_| work.await).detach();
 }

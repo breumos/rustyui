@@ -13,7 +13,9 @@ use std::{
     any::Any,
     cell::{Cell, RefCell},
     collections::{BTreeSet, HashMap, HashSet},
+    future::poll_fn,
     panic::Location,
+    pin::pin,
     rc::Rc,
     sync::{Mutex, PoisonError},
     thread::{self, LocalKey, ThreadId},
@@ -46,6 +48,8 @@ thread_local! {
     static HOOKS: RefCell<Vec<Place>> = const { RefCell::new(Vec::new()) };
     /// The derived values that are being brought up to date, innermost last.
     static REFRESHING: RefCell<Vec<ValueId>> = const { RefCell::new(Vec::new()) };
+    /// The widgets whose code is running or whose children are placed, innermost last.
+    static SCOPES: RefCell<Vec<Rc<Scope>>> = const { RefCell::new(Vec::new()) };
 }
 
 #[derive(Default)]
@@ -62,9 +66,10 @@ struct Runtime {
     flush_scheduled: bool,
     last_task: TaskId,
     running_tasks: BTreeSet<TaskId>,
-    /// Values of widgets removed since the last [`free_values`]. Clean-ups may still use them.
+    /// The values of each [`Scope`] that ended since the last [`free_values`]. Clean-ups may still
+    /// use them.
     removed: Vec<ValueId>,
-    /// Values of removed widgets, and the last task that had started when they were removed.
+    /// Values of ended scopes, and the last task that had started when they ended.
     retained: Vec<(TaskId, ValueId)>,
 }
 
@@ -448,8 +453,60 @@ fn flush(cx: &mut App) {
     }
 }
 
-/// The state of one widget on the screen. It is dropped when the widget is removed.
+/// The state of a widget and of the widgets around it. The widget holds it while it is on the
+/// screen, and so does each task that the widget started, or that such a task started.
 #[derive(Default)]
+pub(crate) struct Scope {
+    values: RefCell<Vec<ValueId>>,
+    _around: Option<Rc<Scope>>,
+}
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        let values = self.values.get_mut();
+        // The thread may be ending, and then there is nothing left to tidy up.
+        let _ = RUNTIME.try_with(|runtime| {
+            // Not freed yet: a child that is removed with this widget may clean up later than it,
+            // and use what it got from here.
+            let app = {
+                let mut runtime = runtime.borrow_mut();
+                let first = runtime.removed.is_empty() && !values.is_empty();
+                runtime.removed.append(values);
+                runtime.app.clone().filter(|_| first)
+            };
+            if let Some(app) = app {
+                app.spawn(async |_| free_values()).detach();
+            }
+        });
+    }
+}
+
+/// The widget whose code is running, if any.
+pub(crate) fn scope() -> Option<Rc<Scope>> {
+    SCOPES.with_borrow(|scopes| scopes.last().cloned())
+}
+
+/// Until the result is dropped, the code that runs belongs to the widget of `scope`.
+#[must_use = "it lasts until the guard is dropped"]
+pub(crate) fn enter(scope: &Rc<Scope>) -> impl Sized + use<> {
+    Pushed::new(&SCOPES, scope.clone())
+}
+
+/// Runs `work` as a part of the widget whose code is running now, and keeps the state of that
+/// widget until it is done.
+pub(crate) fn in_scope<F: Future>(work: F) -> impl Future<Output = F::Output> {
+    let scope = scope();
+    async move {
+        let mut work = pin!(work);
+        poll_fn(|cx| {
+            let _scope = scope.as_ref().map(enter);
+            work.as_mut().poll(cx)
+        })
+        .await
+    }
+}
+
+/// What one widget on the screen remembers. It is dropped when the widget is removed.
 pub(crate) struct Memory {
     entity: Option<EntityId>,
     /// One entry per `use_*` call, found by where the call stands in the source code.
@@ -457,13 +514,36 @@ pub(crate) struct Memory {
     used: HashSet<Vec<Place>>,
     /// The newest version of each callback prop.
     callbacks: HashMap<&'static str, ValueId>,
-    values: Vec<ValueId>,
     effects: Vec<Effect>,
+    scope: Rc<Scope>,
+}
+
+impl Memory {
+    /// For a widget that is placed inside the current [`scope`].
+    pub(crate) fn new() -> Self {
+        let scope = Scope {
+            values: RefCell::default(),
+            _around: scope(),
+        };
+        Self {
+            entity: None,
+            slots: HashMap::new(),
+            used: HashSet::new(),
+            callbacks: HashMap::new(),
+            effects: Vec::new(),
+            scope: Rc::new(scope),
+        }
+    }
+
+    pub(crate) fn scope(&self) -> Rc<Scope> {
+        self.scope.clone()
+    }
 }
 
 impl Drop for Memory {
     fn drop(&mut self) {
         for effect in &self.effects {
+            let _scope = enter(&self.scope);
             effect.stop();
         }
         // The thread may be ending, and then there is nothing left to tidy up.
@@ -472,17 +552,6 @@ impl Drop for Memory {
             let seen = entity.and_then(|id| runtime.borrow_mut().widgets.remove(&id));
             if let (Some(entity), Some(seen)) = (entity, seen) {
                 unsubscribe(Reader::Widget(entity), &seen);
-            }
-            // Not freed yet: a child that is removed with this widget may clean up later than it,
-            // and use what it got from here.
-            let app = {
-                let mut runtime = runtime.borrow_mut();
-                let first = runtime.removed.is_empty() && !self.values.is_empty();
-                runtime.removed.append(&mut self.values);
-                runtime.app.clone().filter(|_| first)
-            };
-            if let Some(app) = app {
-                app.spawn(async |_| free_values()).detach();
             }
         });
     }
@@ -550,7 +619,7 @@ pub(crate) fn slot<V: Clone + 'static>(place: Place, init: impl FnOnce() -> V) -
 
 /// Frees the value when the current widget is removed.
 pub(crate) fn owned(id: ValueId) -> ValueId {
-    memory().borrow_mut().values.push(id);
+    memory().borrow().scope.values.borrow_mut().push(id);
     id
 }
 
@@ -612,8 +681,8 @@ pub(crate) fn end_task(task: TaskId) {
     free_values();
 }
 
-/// Frees the values of removed widgets, except those that a running task may still use. Those are
-/// the values of widgets that were removed after the task started.
+/// Frees the values of scopes that ended, except those that a running task may have got from
+/// elsewhere, such as an atom. Those are the values of scopes that ended after the task started.
 fn free_values() {
     // The thread may be ending, and then there is nothing left to free.
     let _ = RUNTIME.try_with(|runtime| {

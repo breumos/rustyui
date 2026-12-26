@@ -206,8 +206,9 @@ An atom needs no variable, so it can be read inside. `use_memo` follows the atom
 `use_effect` and `use_resource` do not: pass a value as the first argument to run again when it changes.
 
 Atoms and state only work on the thread of the app. Do slow work in `std::thread::spawn`, and set the
-result from `spawn`. A task keeps the state of widgets that are removed while it runs, so repeat
-something with a new task each time instead of a loop that never ends.
+result from `spawn`. A task keeps the state of the widget it was started from and of the widgets around it, and so
+does every task that it starts. It also keeps the state of other widgets that are removed while it runs. Repeat
+something with a new task each time instead of a loop that never ends, so that the state of those others is freed.
 
 ## Custom hooks
 

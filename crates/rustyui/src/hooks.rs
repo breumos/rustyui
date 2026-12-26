@@ -133,13 +133,14 @@ where
     };
 
     let request = input.clone();
-    let task = runtime::app().spawn(async move |_| {
+    let work = runtime::in_scope(async move {
         let result = match load(request).await {
             Ok(value) => Resource::Ready(value),
             Err(error) => Resource::Failed(error.to_string()),
         };
         last_result.update(|last| *last = (number, result));
     });
+    let task = runtime::app().spawn(async move |_| work.await);
     *last_load = Some(Load {
         input,
         number,
@@ -150,8 +151,10 @@ where
 
 /// Runs async work from an event. Setting state in it is safe even after the widget is gone.
 ///
-/// For that, a task keeps the state of every widget that is removed while it runs. A task that never
-/// ends would keep it forever, so repeat something with a new task each time:
+/// For that, a task keeps the state of the widget it was started from and of the widgets around it,
+/// and so does every task that it starts. It also keeps the state of any other widget that is
+/// removed while it runs, which it may have got from an atom. A task that never ends would keep all
+/// of that forever, so repeat something with a new task each time:
 ///
 /// ```
 /// # use rustyui::prelude::*;

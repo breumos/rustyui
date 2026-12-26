@@ -2,7 +2,7 @@
 
 use crate::{
     AnyView,
-    runtime::{self, Memory, Place},
+    runtime::{self, Memory, Place, Scope},
 };
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, Element, ElementId, Entity, GlobalElementId,
@@ -57,7 +57,7 @@ impl<W: Widget> Render for Host<W> {
 struct MountedWidget<W>(Option<W>);
 
 impl<W: Widget> Element for MountedWidget<W> {
-    type RequestLayoutState = AnyElement;
+    type RequestLayoutState = (AnyElement, Rc<Scope>);
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -74,20 +74,24 @@ impl<W: Widget> Element for MountedWidget<W> {
         _: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (LayoutId, AnyElement) {
+    ) -> (LayoutId, (AnyElement, Rc<Scope>)) {
         let id = id.expect("the element has an id");
         let host = window.with_element_state(id, |host: Option<Entity<Host<W>>>, _| {
             let host = host.unwrap_or_else(|| {
                 cx.new(|_| Host {
-                    memory: Rc::default(),
+                    memory: Rc::new(RefCell::new(Memory::new())),
                     props: None,
                 })
             });
             (host.clone(), host)
         });
-        host.update(cx, |host, _| host.props = self.0.take());
+        let scope = host.update(cx, |host, _| {
+            host.props = self.0.take();
+            host.memory.borrow().scope()
+        });
+        let _scope = runtime::enter(&scope);
         let mut element = host.into_any_element();
-        (element.request_layout(window, cx), element)
+        (element.request_layout(window, cx), (element, scope))
     }
 
     fn prepaint(
@@ -95,10 +99,12 @@ impl<W: Widget> Element for MountedWidget<W> {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         _: Bounds<Pixels>,
-        element: &mut AnyElement,
+        (element, scope): &mut (AnyElement, Rc<Scope>),
         window: &mut Window,
         cx: &mut App,
     ) {
+        // The rows of a list are built in here.
+        let _scope = runtime::enter(scope);
         element.prepaint(window, cx);
     }
 
@@ -107,7 +113,7 @@ impl<W: Widget> Element for MountedWidget<W> {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         _: Bounds<Pixels>,
-        element: &mut AnyElement,
+        (element, _): &mut (AnyElement, Rc<Scope>),
         _: &mut (),
         window: &mut Window,
         cx: &mut App,

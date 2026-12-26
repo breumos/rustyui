@@ -256,7 +256,8 @@ impl TestApp {
         &mut self.context
     }
 
-    /// How many values of removed widgets are kept for running tasks. Zero when all are done.
+    /// How many values of removed widgets are kept for running tasks that they did not start. Zero
+    /// when all tasks are done.
     pub fn values_kept_for_tasks(&self) -> usize {
         runtime::retained_values()
     }

@@ -1,7 +1,11 @@
 //! Values that widgets read and events change.
 
-use crate::runtime::{self, ValueId};
-use std::{fmt, marker::PhantomData, rc::Rc};
+use crate::runtime::{self, Scope, ValueId};
+use std::{
+    fmt,
+    marker::PhantomData,
+    rc::{Rc, Weak},
+};
 
 /// A value that belongs to a widget, made with [`use_state`](crate::use_state).
 ///
@@ -257,29 +261,42 @@ impl<T: Clone> From<&'static Atom<T>> for Bind<T> {
 /// An event prop. `Callback<T>` carries a value, and a plain `Callback` carries none.
 ///
 /// Inside a `#[widget]` it is an ordinary function: `on_change(5)`.
-pub struct Callback<T = ()>(Rc<dyn Fn(T)>);
+pub struct Callback<T = ()> {
+    run: Rc<dyn Fn(T)>,
+    /// The widget that made it. A task that `run` starts keeps the state of that widget. Not held
+    /// from here, because a widget can keep a callback in its own state.
+    scope: Weak<Scope>,
+}
 
 impl<T> Callback<T> {
     /// Runs `f` with the value on each call.
     pub fn new(f: impl Fn(T) + 'static) -> Self {
-        Self(Rc::new(f))
+        Self {
+            run: Rc::new(f),
+            scope: runtime::scope().map_or_else(Weak::new, |scope| Rc::downgrade(&scope)),
+        }
     }
 
     /// Passes `value` to the function.
     pub fn call(&self, value: T) {
-        (self.0)(value);
+        let scope = self.scope.upgrade();
+        let _scope = scope.as_ref().map(runtime::enter);
+        (self.run)(value);
     }
 }
 
 impl<T> Clone for Callback<T> {
     fn clone(&self) -> Self {
-        Self(self.0.clone())
+        Self {
+            run: self.run.clone(),
+            scope: self.scope.clone(),
+        }
     }
 }
 
 /// Does nothing.
 impl<T> Default for Callback<T> {
     fn default() -> Self {
-        Self(Rc::new(|_| {}))
+        Self::new(|_| {})
     }
 }
