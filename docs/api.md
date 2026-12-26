@@ -12,7 +12,7 @@ fn counter(start: i32) -> impl View {
     let count = use_state(start);
 
     column((
-        text(format!("Count: {count}")),
+        text(f!("Count: {count}")),
         button("Add").on_press(move || count.update(|n| *n += 1)),
         button("Reset").on_press(move || count.set(start)),
     ))
@@ -39,6 +39,7 @@ fn counter(start: i32) -> impl View {
 | `<div className="flex flex-col">` | `column((...))` |
 | `const [n, setN] = useState(0)` | `let n = use_state(0);` |
 | `n`, `setN(5)`, `setN(n => n + 1)` | `n.get()`, `n.set(5)`, `n.update(\|n\| *n += 1)` |
+| `` `Hi ${user.name}` `` | `f!("Hi {user.name}")` |
 | `{open && <Panel />}` | `when(open.get(), \|\| panel())` |
 | `items.map(i => <Row key={i.id} />)` | `each(items, \|i\| i.id, \|i\| row_view(i))` |
 | `useMemo(() => f(x), [x])` | `use_memo(x, \|x\| f(x))` |
@@ -91,6 +92,20 @@ match use_resource(id, fetch_user) {
 }
 ```
 
+## Text with values
+
+`f!` works like a TypeScript template literal. Any expression can go between the braces.
+
+```rust
+text(f!("Count: {count}"))                       // state, atoms and derived values need no .get()
+text(f!("Hi {user.name}, page {page + 1}"))
+button(f!("Delete {items.len()} items"))
+text(f!("Total: ${price:.2}"))                   // $4.50: a plain dollar sign, then two decimals
+text(f!(r#"Tags: {tags.join(", ")}"#))           // r#"..."# when the text contains quotes
+```
+
+It returns a `String`, so it works anywhere text does. Write `{{` and `}}` to show braces.
+
 ## State
 
 ### `use_state`: a component and its children
@@ -126,7 +141,7 @@ static CART: Atom<Vec<Item>> = atom(|| vec![]);
 static TOTAL: Derived<u32> = derived(|| CART.with(|items| items.iter().map(|i| i.price).sum()));
 
 CART.update(|items| items.push(item));     // from any event
-text(format!("Total: {}", TOTAL.get()))    // in any component
+text(f!("Total: {TOTAL}"))    // in any component
 ```
 
 `derived` finds its own dependencies. It recalculates once per event, however many inputs changed, and
@@ -230,7 +245,7 @@ fn todo_app() -> impl View {
                 }))
                 .on_remove(move || TODOS.update(|list| list.retain(|t| t.id != id)))
         }),
-        text(format!("{} left", LEFT.get())),
+        text(f!("{LEFT} left")),
     ))
     .gap(12)
     .padding(16)
@@ -260,8 +275,8 @@ fn add_todo() -> impl View {
 fn todo_row(todo: Todo, #[prop] on_toggle: Callback, #[prop] on_remove: Callback) -> impl View {
     let mark = if todo.done { "[x]" } else { "[ ]" };
     row((
-        button(format!("{mark} {}", todo.title)).on_press(on_toggle),
-        icon_button("x", format!("Delete {}", todo.title)).on_press(on_remove),
+        button(f!("{mark} {todo.title}")).on_press(on_toggle),
+        icon_button("x", f!("Delete {todo.title}")).on_press(on_remove),
     ))
     .gap(8)
 }
@@ -278,6 +293,7 @@ fn main() {
 | Missing required prop, or no name on an icon button | Does not compile |
 | Writing to a `derived` value | Does not compile |
 | Forgetting a dependency of `use_memo`, `use_effect` or `use_resource` | Does not compile |
+| An empty or unclosed `{` in `f!` | Does not compile, and says how to fix it |
 | Using a plain list as a child | Does not compile, and suggests `each` |
 | Changing state while drawing | Stops, and says to use an event or `use_effect` |
 | Calling `use_state` in a loop | Stops, and says to make a component |
@@ -299,6 +315,7 @@ props change. That stays inside the framework, and app code does not change.
 |---|---|---|
 | Plain functions for every widget | A JSX-like macro, or `column![...]` | One way to call everything, and editor tools keep working. The cost is double parentheses around several children |
 | No context argument | `count.get(cx)` | Less to write and learn. The cost is that a write during drawing fails when run, not when compiled |
+| `f!("...")` for text with values | `format!`, or rewriting every string inside a component | `format!` accepts only plain names between braces. Rewriting strings would hide the `f!`, but the same text would print its braces outside a component |
 | State and atoms only | Also a provider | One idea less. It can be added later without breaking apps |
 | Dependencies as arguments | A dependency list | Forgetting one is impossible |
 
@@ -306,7 +323,7 @@ props change. That stays inside the framework, and app code does not change.
 
 | Part | State |
 |---|---|
-| `#[component]`, props, callbacks, children, `#[hook]` | Prototype, tested |
+| `#[component]`, props, callbacks, children, `#[hook]`, `f!` | Prototype, tested |
 | `use_state`, `bind`, `atom`, `derived`, `use_memo`, `use_effect`, `use_resource`, `spawn` | Prototype, tested |
 | `column`, `row`, `text`, `button`, `icon_button`, `checkbox`, `each`, `when` | Prototype, basic look only |
 | `text_field` | Stand-in. Selection and input methods need `gpui-base` |
