@@ -61,7 +61,7 @@ lists its methods. Apps do not need to name it, so it is not in the prelude.
 | `dialog.rs` | `dialog(bind bool, title text, children)` | Drawn over the window from wherever it is placed. Closes on Escape and on a press outside. Scrolls with the wheel and the keys, with a thin scrollbar, when it does not fit the window. Nothing behind it scrolls |
 | `feedback.rs` | `tooltip(text, child)` | Appears on hover and on keyboard focus |
 | | `toast(text)`, `toast_error(text)` | Called from an event. Leaves after 4 seconds; at most 3 show at once. Announced to screen readers |
-| `list.rs` | `list(items, key, view)` | Same arguments as `each`. `Style` methods, `.label(text)` for screen readers. Rows may differ in height. Tab goes on to the next row also when it does not show yet. With no bounded height it is 120 pixels tall. A row's own `use_state` is dropped when it scrolls away: keep lasting state in the item or an atom |
+| `list.rs` | `list(items, key, view)` | Same arguments as `each`. `Style` methods, `.label(text)` for screen readers. Rows may differ in height. Tab goes on to the next row also when it does not show yet. With no bounded height it is 120 pixels tall. A row's own `use_state` is dropped when it scrolls away, except in the row that has the keyboard, also through a dialog of that row: keep lasting state in the item or an atom |
 | `tabs.rs` | `tabs(name text, bind usize, (tab(text, \|\| view), ...))` | Arrow keys move between tabs. Only the open panel is built, so its own state resets when it is reopened. An index past the end shows the last tab |
 
 Icon names: check, x, plus, minus, search, menu, settings, trash, edit, info, warning, sun, moon,

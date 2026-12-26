@@ -179,3 +179,91 @@ fn tab_scrolls_a_row_fully_into_view() {
         );
     }
 }
+
+#[widget]
+fn person(n: usize) -> impl View {
+    let (open, name) = (use_state(false), use_state(String::new()));
+    let edit = dialog(open, "Edit", (text_field("Name", name), button("Save")));
+    column((button(("Edit ", n)).on_press(move || open.set(true)), edit))
+}
+
+#[widget]
+fn people() -> impl View {
+    list(0..100_usize, |n| *n, person).height(200)
+}
+
+// Bug: Down in the dialog of a row scrolled the list, and the row took the dialog and what was
+// typed in it away.
+#[test]
+fn the_scroll_keys_stay_in_the_dialog_of_a_row() {
+    let mut app = testing::open(people);
+    let row = app.bounds("Edit 2");
+    app.click("Edit 0");
+    app.type_text("hello");
+    app.press("down pagedown end");
+    let field = app.focused().expect("the field has the keyboard");
+    assert_eq!(field.value.as_deref(), Some("hello"));
+    app.press("escape");
+    assert_eq!(app.bounds("Edit 2"), row);
+}
+
+#[widget]
+fn person_to_delete(n: usize) -> impl View {
+    let open = use_state(false);
+    column((
+        button(("Delete ", n)).on_press(move || open.set(true)),
+        dialog(open, "Sure?", (button("Yes"), button("No"))),
+    ))
+}
+
+#[widget]
+fn far_apart() -> impl View {
+    list(0..30_usize, |n| *n, person_to_delete)
+        .gap(100)
+        .height(60)
+}
+
+// Bug: the list took Tab in the dialog of a row for one that leaves the row, and went on to the
+// next row.
+#[test]
+fn tab_stays_in_the_dialog_of_a_row() {
+    let mut app = testing::open(far_apart);
+    app.click("Delete 0");
+    let mut focus = Vec::new();
+    for keys in ["tab", "tab", "shift-tab", "shift-tab"] {
+        app.press(keys);
+        focus.extend(app.focused_name());
+    }
+    assert_eq!(focus, ["No", "Yes", "No", "Yes"]);
+}
+
+#[widget]
+fn person_in_place(n: usize) -> impl View {
+    row((
+        text_field("Name", use_state(String::new())).hide_label(),
+        button(("Save ", n)),
+    ))
+}
+
+#[widget]
+fn people_in_place() -> impl View {
+    list(0..100_usize, |n| *n, person_in_place).height(200)
+}
+
+// Bug: a row was dropped when it scrolled away while something was typed in it.
+#[test]
+fn a_row_with_the_keyboard_stays_when_it_scrolls_away() {
+    let mut app = testing::open(people_in_place);
+    app.press("tab tab");
+    app.type_text("he");
+    app.scroll("Save 2", 1000.);
+    assert!(!app.sees("Save 0"));
+    app.type_text("llo");
+    let field = app.focused().expect("the field has the keyboard");
+    assert_eq!(field.value.as_deref(), Some("hello"));
+
+    // Tab goes on from the row, which comes back for it.
+    app.press("tab");
+    assert_eq!(app.focused_name().as_deref(), Some("Save 0"));
+    assert!(app.sees("Save 0"));
+}

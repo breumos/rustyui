@@ -184,6 +184,29 @@ fn cards() -> impl View {
 }
 
 #[widget]
+fn wide_in_list() -> impl View {
+    list(0..40, |n| *n, |n| column((text(("Row ", n)), cards()))).height(100)
+}
+
+#[widget]
+fn wide_in_dialog() -> impl View {
+    let lines = each(0..60, |n| *n, |n| text(("Line ", n)));
+    dialog(use_state(true), "Cards", (cards(), lines))
+}
+
+// Bug: a sideways scroll in a list or in a dialog took the wheel, and the list stopped at it.
+#[test]
+fn the_wheel_passes_a_horizontal_scroll_in_a_list_and_in_a_dialog() {
+    for page in [|| wide_in_list().view(), || wide_in_dialog().view()] {
+        let mut app = testing::open(page);
+        let start = app.bounds("Card 3").origin;
+        app.scroll("Card 3", 10.);
+        let after = app.bounds("Card 3").origin;
+        assert_eq!((after.x, start.y - after.y), (start.x, px(10.)));
+    }
+}
+
+#[widget]
 fn field_in_wide() -> impl View {
     let name = use_state("abcdef".to_string());
     scroll((text_field("Name", name), cards())).horizontal()

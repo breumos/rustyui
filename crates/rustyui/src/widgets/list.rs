@@ -2,19 +2,20 @@
 
 use super::{
     cover::cover,
-    layout::LINE,
+    layout::{LINE, Vertical},
     shared::{RING, ROOM, focus_ring, keep_in_view, keep_wheel, native, scroll_bar, use_native},
 };
 use crate::{AnyView, IntoText, Style, View, mount::mount_fn, raw, view::ItemNames};
 use gpui::{
-    App, Bounds, DefiniteLength, Div, ElementId, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, ListAlignment, ListOffset, ListState, ParentElement, Pixels, Point, Role, Size,
+    AnyElement, App, Bounds, ContentMask, DefiniteLength, Div, Element, ElementId, FocusHandle,
+    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, KeyDownEvent, Keystroke,
+    LayoutId, ListAlignment, ListOffset, ListState, ParentElement, Pixels, Point, Role, Size,
     StatefulInteractiveElement, Styled, Window, canvas, div, prelude::FluentBuilder, px,
 };
 use gpui_base::{A11yDisabledExt, ScrollbarAxis, ScrollbarHandle, TestSupportExt};
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     fmt::Debug,
     rc::Rc,
 };
@@ -39,7 +40,8 @@ const PASSED_ROWS: usize = 20;
 ///
 /// **State in a row:** a row's own `use_state` follows the item's `key` while the row is visible.
 /// **It is dropped when the row scrolls out of view**, and starts again when the row comes back.
-/// Keep what must last in the item itself or in an atom.
+/// Only the row that has the keyboard stays, also while it is in a dialog of that row, so nothing
+/// that is being typed is lost. Keep what must last in the item itself or in an atom.
 ///
 /// Items with the same key are all drawn, and their state is told apart by their order.
 ///
@@ -103,8 +105,8 @@ impl View for List {
             let state = use_native(|| ListState::new(0, ListAlignment::Top, px(OVERDRAW)));
             let known = use_native(Known::default);
             let focus = use_native(|| cx.focus_handle().tab_stop(true));
-            let row_focus = keep_rows(&state, &known, &self.keys, &focus, window, cx);
-            tab_to_hidden_rows(&state, &self.keys, &row_focus, window, cx);
+            let row_focus = keep_rows(&state, &known, &self.keys, cx);
+            tab_to_hidden_rows(&state, &row_focus, window, cx);
 
             let (frame, gap) = sized(self.frame);
 
@@ -181,66 +183,36 @@ fn sized(mut frame: Div) -> (Div, Option<DefiniteLength>) {
     (frame, gap)
 }
 
-/// The keys of the items at the last drawing.
-type Known = Rc<RefCell<Rc<Vec<ElementId>>>>;
+/// The keys of the items at the last drawing, and the handles of their rows.
+type Known = Rc<RefCell<(Rc<Vec<ElementId>>, RowFocus)>>;
+
+/// One handle for each row, to know which row has the keyboard.
+type RowFocus = Rc<Vec<FocusHandle>>;
 
 /// Brings the list and the handles of its rows up to date with `keys`.
 fn keep_rows(
     state: &ListState,
     known: &Known,
     keys: &Rc<Vec<ElementId>>,
-    list: &FocusHandle,
-    window: &mut Window,
     cx: &mut App,
 ) -> RowFocus {
-    let old = known.replace(keys.clone());
-    update_rows(state, &old, keys);
-    let row_focus = use_native(RowFocus::default);
-    // The row that had the keyboard at the last drawing, looked for before rows that are gone are
-    // forgotten.
-    let held = use_native(Rc::<RefCell<Option<ElementId>>>::default);
-    held.replace(
-        row_focus
-            .borrow()
-            .iter()
-            .find(|(_, row)| row.contains_focused(window, cx))
-            .map(|(key, _)| key.clone()),
-    );
-    // A row that scrolls away takes its controls with it. The list then takes the keyboard, so
-    // that the scroll keys go on working. After a control that was removed or disabled, Tab goes
-    // on from where it was, as anywhere else.
-    use_native(|| {
-        let (list, held, rows) = (list.clone(), held.clone(), row_focus.clone());
-        Rc::new(
-            window.on_focus_out(&list.clone(), cx, move |_, window, cx| {
-                let lost = window
-                    .focused(cx)
-                    .is_none_or(|focused| !focused.is_rendered(window));
-                let scrolled_away = held.borrow().as_ref().is_some_and(|key| {
-                    let row = rows.borrow().get(key).cloned();
-                    row.is_some_and(|row| !row.is_rendered(window))
-                });
-                if lost && scrolled_away && list.is_rendered(window) {
-                    window.focus(&list, cx);
-                }
-            }),
-        )
-    });
-    if old != *keys {
-        let kept: HashSet<_> = keys.iter().collect();
-        row_focus.borrow_mut().retain(|key, _| kept.contains(key));
+    let mut known = known.borrow_mut();
+    let (old_keys, old_focus) = &*known;
+    if old_keys != keys {
+        let mut old: HashMap<_, _> = old_keys.iter().zip(old_focus.iter()).collect();
+        let focus = keys.iter().map(|key| {
+            let known = old.remove(key).cloned();
+            known.unwrap_or_else(|| cx.focus_handle())
+        });
+        let focus = Rc::new(focus.collect::<Vec<_>>());
+        update_rows(state, old_keys, keys, &focus);
+        *known = (keys.clone(), focus);
     }
-    row_focus
+    known.1.clone()
 }
 
 /// Listens for a Tab that has to go to a row that does not show yet.
-fn tab_to_hidden_rows(
-    state: &ListState,
-    keys: &Rc<Vec<ElementId>>,
-    row_focus: &RowFocus,
-    window: &mut Window,
-    cx: &mut App,
-) {
+fn tab_to_hidden_rows(state: &ListState, row_focus: &RowFocus, window: &mut Window, cx: &mut App) {
     // What had the keyboard when this was drawn. A Tab that something else has moved by now is
     // not looked at.
     let drawn = use_native(Rc::<RefCell<Option<FocusHandle>>>::default);
@@ -248,7 +220,6 @@ fn tab_to_hidden_rows(
     let tabbed = use_native(Rc::<RefCell<Option<Rows>>>::default);
     tabbed.replace(Some(Rows {
         state: state.clone(),
-        keys: keys.clone(),
         focus: row_focus.clone(),
     }));
     use_native(|| {
@@ -260,7 +231,7 @@ fn tab_to_hidden_rows(
                 && window.focused(cx) == *drawn.borrow()
                 && let Some(rows) = tabbed.borrow().as_ref()
             {
-                tab_to_hidden_row(rows, key.modifiers.shift, window, cx);
+                tab_to_hidden_row(rows, key, key.modifiers.shift, window, cx);
             }
         }))
     });
@@ -277,17 +248,13 @@ fn rows(
 ) -> impl IntoElement {
     let count = keys.len();
     let list = list.clone();
-    gpui::list(state, move |index, _, cx| {
+    gpui::list(state, move |index, _, _| {
         let row = row.clone();
-        let mut focus = focus.borrow_mut();
-        let focus = focus
-            .entry(keys[index].clone())
-            .or_insert_with(|| cx.focus_handle());
         let list = list.clone();
-        div()
+        let element = div()
             // The key gives each row its own state.
             .id(keys[index].clone())
-            .track_focus(focus)
+            .track_focus(&focus[index])
             // A press on a row gives the keyboard to the list, not to the row.
             .on_any_mouse_down(move |_, window, cx| {
                 if !window.default_prevented() {
@@ -300,8 +267,12 @@ fn rows(
             .aria_size_of_set(count)
             .w_full()
             .when_some(gap.filter(|_| index + 1 < count), |item, gap| item.pb(gap))
-            .child(mount_fn(move |_, _| row(index)).0)
-            .into_any_element()
+            .child(Vertical(mount_fn(move |_, _| row(index)).0));
+        Row {
+            element: element.into_any_element(),
+            focus: focus[index].clone(),
+        }
+        .into_any_element()
     })
     .flex_1()
     .min_h_0()
@@ -313,6 +284,73 @@ fn rows(
     .ml(px(-RING))
     .p(px(RING))
     .pr(px(ROOM))
+}
+
+/// One row, which shows nothing while GPUI only keeps it for the keyboard. GPUI places it right after
+/// the rows that show, where its upper edge would be in sight at the end of the list.
+struct Row {
+    element: AnyElement,
+    focus: FocusHandle,
+}
+
+impl Row {
+    fn mask(&self, row: Bounds<Pixels>, window: &Window, cx: &App) -> Option<ContentMask<Pixels>> {
+        let end = window.content_mask().bounds.bottom() - px(RING + 1.);
+        let hidden = row.top() >= end && self.focus.contains_focused(window, cx);
+        hidden.then(|| ContentMask {
+            bounds: Bounds::new(row.origin, Size::default()),
+        })
+    }
+}
+
+impl Element for Row {
+    type RequestLayoutState = ();
+    type PrepaintState = Option<ContentMask<Pixels>>;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.element.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        let mask = self.mask(bounds, window, cx);
+        window.with_content_mask(mask, |window| self.element.prepaint(window, cx));
+        mask
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        mask: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        window.with_content_mask(*mask, |window| self.element.paint(window, cx));
+    }
 }
 
 /// The scroll position of a list, with the padding that GPUI leaves out of the size of the content.
@@ -338,14 +376,27 @@ impl ScrollbarHandle for Padded {
     }
 }
 
-/// The handle of each row that was built, to know which row has the keyboard.
-type RowFocus = Rc<RefCell<HashMap<ElementId, FocusHandle>>>;
-
-/// The keys of the rows, and which of them has the keyboard.
+/// The rows of a list, and which of them has the keyboard.
+#[derive(Clone)]
 struct Rows {
     state: ListState,
-    keys: Rc<Vec<ElementId>>,
     focus: RowFocus,
+}
+
+impl Rows {
+    /// Whether any part of a row is in the visible area.
+    fn shows(&self, row: usize) -> bool {
+        let view = self.state.viewport_bounds();
+        let bounds = self.state.bounds_for_item(row);
+        bounds.is_some_and(|row| row.bottom() >= view.top() && row.top() <= view.bottom())
+    }
+
+    /// Scrolls to a row and draws it now.
+    fn reveal(&self, row: usize, window: &mut Window, cx: &mut App) {
+        self.state.scroll_to_reveal_item(row);
+        window.refresh();
+        window.draw(cx).clear(cx);
+    }
 }
 
 /// Gives the keyboard to the first control in `row`, or to the last one when going `back`, and
@@ -369,23 +420,34 @@ fn focus_in_row(row: &FocusHandle, back: bool, window: &mut Window, cx: &mut App
 }
 
 /// A Tab that would leave the list from a row goes to the next row, also when that row does not
-/// show yet, as happens with a large gap or high rows.
-fn tab_to_hidden_row(rows: &Rows, back: bool, window: &mut Window, cx: &mut App) {
-    let handles = rows.focus.borrow().clone();
-    let handle = |index: usize| rows.keys.get(index).and_then(|key| handles.get(key));
+/// show yet, as happens with a large gap or high rows. A row that was scrolled away with the
+/// keyboard comes back first.
+fn tab_to_hidden_row(
+    rows: &Rows,
+    keystroke: &Keystroke,
+    back: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let Some(current) = window.focused(cx) else {
         return;
     };
-    let row = (0..rows.keys.len())
-        .find(|&row| handle(row).is_some_and(|row| row.contains_focused(window, cx)));
-    let Some(row) = row else { return };
+    let has_keyboard = |row: &FocusHandle| row.contains_focused(window, cx);
+    let Some(row) = rows.focus.iter().position(has_keyboard) else {
+        return;
+    };
+    // Tab stays in the open dialog of a row.
+    let dialog = gpui_base::active_focus_trap(window, cx);
+    if dialog.is_some_and(|dialog| rows.focus[row].contains(&dialog, window)) {
+        return;
+    }
     let neighbour = |row: usize| {
         let next = if back {
             row.checked_sub(1)
         } else {
             Some(row + 1)
         };
-        next.filter(|&next| next < rows.keys.len())
+        next.filter(|&next| next < rows.focus.len())
     };
     let step = if back {
         Window::focus_prev
@@ -393,18 +455,32 @@ fn tab_to_hidden_row(rows: &Rows, back: bool, window: &mut Window, cx: &mut App)
         Window::focus_next
     };
 
+    if !rows.shows(row) {
+        cx.stop_propagation();
+        let (rows, keystroke) = (rows.clone(), keystroke.clone());
+        window.defer(cx, move |window, cx| {
+            rows.reveal(row, window, cx);
+            if rows.shows(row) {
+                window.dispatch_keystroke(keystroke, cx);
+            } else {
+                step(window, cx);
+            }
+        });
+        return;
+    }
+
     // GPUI only says where Tab goes by going there.
     step(window, cx);
-    let stays = handle(row).is_some_and(|row| row.contains_focused(window, cx));
+    let stays = rows.focus[row].contains_focused(window, cx);
     window.focus(&current, cx);
-    let shows = |row| handle(row).is_some_and(|row| row.is_rendered(window));
-    let Some(next) = neighbour(row).filter(|&next| !stays && !shows(next)) else {
+    let drawn = |row: usize| rows.focus[row].is_rendered(window);
+    let Some(next) = neighbour(row).filter(|&next| !stays && !drawn(next)) else {
         return;
     };
 
     cx.stop_propagation();
     let top = rows.state.logical_scroll_top();
-    let (rows_state, keys, focus) = (rows.state.clone(), rows.keys.clone(), rows.focus.clone());
+    let rows = rows.clone();
     // Not now: GPUI is still handling the key with what was drawn last.
     window.defer(cx, move |window, cx| {
         let mut next = Some(next);
@@ -413,34 +489,30 @@ fn tab_to_hidden_row(rows: &Rows, back: bool, window: &mut Window, cx: &mut App)
             let Some(index) = next else { break };
             // Twice: the height of a row is a guess until it has been drawn.
             for _ in 0..2 {
-                rows_state.scroll_to_reveal_item(index);
-                window.refresh();
-                window.draw(cx).clear(cx);
+                rows.reveal(index, window, cx);
             }
             // A row and its gap can be higher than the list. Its start is what has to show.
-            let view = rows_state.viewport_bounds();
+            let view = rows.state.viewport_bounds();
             let above = |row: Bounds<Pixels>| row.top() < view.top();
-            if rows_state.bounds_for_item(index).is_some_and(above) {
-                rows_state.scroll_to(ListOffset {
+            if rows.state.bounds_for_item(index).is_some_and(above) {
+                rows.state.scroll_to(ListOffset {
                     item_ix: index,
                     offset_in_item: px(0.),
                 });
                 window.refresh();
                 window.draw(cx).clear(cx);
             }
-            let handle = focus.borrow().get(&keys[index]).cloned();
-            let Some(row) = handle else { break };
-            if focus_in_row(&row, back, window, cx) {
+            if focus_in_row(&rows.focus[index], back, window, cx) {
                 return;
             }
             next = if back {
                 index.checked_sub(1)
             } else {
-                Some(index + 1).filter(|&next| next < keys.len())
+                Some(index + 1).filter(|&next| next < rows.focus.len())
             };
         }
         // No row that way has a control, so Tab leaves the list after all.
-        rows_state.scroll_to(top);
+        rows.state.scroll_to(top);
         window.refresh();
         window.draw(cx).clear(cx);
         window.focus(&current, cx);
@@ -449,10 +521,7 @@ fn tab_to_hidden_row(rows: &Rows, back: bool, window: &mut Window, cx: &mut App)
 }
 
 /// Tells GPUI which rows are new or gone, and keeps the row at the top where it is.
-fn update_rows(state: &ListState, old: &[ElementId], new: &[ElementId]) {
-    if old == new {
-        return;
-    }
+fn update_rows(state: &ListState, old: &[ElementId], new: &[ElementId], focus: &[FocusHandle]) {
     let start = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let end = old[start..]
         .iter()
@@ -461,7 +530,9 @@ fn update_rows(state: &ListState, old: &[ElementId], new: &[ElementId]) {
         .take_while(|(a, b)| a == b)
         .count();
     let top = state.logical_scroll_top();
-    state.splice(start..old.len() - end, new.len() - start - end);
+    // GPUI keeps a row that has the keyboard when it is out of view.
+    let added = focus[start..new.len() - end].iter().cloned().map(Some);
+    state.splice_focusable(start..old.len() - end, added);
 
     if top.item_ix == 0 && top.offset_in_item == px(0.) {
         state.scroll_to(ListOffset::default());
