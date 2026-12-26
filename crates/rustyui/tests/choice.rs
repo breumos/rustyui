@@ -292,3 +292,20 @@ fn tab_from_an_open_select_goes_to_its_neighbour() {
     assert_eq!(app.focused_name().as_deref(), Some("Before"));
     assert!(!app.sees("Banana"), "Shift+Tab leaves it open");
 }
+
+#[widget]
+fn select_in_scroll() -> impl View {
+    let lines = each(0..60, |n| *n, |n| text(("Line ", n)));
+    scroll((select("Fruit", &FRUIT, fruits()), lines)).height(400)
+}
+
+// Bug: Page Down with the options open moved the page away under them.
+#[test]
+fn the_page_stays_while_the_options_are_open() {
+    let mut app = testing::open(select_in_scroll);
+    let line = app.bounds("Line 9");
+    app.click("Fruit");
+    app.press("pagedown");
+    app.press("escape");
+    assert_eq!(app.bounds("Line 9"), line);
+}

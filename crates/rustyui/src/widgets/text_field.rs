@@ -2,7 +2,7 @@
 
 use super::{
     cover::cover,
-    shared::{field, field_box, native, ring_if, use_native, visual_text},
+    shared::{field, field_box, keep_scroll_keys, native, ring_if, use_native, visual_text},
 };
 use crate::{AnyView, Bind, Callback, IntoText, Read, THEME, View, raw};
 use gpui::{
@@ -237,7 +237,7 @@ impl InputBody {
         }
 
         let editor = editor.clone();
-        let field = field(&self.label, self.hide_label, frame).on_mouse_down(
+        let field = keep_scroll_keys(field(&self.label, self.hide_label, frame)).on_mouse_down(
             MouseButton::Left,
             move |_, window, cx| {
                 // A click on the text itself has already been handled.

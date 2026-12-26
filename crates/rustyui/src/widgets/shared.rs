@@ -206,6 +206,19 @@ pub(super) fn keep_wheel<E: InteractiveElement>(area: E, moved: impl Fn() -> boo
     })
 }
 
+/// Keeps the keys that scroll inside `area`: what is around it does not get those that nothing in
+/// `area` used. For what covers the page, and for a field, where they belong to the text.
+pub(super) fn keep_scroll_keys<E: InteractiveElement>(area: E) -> E {
+    const KEYS: [&str; 8] = [
+        "up", "down", "left", "right", "pageup", "pagedown", "home", "end",
+    ];
+    area.on_key_down(|event, _, cx| {
+        if KEYS.contains(&event.keystroke.key.as_str()) {
+            cx.stop_propagation();
+        }
+    })
+}
+
 /// Scrolls `element` to a control in it when the keyboard moves there.
 pub(super) fn keep_in_view<E: InteractiveElement>(
     element: E,

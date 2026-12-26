@@ -1,12 +1,18 @@
 //! Dialogs.
 
-use super::shared::{OnDrop, click_away, keep_in_view, native, panel, scroll_bar, use_native};
+use super::{
+    layout::{Vertical, scroll_with_key},
+    shared::{
+        OnDrop, click_away, keep_in_view, keep_scroll_keys, native, panel, scroll_bar, use_native,
+    },
+};
 use crate::{
     AnyView, Bind, Children, IntoChildren, IntoText, Style, View, app::way_back, heading2, raw,
 };
 use gpui::{
-    AnyWindowHandle, App, FocusHandle, Global, InteractiveElement, KeyBinding, MouseButton,
-    NoAction, ParentElement, ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px,
+    AnyWindowHandle, App, FocusHandle, Global, InteractiveElement, IntoElement, KeyBinding,
+    MouseButton, NoAction, ParentElement, ScrollHandle, StatefulInteractiveElement, Styled, Window,
+    div, px,
 };
 use gpui_base::ScrollbarAxis;
 use std::{cell::RefCell, rc::Rc};
@@ -91,8 +97,9 @@ impl View for Dialog {
                 .flex_auto()
                 .min_h_0()
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .track_scroll(&scroll)
-                .child(body);
+                .child(Vertical(body.into_any_element()));
             let area = keep_in_view(area, scroll.clone(), ScrollbarAxis::Vertical);
             let content = panel()
                 .id("dialog-panel")
@@ -112,7 +119,7 @@ impl View for Dialog {
                     open.set(false);
                 }
             });
-            raw(gpui_base::Dialog::new(cx)
+            let dialog = gpui_base::Dialog::new(cx)
                 .focus_handle(focus)
                 .stacked_layer(0, layer, top)
                 .accessibility_label(self.title)
@@ -120,7 +127,16 @@ impl View for Dialog {
                 .on_ok(|_, _, _| false)
                 .on_open_change(move |is_open, _, _, _| closed.set(is_open))
                 .backdrop(backdrop)
-                .popup(content))
+                .popup(content);
+            let view = window.current_view();
+            let dialog = div()
+                .on_key_down(move |event, _, cx| {
+                    if scroll_with_key(&scroll, event, false, true) {
+                        cx.notify(view);
+                    }
+                })
+                .child(dialog);
+            raw(keep_scroll_keys(div().absolute()).child(dialog))
         })
     }
 }

@@ -178,3 +178,24 @@ fn a_scroll_that_takes_the_keyboard_comes_into_view() {
     app.press("tab");
     assert!(app.sees("Inner 0"), "{:?}", app.tree());
 }
+
+fn cards() -> impl View {
+    scroll(row(each(0..30, |n| *n, |n| text(("Card ", n))))).horizontal()
+}
+
+#[widget]
+fn field_in_wide() -> impl View {
+    let name = use_state("abcdef".to_string());
+    scroll((text_field("Name", name), cards())).horizontal()
+}
+
+// Bug: Right at the end of the text moved the field away under the caret.
+#[test]
+fn the_arrows_of_a_text_field_do_not_scroll_what_is_around_it() {
+    let mut app = testing::open(field_in_wide);
+    app.click("Name");
+    app.press("end");
+    let start = app.bounds("Name").origin;
+    app.press("right right");
+    assert_eq!(app.bounds("Name").origin, start);
+}

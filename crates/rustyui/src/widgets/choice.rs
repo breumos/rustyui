@@ -4,8 +4,8 @@ use super::{
     cover::cover,
     media::svg_icon,
     shared::{
-        CONTROL_HEIGHT, click_away, field, field_box, fit, focus_ring, mark, marked, native, panel,
-        ring_if, scroll_bar, tints, use_native, visual_text,
+        CONTROL_HEIGHT, click_away, field, field_box, fit, focus_ring, keep_scroll_keys, mark,
+        marked, native, panel, ring_if, scroll_bar, tints, use_native, visual_text,
     },
 };
 use crate::{AnyView, Bind, IntoText, Read, State, THEME, View, Write, icons, raw, use_state};
@@ -407,7 +407,7 @@ fn drop_down(list: Stateful<Div>, opener: &Opener, width: Pixels, window: &Windo
         .min_w(width)
         .occlude()
         .child(div().relative().flex().flex_col().child(list).child(bar));
-    div()
+    keep_scroll_keys(div())
         .child(anchored().position(point(px(0.), px(0.))).child(outside))
         .child(options)
 }

@@ -103,8 +103,9 @@ impl View for Layout {
 
 /// Scrolls its children when they do not fit. Give it a height, or `.grow()` in a bounded parent.
 ///
-/// When they do not fit it also scrolls with the arrow keys, Page Up, Page Down, Home and End. Tab
-/// stops at it only if nothing inside takes the keyboard.
+/// When they do not fit it also scrolls with the arrow keys, Page Up, Page Down, Home and End,
+/// except while a text field in it has the keyboard. Tab stops at it only if nothing inside takes
+/// the keyboard.
 pub fn scroll(children: impl IntoChildren) -> Scroll {
     Scroll {
         frame: div().flex().flex_col().min_w_0().min_h_0(),
@@ -322,7 +323,7 @@ fn overflows(handle: &ScrollHandle, horizontal: bool) -> bool {
 
 /// Scrolls for a key and returns whether anything moved, so that a key at the end goes on to a
 /// scroll around this one. Without `all`, only the arrows along the scroll count.
-fn scroll_with_key(
+pub(super) fn scroll_with_key(
     handle: &ScrollHandle,
     event: &KeyDownEvent,
     horizontal: bool,
@@ -390,8 +391,8 @@ fn pass_focus_on(focus: &FocusHandle, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Marks what is in a scroll that goes up and down, while it is laid out.
-struct Vertical(AnyElement);
+/// Marks what is in something that scrolls up and down, while it is laid out.
+pub(super) struct Vertical(pub(super) AnyElement);
 
 impl Element for Vertical {
     type RequestLayoutState = ();
