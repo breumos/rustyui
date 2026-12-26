@@ -1,50 +1,144 @@
 //! Messages that appear above the page: tooltips and toasts.
 
-use super::shared::{native, panel, use_native, visual_text};
+use super::{
+    dialog::OnDrop,
+    shared::{native, panel, use_native, visual_text},
+};
 use crate::{
     AnyView, Atom, IntoText, Read, THEME, View, Write, app::tooltip_overlay, atom, raw, sleep,
     spawn,
 };
 use gpui::{
-    AppContext, Bounds, Context, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    App, AppContext, Bounds, Context, FocusHandle, Global, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Render, StatefulInteractiveElement, Styled, WeakFocusHandle, Window,
+    accesskit::Live, deferred, div, px,
 };
 use gpui_base::{ElementExt, TestSupportExt, TooltipRequest};
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
 
-/// A short explanation that appears while the pointer is over `child`.
+/// A short explanation that appears while the pointer is over `child` or the keyboard is on it.
 pub fn tooltip<Kind>(text: impl IntoText<Kind>, child: impl View) -> AnyView {
     let (text, child) = (text.into_text(), child.view().0);
-    native(move |_, _| {
-        let bounds = use_native(|| Rc::new(Cell::new(Bounds::default())));
-        let new_bounds = bounds.clone();
-        raw(div()
+    native(move |window, cx| {
+        let (trigger, _listeners) = use_native(|| Trigger::new(window, cx));
+        trigger.text.replace(text.clone());
+        let (hovered, pressed, measured) = (trigger.clone(), trigger.clone(), trigger.clone());
+        let target = div()
             .id("tooltip")
-            .relative()
-            .on_prepaint(move |bounds, _, _| new_bounds.set(bounds))
+            .flex()
+            .flex_col()
+            // Screen readers cannot be given this on the child's own element.
+            .role(gpui::Role::Group)
+            .aria_description(text)
+            .track_focus(&trigger.focus)
+            .on_prepaint(move |bounds, _, _| measured.bounds.set(bounds))
             .on_hover(move |is_over, window, cx| {
-                let text = text.clone();
-                let request = TooltipRequest::new(bounds.get(), move |_, cx| {
-                    cx.new(|_| TooltipText(text.clone())).into()
-                })
-                .with_offset(px(6.));
-                tooltip_overlay(cx).update(cx, |overlay, cx| {
-                    if *is_over {
-                        overlay.request_show(request, window, cx);
-                    } else {
-                        overlay.request_hide(window, cx);
-                    }
-                });
+                if *is_over {
+                    hovered.show(window, cx);
+                } else {
+                    hovered.leave(window, cx);
+                }
             })
-            .child(child))
+            .capture_any_mouse_down(move |_, _, cx| pressed.dismiss(cx))
+            .child(child);
+        // The outer box may be stretched by a column. The inner one is as wide as the child.
+        raw(div().flex().flex_none().child(target))
     })
+}
+
+/// The tooltip that the overlay was last asked to show.
+#[derive(Default)]
+struct Shown(Option<WeakFocusHandle>);
+
+impl Global for Shown {}
+
+/// What one [`tooltip`] on the screen knows about its child.
+struct Trigger {
+    focus: FocusHandle,
+    text: RefCell<String>,
+    bounds: Cell<Bounds<Pixels>>,
+}
+
+impl Trigger {
+    /// The trigger, and what has to be kept for it to hear about the keyboard and its removal.
+    fn new(window: &mut Window, cx: &mut App) -> (Rc<Self>, Rc<impl Sized + use<>>) {
+        let trigger = Rc::new(Self {
+            focus: cx.focus_handle(),
+            text: RefCell::default(),
+            bounds: Cell::default(),
+        });
+        let (focused, blurred, typed) = (trigger.clone(), trigger.clone(), trigger.clone());
+        let focus_in = window.on_focus_in(&trigger.focus, cx, move |window, cx| {
+            // A click also moves the focus, and must not bring the tooltip up.
+            if window.last_input_was_keyboard() {
+                focused.show(window, cx);
+            }
+        });
+        let focus_out = window.on_focus_out(&trigger.focus, cx, move |_, window, cx| {
+            blurred.leave(window, cx);
+        });
+        let keys = cx.intercept_keystrokes(move |event, window, cx| {
+            let pressed = matches!(event.keystroke.key.as_str(), "enter" | "space")
+                && typed.focus.contains_focused(window, cx);
+            if pressed || event.keystroke.key == "escape" {
+                typed.dismiss(cx);
+            }
+        });
+        let id = trigger.focus.downgrade();
+        let removed = OnDrop::new(cx, move |cx| {
+            if cx.default_global::<Shown>().0.as_ref() == Some(&id) {
+                tooltip_overlay(cx).update(cx, |overlay, cx| overlay.hide(cx));
+            }
+        });
+        (trigger, Rc::new((focus_in, focus_out, keys, removed)))
+    }
+
+    fn is_shown(&self, cx: &mut App) -> bool {
+        cx.default_global::<Shown>().0.as_ref() == Some(&self.focus.downgrade())
+    }
+
+    fn show(&self, window: &mut Window, cx: &mut App) {
+        cx.default_global::<Shown>().0 = Some(self.focus.downgrade());
+        let text = self.text.borrow().clone();
+        let request = TooltipRequest::new(self.bounds.get(), move |_, cx| {
+            cx.new(|_| TooltipText(text.clone())).into()
+        })
+        .with_offset(px(6.));
+        tooltip_overlay(cx).update(cx, |overlay, cx| overlay.request_show(request, window, cx));
+    }
+
+    /// Hides after the short time that lets the pointer move on to another tooltip.
+    fn leave(&self, window: &mut Window, cx: &mut App) {
+        // A neighbour may have asked already, and must not lose its request.
+        if self.is_shown(cx) {
+            tooltip_overlay(cx).update(cx, |overlay, cx| overlay.request_hide(window, cx));
+        }
+    }
+
+    /// Hides at once.
+    fn dismiss(&self, cx: &mut App) {
+        if self.is_shown(cx) {
+            tooltip_overlay(cx).update(cx, |overlay, cx| overlay.hide(cx));
+        }
+    }
 }
 
 struct TooltipText(String);
 
 impl Render for TooltipText {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        panel().p(px(6.)).child(visual_text(&self.0))
+        panel()
+            .id("tooltip-text")
+            .role(gpui::Role::Tooltip)
+            .aria_label(self.0.clone())
+            .test_support()
+            .max_w(px(280.))
+            .p(px(6.))
+            .child(visual_text(&self.0))
     }
 }
 
@@ -80,29 +174,41 @@ fn show_toast(text: String, is_error: bool) {
     });
 }
 
-/// The messages of the whole app. The window draws this above the page.
+/// The messages of the whole app. The window draws this above the page and above dialogs.
 pub(crate) fn toast_layer() -> AnyView {
     let theme = THEME.get();
     let messages = TOASTS.get().into_iter().map(|toast| {
-        let message = panel()
-            .id(("toast", toast.id))
-            .role(gpui::Role::Alert)
-            .aria_label(toast.text.clone())
-            .test_support()
-            .p(px(12.))
-            .child(visual_text(&toast.text));
-        if toast.is_error {
-            message.text_color(theme.danger.hsla())
+        let (role, live) = if toast.is_error {
+            (gpui::Role::Alert, Live::Assertive)
         } else {
-            message
+            (gpui::Role::Status, Live::Polite)
+        };
+        let mut message = panel()
+            .max_w(px(360.))
+            .p(px(12.))
+            // A press on a message must not reach a button or a backdrop behind it.
+            .occlude();
+        if toast.is_error {
+            message = message
+                .border_color(theme.danger.hsla())
+                .text_color(theme.danger.hsla());
         }
+        message
+            .id(("toast", toast.id))
+            .role(role)
+            .aria_label(toast.text.clone())
+            .a11y_synthetic_children(move |node| node.parent_node().set_live(live))
+            .test_support()
+            .child(visual_text(&toast.text))
     });
-    raw(div()
+    let stack = div()
         .absolute()
         .right(px(16.))
         .bottom(px(16.))
         .flex()
         .flex_col()
+        .items_end()
         .gap(px(8.))
-        .children(messages))
+        .children(messages);
+    raw(deferred(stack).with_priority(gpui_base::TOP_PRIORITY))
 }
