@@ -5,7 +5,10 @@ use super::{
     shared::{Tone, fit, pressable, visual_text},
 };
 use crate::{AnyView, Callback, IntoText, Read, THEME, View, icons, raw};
-use gpui::{ParentElement, SharedString, Styled, px};
+use gpui::{
+    InteractiveElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, phi, px,
+    transparent_black,
+};
 
 /// A button with a text. Give it an action with `.on_press(f)`.
 pub fn button<Kind>(text: impl IntoText<Kind>) -> Button {
@@ -119,16 +122,35 @@ impl Link {
 impl View for Link {
     fn view(self) -> AnyView {
         let Self {
-            address, on_press, ..
+            text,
+            address,
+            disabled,
+            on_press,
         } = self;
-        raw(fit(pressable("link", Tone::Plain, self.disabled)
+        let color = THEME.get().primary.hsla();
+        // A line under the text rather than an underline: GPUI cannot add an underline on hover.
+        let mut label = visual_text(&text)
+            .border_b_1()
+            .border_color(transparent_black());
+        if !disabled {
+            label = label.group_hover("link", move |style| style.border_color(color));
+        }
+        raw(fit(pressable("link", Tone::Plain, disabled)
             .role(gpui::Role::Link)
-            .accessibility_label(self.text.clone())
-            .text_color(THEME.get().primary.hsla())
+            .accessibility_label(text)
+            // A link is as big as its text, and has no button look.
+            .group("link")
+            .h_auto()
+            .px_0()
+            .border_0()
+            .line_height(phi())
+            .hover(|style| style)
+            .active(|style| style.opacity(0.7))
+            .text_color(color)
             .on_click(move |_, _, cx| match &on_press {
                 Some(on_press) => on_press.call(()),
                 None => cx.open_url(&address),
             })
-            .child(visual_text(&self.text))))
+            .child(label)))
     }
 }
