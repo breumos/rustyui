@@ -1,0 +1,14 @@
+//! The built-in widgets, one file per group.
+
+pub(crate) mod button;
+pub(crate) mod choice;
+pub(crate) mod dialog;
+pub(crate) mod feedback;
+pub(crate) mod layout;
+pub(crate) mod list;
+pub(crate) mod media;
+mod shared;
+pub(crate) mod tabs;
+pub(crate) mod text;
+pub(crate) mod text_field;
+pub(crate) mod toggle;

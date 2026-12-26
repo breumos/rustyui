@@ -1,0 +1,261 @@
+//! Values that widgets read and events change.
+
+use crate::runtime::{self, ValueId};
+use std::{fmt, marker::PhantomData, rc::Rc};
+
+/// A value that belongs to a widget, made with [`use_state`](crate::use_state).
+///
+/// It is a small handle: copy it into event handlers, or pass it to a child as a prop.
+pub struct State<T: 'static> {
+    id: ValueId,
+    kind: PhantomData<fn() -> T>,
+}
+
+impl<T> State<T> {
+    pub(crate) fn from_id(id: ValueId) -> Self {
+        Self {
+            id,
+            kind: PhantomData,
+        }
+    }
+
+    pub(crate) fn id(&self) -> ValueId {
+        self.id
+    }
+}
+
+impl<T> Clone for State<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for State<T> {}
+
+impl<T> PartialEq for State<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl State<bool> {
+    /// Turns `true` into `false` and back.
+    #[track_caller]
+    pub fn toggle(&self) {
+        self.update(|on| *on = !*on);
+    }
+}
+
+/// A value for the whole app, declared as a `static` with [`atom`].
+pub struct Atom<T: 'static>(fn() -> T);
+
+/// Declares a value for the whole app: `static CART: Atom<Vec<Item>> = atom(|| vec![]);`.
+pub const fn atom<T>(first: fn() -> T) -> Atom<T> {
+    Atom(first)
+}
+
+impl<T> Atom<T> {
+    fn id(&self) -> ValueId {
+        runtime::global(std::ptr::from_ref(self).addr(), || {
+            runtime::add_plain(runtime::untracked(self.0))
+        })
+    }
+}
+
+/// A value calculated from atoms, declared as a `static` with [`derived`].
+pub struct Derived<T: 'static>(fn() -> T);
+
+/// Declares a value that follows the atoms it reads. It cannot be set.
+pub const fn derived<T>(calculate: fn() -> T) -> Derived<T> {
+    Derived(calculate)
+}
+
+impl<T: PartialEq> Derived<T> {
+    #[track_caller]
+    fn peek<R>(&self, f: impl FnOnce(&T) -> R) -> R {
+        let id = runtime::global(std::ptr::from_ref(self).addr(), || {
+            runtime::add_derived(self.0)
+        });
+        runtime::read(id, |value: &Option<T>| {
+            f(value
+                .as_ref()
+                .expect("a derived value cannot be calculated from itself"))
+        })
+    }
+}
+
+/// Reading a value. A widget that reads one is drawn again when it changes.
+pub trait Read<T: 'static>: Copy {
+    /// Looks at the value without copying it.
+    fn with<R>(self, f: impl FnOnce(&T) -> R) -> R;
+
+    /// A copy of the value.
+    #[track_caller]
+    fn get(self) -> T
+    where
+        T: Clone,
+    {
+        self.with(T::clone)
+    }
+}
+
+/// Changing a value, from an event or an effect.
+pub trait Write<T: 'static>: Read<T> + 'static {
+    /// Changes the value in place.
+    fn update(self, f: impl FnOnce(&mut T));
+
+    #[doc(hidden)]
+    fn read_part<R>(self, f: impl FnOnce(&mut T) -> R) -> R;
+
+    /// Replaces the value. Nothing is drawn again if it is the same as before.
+    #[track_caller]
+    fn set(self, value: T)
+    where
+        T: PartialEq,
+    {
+        if runtime::untracked(|| self.with(|old| *old != value)) {
+            self.update(|old| *old = value);
+        }
+    }
+
+    /// A two-way link to one part of the value, for an input:
+    /// `text_field("Name", form.bind(|form| &mut form.name))`.
+    fn bind<U: Clone + 'static>(self, part: impl Fn(&mut T) -> &mut U + 'static) -> Bind<U> {
+        let part = Rc::new(part);
+        let read = part.clone();
+        Bind {
+            get: Rc::new(move || self.read_part(|value| read(value).clone())),
+            set: Rc::new(move |new| self.update(|value| *part(value) = new)),
+        }
+    }
+}
+
+impl<T> Read<T> for State<T> {
+    #[track_caller]
+    fn with<R>(self, f: impl FnOnce(&T) -> R) -> R {
+        runtime::read(self.id, f)
+    }
+}
+
+impl<T> Write<T> for State<T> {
+    #[track_caller]
+    fn update(self, f: impl FnOnce(&mut T)) {
+        runtime::write(self.id, f);
+    }
+
+    fn read_part<R>(self, f: impl FnOnce(&mut T) -> R) -> R {
+        runtime::read_part(self.id, f)
+    }
+}
+
+impl<T> Read<T> for &'static Atom<T> {
+    #[track_caller]
+    fn with<R>(self, f: impl FnOnce(&T) -> R) -> R {
+        runtime::read(self.id(), f)
+    }
+}
+
+impl<T> Write<T> for &'static Atom<T> {
+    #[track_caller]
+    fn update(self, f: impl FnOnce(&mut T)) {
+        runtime::write(self.id(), f);
+    }
+
+    fn read_part<R>(self, f: impl FnOnce(&mut T) -> R) -> R {
+        runtime::read_part(self.id(), f)
+    }
+}
+
+impl<T: PartialEq> Read<T> for &'static Derived<T> {
+    #[track_caller]
+    fn with<R>(self, f: impl FnOnce(&T) -> R) -> R {
+        self.peek(f)
+    }
+}
+
+// Text shows a value as it is, so `f!("{count}")` needs no `.get()`.
+
+impl<T: fmt::Display> fmt::Display for State<T> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.with(|value| value.fmt(formatter))
+    }
+}
+
+impl<T: fmt::Display> fmt::Display for Atom<T> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        runtime::read(self.id(), |value: &T| value.fmt(formatter))
+    }
+}
+
+impl<T: fmt::Display + PartialEq> fmt::Display for Derived<T> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.peek(|value| value.fmt(formatter))
+    }
+}
+
+/// What an input reads and changes: a whole [`State`], an [`Atom`] or one field of either.
+pub struct Bind<T> {
+    get: Rc<dyn Fn() -> T>,
+    set: Rc<dyn Fn(T)>,
+}
+
+impl<T> Bind<T> {
+    /// A copy of the value.
+    pub fn get(&self) -> T {
+        (self.get)()
+    }
+
+    /// Replaces the value.
+    pub fn set(&self, value: T) {
+        (self.set)(value);
+    }
+}
+
+impl<T> Clone for Bind<T> {
+    fn clone(&self) -> Self {
+        Self {
+            get: self.get.clone(),
+            set: self.set.clone(),
+        }
+    }
+}
+
+impl<T: Clone> From<State<T>> for Bind<T> {
+    fn from(state: State<T>) -> Self {
+        state.bind(|value| value)
+    }
+}
+
+impl<T: Clone> From<&'static Atom<T>> for Bind<T> {
+    fn from(atom: &'static Atom<T>) -> Self {
+        atom.bind(|value| value)
+    }
+}
+
+/// An event prop. `Callback<T>` carries a value, and a plain `Callback` carries none.
+///
+/// Inside a `#[widget]` it is an ordinary function: `on_change(5)`.
+pub struct Callback<T = ()>(Rc<dyn Fn(T)>);
+
+impl<T> Callback<T> {
+    pub fn new(f: impl Fn(T) + 'static) -> Self {
+        Self(Rc::new(f))
+    }
+
+    pub fn call(&self, value: T) {
+        (self.0)(value);
+    }
+}
+
+impl<T> Clone for Callback<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+/// Does nothing.
+impl<T> Default for Callback<T> {
+    fn default() -> Self {
+        Self(Rc::new(|_| {}))
+    }
+}

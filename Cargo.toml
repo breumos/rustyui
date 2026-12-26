@@ -1,0 +1,17 @@
+[workspace]
+members = ["crates/rustyui", "crates/rustyui-macros"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0-alpha.1"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/breumos/rustyui"
+publish = false
+
+[workspace.dependencies]
+# Exact versions: rustyui relies on details that any release of these may change.
+gpui = "=0.3.0"
+gpui-base = "=1.1.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11"] }
+rustyui-macros = { path = "crates/rustyui-macros" }

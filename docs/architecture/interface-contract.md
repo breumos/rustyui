@@ -1,6 +1,6 @@
 # Interface contract
 
-Rev: 1 | Updated: 2026-12-26 | Serves: `rules/alpha.md`
+Rev: 2 | Updated: 2026-12-26 | Serves: `rules/alpha.md`
 
 `docs/api.md` is the source for state, hooks, `#[widget]`, `f!`, styling and `each`/`when`. This file adds
 exact widget signatures and the layout of the code.
@@ -12,7 +12,7 @@ exact widget signatures and the layout of the code.
 | `rustyui` | `crates/rustyui` | Everything an app uses |
 | `rustyui-macros` | `crates/rustyui-macros` | `#[widget]`, `#[hook]`, `f!` |
 
-Pinned: `gpui = "=0.3.0"`, `gpui-base = "=1.1.0"`. Version `0.1.0-alpha.1`, `publish = false` until the owner
+Pinned: `gpui = "=0.3.0"`, `gpui_platform = "=0.3.0"` (opens real windows), `gpui-base = "=1.1.0"`. Version `0.1.0-alpha.1`, `publish = false` until the owner
 picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICENSE`.
 
 ## Files in `crates/rustyui/src`
@@ -42,7 +42,7 @@ picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICEN
 | | `spacer()` | Takes the free space |
 | | `divider()` | `.vertical()` |
 | `text.rs` | `text(text)`, `heading1..6(text)` | `Style` methods |
-| `media.rs` | `image(src, description text)`, `decorative_image(src)` | `Style` methods. `src` is a file path or an `http(s)` address |
+| `media.rs` | `image(src, description text)`, `decorative_image(src)` | `Style` methods. `src` is a file path. A web address stops with a message: not in the alpha |
 | | `icon(name)` | `.size()`, `.color()`. Hidden from screen readers. An unknown name stops and lists the valid ones |
 | | `spinner()` | `.label(text)`, default "Loading" |
 | `button.rs` | `button(text)` | `.on_press(f)`, `.primary()`, `.danger()`. Secondary by default |
@@ -83,3 +83,4 @@ type and find-by-name. Built-in widget tests use it.
 | Labels are visible above fields, `.hide_label()` keeps them for screen readers | The label shown as a placeholder | A placeholder disappears when typing starts |
 | Icon names are strings | An enum | The final design uses `icon_button("x", "Close")` |
 | No `window.refresh()` workarounds | Isolating presses ourselves | GPUI PR 884 fixes it upstream (U-02) |
+| Images from files only | Images from the web | GPUI ships no HTTP client, so it needs another dependency. Later |

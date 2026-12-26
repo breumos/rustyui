@@ -1,0 +1,225 @@
+//! Turning values into something on the screen: views, children and text.
+
+use crate::{runtime::Slot, widgets::text::text};
+use gpui::{AnyElement, IntoElement};
+use std::fmt::{Debug, Display};
+
+/// Any view, with its type erased. [`View::view`] makes one.
+pub struct AnyView(#[doc(hidden)] pub AnyElement);
+
+/// Something that can be drawn: a widget or a text.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a view",
+    note = "a widget must return another widget or a text"
+)]
+pub trait View: Sized {
+    /// Erases the type, so branches can return different widgets.
+    fn view(self) -> AnyView;
+}
+
+impl View for AnyView {
+    fn view(self) -> AnyView {
+        self
+    }
+}
+
+impl View for &str {
+    fn view(self) -> AnyView {
+        text(self).view()
+    }
+}
+
+impl View for String {
+    fn view(self) -> AnyView {
+        text(self).view()
+    }
+}
+
+/// A GPUI element, for anything `rustyui` does not cover.
+pub fn raw(element: impl IntoElement) -> AnyView {
+    AnyView(element.into_any_element())
+}
+
+/// The content of a widget. Take it as a prop, and pass it on to `column`, `row` or another widget.
+#[derive(Default)]
+pub struct Children {
+    items: Vec<KeyedChild>,
+    added: usize,
+}
+
+/// A child and what tells it from its siblings: its position, or its key in [`each`].
+struct KeyedChild {
+    key: String,
+    element: AnyElement,
+}
+
+impl Children {
+    fn add(mut self, child: impl Child) -> Self {
+        let position = self.added.to_string();
+        self.added += 1;
+        child.add_to(position, &mut self.items);
+        self
+    }
+
+    /// The children as GPUI elements. Each keeps its state when its siblings change.
+    pub(crate) fn into_elements(self) -> impl Iterator<Item = AnyElement> {
+        self.items
+            .into_iter()
+            .map(|child| Slot::new(gpui::SharedString::from(child.key), child.element))
+            .map(IntoElement::into_any_element)
+    }
+}
+
+/// One entry of a group of children.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be a child",
+    note = "for a list use each(items, |item| item.id, |item| ...)"
+)]
+pub trait Child {
+    #[doc(hidden)]
+    #[expect(private_interfaces, reason = "only this crate adds children")]
+    fn add_to(self, position: String, items: &mut Vec<KeyedChild>);
+}
+
+#[expect(private_interfaces, reason = "only this crate adds children")]
+impl<V: View> Child for V {
+    fn add_to(self, position: String, items: &mut Vec<KeyedChild>) {
+        items.push(KeyedChild {
+            key: position,
+            element: self.view().0,
+        });
+    }
+}
+
+#[expect(private_interfaces, reason = "only this crate adds children")]
+impl<V: View> Child for Option<V> {
+    fn add_to(self, position: String, items: &mut Vec<KeyedChild>) {
+        if let Some(view) = self {
+            view.add_to(position, items);
+        }
+    }
+}
+
+#[expect(private_interfaces, reason = "only this crate adds children")]
+impl Child for Children {
+    fn add_to(self, position: String, items: &mut Vec<KeyedChild>) {
+        items.extend(self.items.into_iter().map(|child| KeyedChild {
+            key: format!("{position}/{}", child.key),
+            element: child.element,
+        }));
+    }
+}
+
+/// One child, or several in parentheses: `column((a, b, c))`. A group holds up to 20.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be used as children",
+    note = "pass one widget, or several in parentheses: column((a, b))",
+    note = "for a list use each(items, |item| item.id, |item| ...)"
+)]
+pub trait IntoChildren {
+    fn into_children(self) -> Children;
+}
+
+impl<V: View> IntoChildren for V {
+    fn into_children(self) -> Children {
+        Children::default().add(self)
+    }
+}
+
+impl<V: View> IntoChildren for Option<V> {
+    fn into_children(self) -> Children {
+        Children::default().add(self)
+    }
+}
+
+impl IntoChildren for Children {
+    fn into_children(self) -> Children {
+        self
+    }
+}
+
+impl IntoChildren for () {
+    fn into_children(self) -> Children {
+        Children::default()
+    }
+}
+
+/// Implements a trait for tuples of every length up to the number of names given.
+macro_rules! for_tuples {
+    ($implement:ident: $($name:ident)*) => { for_tuples!(@ $implement [] $($name)*); };
+    (@ $implement:ident [$($done:ident)*] $next:ident $($rest:ident)*) => {
+        $implement!($($done)* $next);
+        for_tuples!(@ $implement [$($done)* $next] $($rest)*);
+    };
+    (@ $implement:ident [$($done:ident)*]) => {};
+}
+pub(crate) use for_tuples;
+
+macro_rules! tuple_into_children {
+    ($($name:ident)*) => {
+        impl<$($name: Child),*> IntoChildren for ($($name,)*) {
+            #[allow(non_snake_case)]
+            fn into_children(self) -> Children {
+                let ($($name,)*) = self;
+                Children::default()$(.add($name))*
+            }
+        }
+    };
+}
+for_tuples!(tuple_into_children: A B C D E F G H I J K L M N O P Q R S T);
+
+/// Draws every item. `key` tells items apart, so state follows an item when the order changes.
+pub fn each<T, K: Debug, V: View>(
+    items: impl IntoIterator<Item = T>,
+    key: impl Fn(&T) -> K,
+    view: impl Fn(T) -> V,
+) -> Children {
+    let items = items
+        .into_iter()
+        .map(|item| KeyedChild {
+            key: format!("{:?}", key(&item)),
+            element: view(item).view().0,
+        })
+        .collect();
+    Children { items, added: 0 }
+}
+
+/// Draws something only while `condition` is true.
+pub fn when<V: View>(condition: bool, view: impl FnOnce() -> V) -> Option<V> {
+    condition.then(view)
+}
+
+/// A text: one value, or a group of up to 12 values that are joined, such as `("Count: ", count)`.
+///
+/// `Kind` tells the two apart. The compiler always finds it.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be shown as text",
+    note = "pass a text, a number, or a group such as (\"Count: \", count)"
+)]
+pub trait IntoText<Kind> {
+    fn into_text(self) -> String;
+}
+
+#[doc(hidden)]
+pub struct OneValue;
+#[doc(hidden)]
+pub struct Group;
+
+impl<T: Display> IntoText<OneValue> for T {
+    fn into_text(self) -> String {
+        self.to_string()
+    }
+}
+
+macro_rules! tuple_into_text {
+    ($($name:ident)*) => {
+        impl<$($name: Display),*> IntoText<Group> for ($($name,)*) {
+            #[allow(non_snake_case)]
+            fn into_text(self) -> String {
+                let ($($name,)*) = self;
+                [$($name.to_string()),*].concat()
+            }
+        }
+    };
+}
+for_tuples!(tuple_into_text: A B C D E F G H I J K L);

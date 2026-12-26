@@ -1,0 +1,189 @@
+//! Atoms, derived values, effects and async work.
+
+use rustyui::{prelude::*, testing};
+use std::{cell::RefCell, time::Duration};
+
+thread_local! {
+    static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+fn log(entry: impl Into<String>) {
+    LOG.with_borrow_mut(|log| log.push(entry.into()));
+}
+
+/// What was logged since the last call.
+fn logged() -> Vec<String> {
+    LOG.take()
+}
+
+// Atoms and derived values
+
+static PRICE: Atom<u32> = atom(|| 10);
+static QUANTITY: Atom<u32> = atom(|| 1);
+static TOTAL: Derived<u32> = derived(|| {
+    log("calculate");
+    PRICE.get() * QUANTITY.get()
+});
+static IS_BIG: Derived<bool> = derived(|| TOTAL.get() >= 100);
+
+fn order(price: u32, quantity: u32) {
+    PRICE.set(price);
+    QUANTITY.set(quantity);
+}
+
+#[widget]
+fn total() -> impl View {
+    log("draw total");
+    text(f!("total {TOTAL}"))
+}
+
+#[widget]
+fn is_big() -> impl View {
+    text(f!("big {IS_BIG}"))
+}
+
+#[widget]
+fn shop() -> impl View {
+    let raise = || order(20, 5);
+    column((total(), is_big(), button("raise").on_press(raise)))
+}
+
+#[test]
+fn an_event_calculates_once_and_draws_only_what_changed() {
+    let mut app = testing::open(shop);
+    logged();
+
+    app.click("raise");
+    assert!(app.sees("total 100") && app.sees("big true"));
+    let calculations = logged().iter().filter(|e| *e == "calculate").count();
+    assert_eq!(calculations, 1, "two writes, one calculation");
+
+    app.change(|| order(25, 4));
+    assert_eq!(logged(), ["calculate"], "the same total draws nothing");
+
+    app.change(|| order(30, 4));
+    assert!(app.sees("total 120"));
+}
+
+static AGE: Atom<u32> = atom(|| 20);
+static IS_ADULT: Derived<bool> = derived(|| AGE.get() >= 18);
+static ENTRY: Derived<&str> = derived(|| if IS_ADULT.get() { "come in" } else { "sorry" });
+
+#[widget]
+fn door() -> impl View {
+    text(ENTRY.get())
+}
+
+#[test]
+fn a_derived_value_keeps_following_after_an_equal_result() {
+    let mut app = testing::open(door);
+    app.change(|| AGE.set(30));
+    assert!(app.sees("come in"));
+    app.change(|| AGE.set(10));
+    assert!(app.sees("sorry"));
+}
+
+// Memo, effect and resource
+
+async fn fetch_user(id: u32) -> Result<String, String> {
+    sleep(Duration::from_millis(50)).await;
+    if id == 3 {
+        return Err("not found".to_string());
+    }
+    Ok(f!("user {id}"))
+}
+
+#[widget]
+fn profile(id: u32) -> impl View {
+    use_effect(id, |id| {
+        log(f!("open {id}"));
+        on_cleanup(move || log(f!("close {id}")));
+    });
+    let double = use_memo(id, |id| {
+        log("memo");
+        id * 2
+    });
+    match use_resource(id, fetch_user) {
+        Resource::Loading => text("loading").view(),
+        Resource::Ready(name) => row((text(name), text(("x", double)))).view(),
+        Resource::Failed(message) => text(message).color(0xcc0000).view(),
+    }
+}
+
+#[widget]
+fn profile_page() -> impl View {
+    let id = use_state(1);
+    let show = use_state(true);
+    let other = use_state(0);
+    column((
+        button("next").on_press(move || id.update(|id| *id += 1)),
+        button("hide").on_press(move || show.set(false)),
+        button("other").on_press(move || other.update(|n| *n += 1)),
+        text(f!("other {other}")),
+        when(show.get(), move || profile(id.get())),
+    ))
+}
+
+#[test]
+fn memo_effect_and_resource_follow_their_input() {
+    const LOADED: Duration = Duration::from_millis(60);
+    logged();
+    let mut app = testing::open(profile_page);
+    assert!(app.sees("loading"));
+    app.advance(LOADED);
+    assert!(app.sees("user 1") && app.sees("x2"));
+    assert_eq!(logged(), ["memo", "open 1"]);
+
+    app.click("other");
+    assert_eq!(logged(), [""; 0], "the input is the same");
+
+    app.click("next");
+    assert!(app.sees("loading"), "the old user must not stay");
+    app.advance(LOADED);
+    assert!(app.sees("user 2"));
+    assert_eq!(logged(), ["memo", "close 1", "open 2"]);
+
+    app.click("next");
+    app.advance(LOADED);
+    assert!(app.sees("not found"));
+    logged();
+
+    app.click("hide");
+    assert_eq!(logged(), ["close 3"]);
+}
+
+// Tasks
+
+#[widget]
+fn saver() -> impl View {
+    let saves = use_state(1);
+    let save = move || {
+        spawn(async move {
+            sleep(Duration::from_millis(50)).await;
+            saves.update(|n| *n += 1);
+            log(f!("the task saw {saves}"));
+        });
+    };
+    button("save").on_press(save)
+}
+
+#[widget]
+fn saver_page() -> impl View {
+    let show = use_state(true);
+    column((
+        when(show.get(), saver),
+        button("leave").on_press(move || show.set(false)),
+    ))
+}
+
+#[test]
+fn a_task_can_use_state_after_its_widget_is_gone() {
+    logged();
+    let mut app = testing::open(saver_page);
+    app.click("save");
+    app.click("leave");
+    assert!(!app.sees("save"));
+    app.advance(Duration::from_millis(60));
+    assert_eq!(logged(), ["the task saw 2"]);
+    assert_eq!(app.values_kept_for_tasks(), 0, "nothing leaks");
+}

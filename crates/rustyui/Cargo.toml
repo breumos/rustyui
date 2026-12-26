@@ -1,0 +1,26 @@
+[package]
+name = "rustyui"
+description = "Desktop apps in Rust with a small widget API that feels familiar after React."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Opens an app without a screen, for tests. See the `testing` module.
+testing = ["gpui/test-support", "gpui-base/test-support"]
+
+[dependencies]
+gpui.workspace = true
+gpui-base.workspace = true
+gpui_platform.workspace = true
+rustyui-macros.workspace = true
+
+[dev-dependencies]
+# Turns the `testing` feature on for this crate's own tests.
+rustyui = { path = ".", features = ["testing"] }
+
+[[example]]
+name = "todo"
+test = true

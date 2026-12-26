@@ -234,7 +234,7 @@ A widget that a user can operate requires a name for screen readers.
 |---|---|
 | Layout | `column`, `row`, `stack`, `scroll`, `grid`, `spacer`, `divider` |
 | Content | `text`, `heading1` to `heading6`, `image(src, "description")`, `decorative_image(src)`, `icon`, `spinner` |
-| Actions | `button("Save")`, `icon_button(icon, "Delete")`, `link`, `pressable("Open post", children)` |
+| Actions | `button("Save")`, `icon_button(icon, "Delete")`, `link` |
 | Input | `text_field`, `text_area`, `checkbox`, `switch`, `radio_group`, `select`, `slider`, `date_picker` |
 | Overlay | `dialog(open, "Title", children)`, `menu`, `tooltip`, `toast` |
 | Data | `list(items, key, view)`, which draws only visible rows; `table`; `tabs` |
