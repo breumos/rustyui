@@ -107,6 +107,7 @@ pub(crate) fn window_root<V: View + 'static>(
         applied_theme: None,
         font,
         place: Rc::default(),
+        pressed: Rc::default(),
         keys: None,
     });
     gpui_base::Root::new(content, window, cx)
@@ -120,8 +121,10 @@ struct WindowRoot {
     font: Option<SharedString>,
     /// The last [`way_back`] from a control that had the keyboard.
     place: Rc<RefCell<Vec<FocusHandle>>>,
-    /// Listens for Tab. Started by the first drawing, so that `gpui-base` hears a key first and
-    /// scrolls what gets the keyboard into view.
+    /// The control that Enter or Space is held down on.
+    pressed: Rc<RefCell<Option<FocusHandle>>>,
+    /// Listens for Tab and for presses. Started by the first drawing, so that `gpui-base` hears a
+    /// key first and scrolls what gets the keyboard into view.
     keys: Option<Subscription>,
 }
 
@@ -142,11 +145,21 @@ pub(crate) fn way_back(window: &mut Window, cx: &mut App) -> Vec<FocusHandle> {
 }
 
 /// Keeps the way back from the control that has the keyboard, while it is still there.
-fn remember(place: &RefCell<Vec<FocusHandle>>, window: &mut Window, cx: &mut App) {
+fn remember(
+    place: &RefCell<Vec<FocusHandle>>,
+    pressed: &RefCell<Option<FocusHandle>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let focused = window.focused(cx);
     let Some(focused) = focused.filter(|focused| focused.is_rendered(window)) else {
         return;
     };
+    // GPUI drops a press when the focus moves, even when it comes back. The key going up is when
+    // this is made up for.
+    if pressed.borrow().as_ref() == Some(&focused) {
+        return;
+    }
     let kept = {
         let place = place.borrow();
         place.first() == Some(&focused) && place.iter().all(|handle| handle.is_rendered(window))
@@ -218,15 +231,24 @@ impl Render for WindowRoot {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.keys.get_or_insert_with(|| {
             let (place, own) = (self.place.clone(), window.window_handle());
+            let pressed = self.pressed.clone();
             cx.intercept_keystrokes(move |event, window, cx| {
                 if window.window_handle() == own {
+                    let key = &event.keystroke;
+                    let presses = matches!(key.key.as_str(), "enter" | "space");
+                    let presses = presses && !key.modifiers.modified();
+                    pressed.replace(window.focused(cx).filter(|_| presses));
                     go_on(&place.borrow().clone(), event, window, cx);
                 }
             })
         });
         // After the drawing, which is what knows the order of Tab.
-        let place = self.place.clone();
-        window.defer(cx, move |window, cx| remember(&place, window, cx));
+        let (place, pressed) = (self.place.clone(), self.pressed.clone());
+        let remember = move |window: &mut Window, cx: &mut App| {
+            remember(&place, &pressed, window, cx);
+        };
+        window.defer(cx, remember.clone());
+        let pressed = self.pressed.clone();
 
         let theme = runtime::track_view(cx.entity_id(), || THEME.get());
         if self.applied_theme != Some(theme) {
@@ -237,6 +259,11 @@ impl Render for WindowRoot {
         let root = self.root.clone();
         div()
             .id("app")
+            .capture_key_up(move |_, window, cx| {
+                if pressed.take().is_some() {
+                    window.defer(cx, remember.clone());
+                }
+            })
             .when_some(self.font.clone(), |app, font| app.font_family(font))
             .size_full()
             .flex()
