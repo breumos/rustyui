@@ -1,13 +1,15 @@
 //! Images, icons and the loading sign.
 
 use super::shared::visual_text;
-use crate::{AnyView, Color, IntoText, Length, Style, View, icons, raw};
+use crate::{AnyView, Color, IntoText, Length, Read, Style, THEME, View, icons, raw};
 use gpui::{
-    App, Div, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, img, svg,
+    Animation, AnimationExt, App, Bounds, Div, Element, ElementId, Empty, GlobalElementId, Img,
+    InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, ParentElement,
+    PathBuilder, Pixels, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement,
+    Styled, StyledImage, Window, accesskit, canvas, div, img, point, px, svg,
 };
 use gpui_base::TestSupportExt;
-use std::path::PathBuf;
+use std::{f32::consts::TAU, panic::Location, path::PathBuf, time::Duration};
 
 /// An image from a file. `description` says what it shows, for people who cannot see it.
 #[track_caller]
@@ -53,19 +55,94 @@ impl Style for Image {
 }
 
 impl View for Image {
-    fn view(self) -> AnyView {
-        let frame = self
-            .frame
-            .overflow_hidden()
-            .child(img(self.src).size_full());
-        match self.description {
-            Some(description) => raw(frame
-                .id("image")
-                .role(gpui::Role::Image)
-                .aria_label(description)
-                .test_support()),
-            None => raw(frame),
+    fn view(mut self) -> AnyView {
+        let description = self.description;
+        let shown_instead = description.clone();
+        let muted = THEME.get().muted_text.hsla();
+        let mut image = img(self.src).with_fallback(move || match &shown_instead {
+            Some(text) => visual_text(text).text_color(muted).into_any_element(),
+            None => Empty.into_any_element(),
+        });
+        // The styles go on the image itself: it takes the size of the file, and keeps the
+        // proportions when only one side is set.
+        *image.style() = self.frame.style().clone();
+        // The id lets an animated image move.
+        let image = image.id("image");
+        match description {
+            Some(description) => raw(Described { description, image }.test_support()),
+            None => raw(image),
         }
+    }
+}
+
+/// An image with its description. GPUI's `img` cannot report one itself, and a frame around it
+/// would change how it is laid out.
+struct Described {
+    description: String,
+    image: Stateful<Img>,
+}
+
+impl InteractiveElement for Described {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.image.interactivity()
+    }
+}
+
+impl Element for Described {
+    type RequestLayoutState = <Stateful<Img> as Element>::RequestLayoutState;
+    type PrepaintState = <Stateful<Img> as Element>::PrepaintState;
+
+    fn id(&self) -> Option<ElementId> {
+        Element::id(&self.image)
+    }
+
+    fn source_location(&self) -> Option<&'static Location<'static>> {
+        self.image.source_location()
+    }
+
+    fn a11y_role(&self) -> Option<Role> {
+        Some(Role::Image)
+    }
+
+    fn write_a11y_info(&self, node: &mut accesskit::Node) {
+        node.set_label(self.description.as_str());
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        self.image.request_layout(id, inspector, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.image
+            .prepaint(id, inspector, bounds, layout, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.image
+            .paint(id, inspector, bounds, layout, prepaint, window, cx);
     }
 }
 
@@ -166,11 +243,45 @@ impl Spinner {
 
 impl View for Spinner {
     fn view(self) -> AnyView {
+        // GPUI shows a still arc when the system asks for reduced motion, and asks for no more
+        // frames once the spinner is gone.
+        let turning = div().size_full().with_animation(
+            "turn",
+            Animation::new(Duration::from_secs(1)).repeat(),
+            |frame, turned| frame.child(arc(turned)),
+        );
         raw(div()
             .id("spinner")
             .role(gpui::Role::ProgressIndicator)
-            .aria_label(self.label.clone())
+            .aria_label(self.label)
             .test_support()
-            .child(visual_text(&self.label)))
+            .flex_none()
+            .size(px(16.))
+            .child(turning))
     }
+}
+
+/// Three quarters of a circle in the colour of the text, turned by `turned` full turns.
+fn arc(turned: f32) -> impl IntoElement {
+    const STEPS: u8 = 24;
+    canvas(
+        |_, _, _| (),
+        move |bounds: Bounds<Pixels>, (), window, _| {
+            let center = bounds.center();
+            let radius = bounds.size.width / 2. - px(1.);
+            let on_circle = |step: u8| {
+                let angle = TAU * (turned + 0.75 * f32::from(step) / f32::from(STEPS));
+                center + point(radius * angle.cos(), radius * angle.sin())
+            };
+            let mut path = PathBuilder::stroke(px(2.));
+            path.move_to(on_circle(0));
+            for step in 1..=STEPS {
+                path.line_to(on_circle(step));
+            }
+            if let Ok(path) = path.build() {
+                window.paint_path(path, window.text_style().color);
+            }
+        },
+    )
+    .size_full()
 }
