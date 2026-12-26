@@ -119,8 +119,7 @@ the value changes.
 
 ## Learn more
 
-- [The API guide](docs/api.md): widgets, state, hooks, and styling. Its widget table also lists
-  widgets that are not in the alpha.
+- [The API guide](docs/api.md): widgets, state, hooks, and styling.
 - [Exact widget signatures](docs/architecture/interface-contract.md)
 
 ## License

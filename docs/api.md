@@ -1,6 +1,6 @@
 # RustyUI API
 
-Status: final design. The alpha is being built from it. Exact widget signatures: `docs/architecture/interface-contract.md`.
+Status: final design, built in `0.1.0-alpha.1`. Exact widget signatures: `docs/architecture/interface-contract.md`.
 
 For developers who know TypeScript and a component library such as React, and who are new to Rust or GPUI.
 
@@ -62,6 +62,8 @@ fn price_tag(name: &str, price: i32) -> impl View {
     row((text(name), text(("$", price))))
 }
 ```
+
+The `&str` form takes text written in the code. For text you build with `f!`, take a `String`.
 
 Add `#[widget]` when it has its own state or optional props. The attribute gives each copy its own state,
 turns `#[prop]` parameters into methods, and lets the widget redraw without its parent.
@@ -224,7 +226,14 @@ column(...).gap(8).padding(16).width(240).grow().center().background(0xffffff).r
 text("Hi").size(20).bold().color(0x333333)
 ```
 
-Theme values will come from a built-in `THEME` atom, so changing the theme is one `set`.
+Built-in widgets take their look from the `THEME` atom, so changing the theme is one `set`:
+
+```rust
+THEME.set(Theme::dark());
+text("Hi").color(THEME.get().primary)
+```
+
+Controls such as `button` have no size methods. Put one in a `column` with a `.width(...)` to size it.
 
 ## Widgets
 
@@ -232,12 +241,12 @@ A widget that a user can operate requires a name for screen readers.
 
 | Group | Widgets |
 |---|---|
-| Layout | `column`, `row`, `stack`, `scroll`, `grid`, `spacer`, `divider` |
+| Layout | `column`, `row`, `stack`, `scroll`, `spacer`, `divider` |
 | Content | `text`, `heading1` to `heading6`, `image(src, "description")`, `decorative_image(src)`, `icon`, `spinner` |
-| Actions | `button("Save")`, `icon_button(icon, "Delete")`, `link` |
-| Input | `text_field`, `text_area`, `checkbox`, `switch`, `radio_group`, `select`, `slider`, `date_picker` |
-| Overlay | `dialog(open, "Title", children)`, `menu`, `tooltip`, `toast` |
-| Data | `list(items, key, view)`, which draws only visible rows; `table`; `tabs` |
+| Actions | `button("Save")`, `icon_button("trash", "Delete")`, `link("Docs", "https://...")` |
+| Input | `text_field`, `text_area`, `checkbox`, `switch`, `radio_group`, `select` |
+| Overlay | `dialog(open, "Title", children)`, `tooltip("Hint", child)`, `toast("Saved")`, `toast_error("Failed")` |
+| Data | `list(items, key, view)`, which draws only visible rows; `tabs` |
 | Escape hatch | `raw(gpui_element)` |
 
 `heading1` to `heading6` are bold, at 32, 28, 24, 20, 18 and 16 pixels. Screen readers announce the level, so
@@ -348,13 +357,10 @@ props change. That stays inside the framework, and app code does not change.
 
 | Part | State |
 |---|---|
-| `#[widget]`, props, callbacks, children, `#[hook]`, `f!` | Prototype, tested |
-| `use_state`, `bind`, `atom`, `derived`, `use_memo`, `use_effect`, `use_resource`, `spawn` | Prototype, tested |
-| `column`, `row`, `text`, `heading1` to `heading6`, `button`, `icon_button`, `checkbox`, `each`, `when` | Prototype, basic look only |
-| `text_field` | Stand-in. Selection and input methods need `gpui-base` |
-| `app(...).run(...)`, `THEME`, all other widgets | Designed, not built |
+| Everything on this page not listed below | In the alpha, with tests |
+| Slider, date picker, table, menu, grid, combobox | After the alpha |
 | Navigation, animation, keyboard shortcuts | Not designed |
-| Web | Not tested |
-
-The to-do app above ran unchanged except for `main`, in GPUI's headless test window with simulated clicks and
-typing. The prototype used GPUI `main` at `46f70de`, which is newer than the published 0.3.0.
+| Images from the web | After the alpha. `image` takes a file path |
+| macOS and Windows | Built and tested by CI. No one has used a window there yet |
+| Web and mobile | Not tested |
+| Real screen readers | Not tested. Tests check the accessibility tree that GPUI produces |
