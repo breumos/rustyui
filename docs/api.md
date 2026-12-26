@@ -1,13 +1,13 @@
 # RustyUI API
 
-Status: design, checked with a working prototype. The framework itself is not written yet.
+Status: final design. The alpha is being built from it. Exact widget signatures: `docs/architecture/interface-contract.md`.
 
 For developers who know TypeScript and a component library such as React, and who are new to Rust or GPUI.
 
 ```rust
 use rustyui::prelude::*;
 
-#[component]
+#[widget]
 fn counter(start: i32) -> impl View {
     let count = use_state(start);
 
@@ -23,8 +23,8 @@ fn counter(start: i32) -> impl View {
 ## Rules of the design
 
 1. **A widget is a function.** Yours and ours are written and called the same way.
-2. **Two kinds of state.** `use_state` for a component and its children, `atom` for the whole app.
-3. **Reading subscribes.** A component that reads a value redraws when it changes.
+2. **Two kinds of state.** `use_state` for a widget and its children, `atom` for the whole app.
+3. **Reading subscribes.** A widget that reads a value redraws when it changes.
 4. **No GPUI in app code.** There is no context argument, entity, element ID or notify call.
 5. **No performance controls.** There is no `memo` wrapper or redraw boundary. Redraw speed is GPUI's job.
 6. **Mistakes stop early,** at compile time where Rust allows it and otherwise with a message that says what to do.
@@ -33,7 +33,7 @@ fn counter(start: i32) -> impl View {
 
 | React and Jotai | RustyUI |
 |---|---|
-| `function Card({ title })` | `#[component] fn card(title: String)` |
+| `function Card({ title })` | `#[widget] fn card(title: String)` |
 | `<Card title="Hi" />` | `card("Hi")` |
 | `<Card subtitle="x" />`, optional prop | `card("Hi").subtitle("x")` |
 | `<div className="flex flex-col">` | `column((...))` |
@@ -53,10 +53,21 @@ Two bits of Rust to learn: event handlers start with `move ||`, and `*n` means "
 State, atoms and callback props can be copied freely, so they work in any number of closures without
 `.clone()`. Other values, such as a `String` prop, still need `.clone()` when two closures use them.
 
-## Components
+## Widgets you write
+
+A widget with no state and no optional props is a plain function:
 
 ```rust
-#[component]
+fn price_tag(name: &str, price: i32) -> impl View {
+    row((text(name), text(("$", price))))
+}
+```
+
+Add `#[widget]` when it has its own state or optional props. The attribute gives each copy its own state,
+turns `#[prop]` parameters into methods, and lets the widget redraw without its parent.
+
+```rust
+#[widget]
 fn card(
     title: String,                        // required, passed in order
     children: Children,
@@ -78,7 +89,7 @@ card("Billing", (text("Visa ending 4242"), button("Change")))
 ```
 
 - `String` props accept `"text"`, a number, or a group such as `("Order ", id)`.
-- `Callback<T>` is an event with a value. Inside the component it is an ordinary function: `on_change(5)`.
+- `Callback<T>` is an event with a value. Inside the widget it is an ordinary function: `on_change(5)`.
 - Pass one child as it is, and several in parentheses: `column(text("Hi"))`, `column((text("Hi"), button("OK")))`.
   One group holds up to 20 children. Use `each` or a nested group for more.
 - A child can be a widget, a string, an `Option`, `each(...)`, or `children` passed along.
@@ -118,7 +129,7 @@ A group holds up to 12 pieces. Use it for short labels, and `f!` for longer sent
 
 ## State
 
-### `use_state`: a component and its children
+### `use_state`: a widget and its children
 
 ```rust
 let name = use_state(String::new());
@@ -151,7 +162,7 @@ static CART: Atom<Vec<Item>> = atom(|| vec![]);
 static TOTAL: Derived<u32> = derived(|| CART.with(|items| items.iter().map(|i| i.price).sum()));
 
 CART.update(|items| items.push(item));     // from any event
-text(f!("Total: {TOTAL}"))    // in any component
+text(f!("Total: {TOTAL}"))    // in any widget
 ```
 
 `derived` finds its own dependencies. It recalculates once per event, however many inputs changed, and
@@ -161,13 +172,13 @@ redraws nothing if the result is the same. It has no `set`.
 
 | The value is used by | Use |
 |---|---|
-| One component | `use_state` |
-| A component and its children | `use_state`, passed as a prop |
+| One widget | `use_state` |
+| A widget and its children | `use_state`, passed as a prop |
 | Distant parts of the app: theme, user, cart | `atom` |
 | Something calculated from atoms | `derived` |
 | Something loaded | `use_resource` |
 
-Atoms are shared by every window. State for one window belongs in that window's top component.
+Atoms are shared by every window. State for one window belongs in that window's top widget.
 
 ## Work outside drawing
 
@@ -182,7 +193,7 @@ use_effect(room, |room| {                  // after drawing, when `room` changes
 button("Save").on_press(move || spawn(async move {
     saving.set(true);
     save(doc.get()).await;
-    saving.set(false);                     // safe even if this component is gone
+    saving.set(false);                     // safe even if this widget is gone
 }));
 ```
 
@@ -202,7 +213,7 @@ let (open, toggle_open) = use_toggle(false);
 let (dark, toggle_dark) = use_toggle(true);
 ```
 
-Hooks may be called inside an `if`. In a loop, make each item its own component instead.
+Hooks may be called inside an `if`. In a loop, make each item its own widget instead.
 
 ## Styling
 
@@ -245,7 +256,7 @@ struct Todo { id: u32, title: String, done: bool }
 static TODOS: Atom<Vec<Todo>> = atom(|| vec![]);
 static LEFT: Derived<usize> = derived(|| TODOS.with(|list| list.iter().filter(|t| !t.done).count()));
 
-#[component]
+#[widget]
 fn todo_app() -> impl View {
     column((
         heading1("Todos"),
@@ -264,7 +275,7 @@ fn todo_app() -> impl View {
     .padding(16)
 }
 
-#[component]
+#[widget]
 fn add_todo() -> impl View {
     let title = use_state(String::new());
     let next_id = use_state(1);
@@ -284,7 +295,7 @@ fn add_todo() -> impl View {
     .gap(8)
 }
 
-#[component]
+#[widget]
 fn todo_row(todo: Todo, #[prop] on_toggle: Callback, #[prop] on_remove: Callback) -> impl View {
     let mark = if todo.done { "[x]" } else { "[ ]" };
     row((
@@ -309,17 +320,18 @@ fn main() {
 | An empty or unclosed `{` in `f!` | Does not compile, and says how to fix it |
 | Using a plain list as a child | Does not compile, and suggests `each` |
 | Changing state while drawing | Stops, and says to use an event or `use_effect` |
-| Calling `use_state` in a loop | Stops, and says to make a component |
+| Calling `use_state` in a loop | Stops, and says to make a widget |
+| Forgetting `#[widget]` on a function with state, and using it twice | Stops, and says to add `#[widget]` |
 
 ## How it works underneath
 
-- Values live in RustyUI's own store on the main thread. GPUI is only told which component to redraw.
+- Values live in RustyUI's own store on the main thread. GPUI is only told which widget to redraw.
   This is why reads and writes need no context argument, and it limits a process to one app per thread.
-- Each component is one GPUI entity, the boundary GPUI plans to cache automatically.
+- Each widget is one GPUI entity, the boundary GPUI plans to cache automatically.
 - `column`, `row` and `each` give every child an identity, so state follows a list item by its key.
 - All writes in one event are applied together before the next frame.
 
-When GPUI starts to cache entities or skip parents, RustyUI must mark a component as changed whenever its
+When GPUI starts to cache entities or skip parents, RustyUI must mark a widget as changed whenever its
 props change. That stays inside the framework, and app code does not change.
 
 ## Choices made
@@ -328,7 +340,7 @@ props change. That stays inside the framework, and app code does not change.
 |---|---|---|
 | Plain functions for every widget | A JSX-like macro, or `column![...]` | One way to call everything, and editor tools keep working. The cost is double parentheses around several children |
 | No context argument | `count.get(cx)` | Less to write and learn. The cost is that a write during drawing fails when run, not when compiled |
-| `f!("...")` for text with values | `format!`, or rewriting every string inside a component | `format!` accepts only plain names between braces. Rewriting strings would hide the `f!`, but the same text would print its braces outside a component |
+| `f!("...")` for text with values | `format!`, or rewriting every string inside a widget | `format!` accepts only plain names between braces. Rewriting strings would hide the `f!`, but the same text would print its braces outside a widget |
 | State and atoms only | Also a provider | One idea less. It can be added later without breaking apps |
 | Dependencies as arguments | A dependency list | Forgetting one is impossible |
 
@@ -336,7 +348,7 @@ props change. That stays inside the framework, and app code does not change.
 
 | Part | State |
 |---|---|
-| `#[component]`, props, callbacks, children, `#[hook]`, `f!` | Prototype, tested |
+| `#[widget]`, props, callbacks, children, `#[hook]`, `f!` | Prototype, tested |
 | `use_state`, `bind`, `atom`, `derived`, `use_memo`, `use_effect`, `use_resource`, `spawn` | Prototype, tested |
 | `column`, `row`, `text`, `heading1` to `heading6`, `button`, `icon_button`, `checkbox`, `each`, `when` | Prototype, basic look only |
 | `text_field` | Stand-in. Selection and input methods need `gpui-base` |

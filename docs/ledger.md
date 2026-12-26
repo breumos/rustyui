@@ -1,0 +1,19 @@
+# Scico rules ledger
+
+Every rule, preference, constraint and decision the user stated, verbatim, in the order they said it.
+Append-only: a changed rule gets a new row, and the old row's status becomes `superseded by U-xx`.
+Kinds: business (filed where the project keeps its business rules), working (how we work; coding rules go to .claude/rules/ or .agent/rules/ when
+the project uses them), constraint (scope, limits).
+
+| id | said (verbatim) | kind | status | lives in |
+|---|---|---|---|---|
+| U-01 | "i m thinking to not make provider. State<T> for direct passing (or its simpler higher level alter in our framework) and Atims are eenough?" | business | active | docs/api.md, State |
+| U-02 | "decision finalized. now design a high level api which a ts familiar user of our framework will write and this must be composable widgets with state management plan i told u with no extra juggling in performance things like parents rerender handling as i m dealing with gpui for this on upstream" | business | active | docs/api.md |
+| U-03 | "ok this is good. but final list of widgets are are to build in alpha release tomorrow" | business | active | rules/alpha.md |
+| U-04 | "use full names like column and row. why making them macro?" | business | active | docs/api.md, Widgets |
+| U-05 | "this design is now finalized." | constraint | active | docs/api.md |
+| U-06 | "make another api to reform this format like ts literals" | business | active | docs/api.md, Text with values |
+| U-07 | "do we need flags really or any practical workaround?" | business | active | docs/api.md, Text with values (groups) |
+| U-08 | "make widgets for heading also with heading1-heading6" | business | active | docs/api.md, Widgets |
+| U-09 | "yes keep this. (#[widget] only for widgets with state or optional props)" | business | active | docs/api.md, Widgets you write |
+| U-10 | "now start building it yourself and i m going to sleep." | working | active | docs/session/state.md |
