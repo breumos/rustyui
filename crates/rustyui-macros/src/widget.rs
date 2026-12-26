@@ -30,7 +30,7 @@ pub fn expand(function: &ItemFn) -> Result<TokenStream> {
     let (visibility, name) = (&function.vis, &signature.ident);
     let (output, body, attributes) = (&signature.output, &function.block, &function.attrs);
     let struct_name = struct_name(name);
-    let (lints, allowed): (Vec<_>, Vec<_>) = attributes.iter().filter_map(lint).unzip();
+    let lints: Vec<_> = attributes.iter().filter_map(lint).collect();
     let attributes = attributes.iter().filter(|attr| lint(attr).is_none());
 
     let names: Vec<_> = props.iter().map(|prop| &prop.name).collect();
@@ -49,7 +49,7 @@ pub fn expand(function: &ItemFn) -> Result<TokenStream> {
 
     Ok(quote! {
         #(#attributes)*
-        #(#allowed)*
+        #(#lints)*
         #[allow(non_camel_case_types, clippy::redundant_field_names, clippy::too_many_arguments)]
         #visibility fn #name<#(#text_kinds),*>(#(#params),*) -> #struct_name {
             #struct_name { #(#initial_values),* }
@@ -83,19 +83,19 @@ pub fn expand(function: &ItemFn) -> Result<TokenStream> {
     })
 }
 
-/// For an attribute that sets the level of a lint: the attribute, which goes on the body, and what
-/// the generated constructor gets. `expect` becomes `allow` there, as only one can meet it.
-fn lint(attribute: &Attribute) -> Option<(&Attribute, Attribute)> {
+/// What the constructor and the body get for an attribute that sets the level of a lint. `expect`
+/// becomes `allow`, because a lint is only met in one of the two.
+fn lint(attribute: &Attribute) -> Option<Attribute> {
     let levels = ["allow", "expect", "warn", "deny", "forbid"];
     let level = attribute.path().get_ident()?;
     if !levels.iter().any(|known| level == known) {
         return None;
     }
-    let mut constructor = attribute.clone();
-    if let (true, Meta::List(list)) = (level == "expect", &mut constructor.meta) {
+    let mut attribute = attribute.clone();
+    if let (true, Meta::List(list)) = (level == "expect", &mut attribute.meta) {
         list.path = syn::parse_quote!(allow);
     }
-    Some((attribute, constructor))
+    Some(attribute)
 }
 
 /// `todo_row` becomes `TodoRowWidget`. The suffix leaves `TodoRow` free for the app's own data.

@@ -409,3 +409,21 @@ fn a_hook_can_return_a_boxed_function() {
 fn boxed_toggle_page() -> impl View {
     boxed_toggle()
 }
+
+// Bug: both of these gave a warning, as the widget had met the expected lint elsewhere.
+#[widget]
+#[expect(dead_code, reason = "not used yet")]
+fn planned() -> impl View {
+    text("later")
+}
+
+#[widget]
+#[expect(non_snake_case, reason = "named as in a design")]
+fn Card() -> impl View {
+    text("a card")
+}
+
+#[test]
+fn a_widget_can_expect_a_lint_about_its_name_or_use() {
+    assert!(testing::open(Card).sees("a card"));
+}
