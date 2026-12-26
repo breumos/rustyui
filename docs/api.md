@@ -11,11 +11,11 @@ use rustyui::prelude::*;
 fn counter(start: i32) -> impl View {
     let count = use_state(start);
 
-    col![
+    column((
         text(format!("Count: {count}")),
         button("Add").on_press(move || count.update(|n| *n += 1)),
         button("Reset").on_press(move || count.set(start)),
-    ]
+    ))
     .gap(8)
 }
 ```
@@ -36,7 +36,7 @@ fn counter(start: i32) -> impl View {
 | `function Card({ title })` | `#[component] fn card(title: String)` |
 | `<Card title="Hi" />` | `card("Hi")` |
 | `<Card subtitle="x" />`, optional prop | `card("Hi").subtitle("x")` |
-| `<div className="flex flex-col">` | `col![...]` |
+| `<div className="flex flex-col">` | `column((...))` |
 | `const [n, setN] = useState(0)` | `let n = use_state(0);` |
 | `n`, `setN(5)`, `setN(n => n + 1)` | `n.get()`, `n.set(5)`, `n.update(\|n\| *n += 1)` |
 | `{open && <Panel />}` | `when(open.get(), \|\| panel())` |
@@ -63,21 +63,23 @@ fn card(
     #[prop(default = 16)] inset: i32,     // optional with a default
     #[prop] on_close: Callback,           // optional event, does nothing if not set
 ) -> impl View {
-    col![
-        row![text(title).bold(), icon_button("x", "Close").on_press(on_close)],
+    column((
+        row((text(title).bold(), icon_button("x", "Close").on_press(on_close))),
         subtitle.map(|s| text(s).color(0x888888)),
         children,
-    ]
+    ))
     .padding(inset)
 }
 
-card("Billing", children![text("Visa ending 4242"), button("Change")])
+card("Billing", (text("Visa ending 4242"), button("Change")))
     .subtitle("Monthly")
     .on_close(move || open.set(false))
 ```
 
 - `String` props accept `"text"`.
 - `Callback<T>` is an event with a value. Inside the component it is an ordinary function: `on_change(5)`.
+- Pass one child as it is, and several in parentheses: `column(text("Hi"))`, `column((text("Hi"), button("OK")))`.
+  One group holds up to 20 children. Use `each` or a nested group for more.
 - A child can be a widget, a string, an `Option`, `each(...)`, or `children` passed along.
 - Branches that return different widgets end in `.view()`:
 
@@ -109,10 +111,10 @@ To share it, pass it: `fn toolbar(doc: State<Doc>)`. The child can read and chan
 ```rust
 let form = use_state(SignUp::default());
 
-col![
+column((
     text_field("Name", form.bind(|f| &mut f.name)),
     checkbox("I agree", form.bind(|f| &mut f.agreed)),
-]
+))
 ```
 
 An input accepts a whole `State<T>`, an atom or a bound field.
@@ -179,10 +181,10 @@ Hooks may be called inside an `if`. In a loop, make each item its own component 
 
 ## Styling
 
-Methods on `col!`, `row!` and `text`. Numbers are pixels and colours are `0xRRGGBB`.
+Methods on `column`, `row` and `text`. Numbers are pixels and colours are `0xRRGGBB`.
 
 ```rust
-col![...].gap(8).padding(16).width(240).grow().center().background(0xffffff).radius(8)
+column(...).gap(8).padding(16).width(240).grow().center().background(0xffffff).radius(8)
 text("Hi").size(20).bold().color(0x333333)
 ```
 
@@ -194,7 +196,7 @@ A widget that a user can operate requires a name for screen readers.
 
 | Group | Widgets |
 |---|---|
-| Layout | `col!`, `row!`, `stack!`, `scroll`, `grid`, `spacer`, `divider` |
+| Layout | `column`, `row`, `stack`, `scroll`, `grid`, `spacer`, `divider` |
 | Content | `text`, `image(src, "description")`, `decorative_image(src)`, `icon`, `spinner` |
 | Actions | `button("Save")`, `icon_button(icon, "Delete")`, `link`, `pressable("Open post", children)` |
 | Input | `text_field`, `text_area`, `checkbox`, `switch`, `radio_group`, `select`, `slider`, `date_picker` |
@@ -217,7 +219,7 @@ static LEFT: Derived<usize> = derived(|| TODOS.with(|list| list.iter().filter(|t
 
 #[component]
 fn todo_app() -> impl View {
-    col![
+    column((
         text("Todos").size(24).bold(),
         add_todo(),
         each(TODOS.get(), |t| t.id, |t| {
@@ -229,7 +231,7 @@ fn todo_app() -> impl View {
                 .on_remove(move || TODOS.update(|list| list.retain(|t| t.id != id)))
         }),
         text(format!("{} left", LEFT.get())),
-    ]
+    ))
     .gap(12)
     .padding(16)
 }
@@ -247,20 +249,20 @@ fn add_todo() -> impl View {
         title.set(String::new());
     };
 
-    row![
+    row((
         text_field("New todo", title).on_submit(add),
         button("Add").on_press(add),
-    ]
+    ))
     .gap(8)
 }
 
 #[component]
 fn todo_row(todo: Todo, #[prop] on_toggle: Callback, #[prop] on_remove: Callback) -> impl View {
     let mark = if todo.done { "[x]" } else { "[ ]" };
-    row![
+    row((
         button(format!("{mark} {}", todo.title)).on_press(on_toggle),
         icon_button("x", format!("Delete {}", todo.title)).on_press(on_remove),
-    ]
+    ))
     .gap(8)
 }
 
@@ -285,7 +287,7 @@ fn main() {
 - Values live in RustyUI's own store on the main thread. GPUI is only told which component to redraw.
   This is why reads and writes need no context argument, and it limits a process to one app per thread.
 - Each component is one GPUI entity, the boundary GPUI plans to cache automatically.
-- `col!`, `row!` and `each` give every child an identity, so state follows a list item by its key.
+- `column`, `row` and `each` give every child an identity, so state follows a list item by its key.
 - All writes in one event are applied together before the next frame.
 
 When GPUI starts to cache entities or skip parents, RustyUI must mark a component as changed whenever its
@@ -295,7 +297,7 @@ props change. That stays inside the framework, and app code does not change.
 
 | Choice | Instead of | Why |
 |---|---|---|
-| Plain Rust calls | A JSX-like macro | Editor completion, formatting and errors keep working |
+| Plain functions for every widget | A JSX-like macro, or `column![...]` | One way to call everything, and editor tools keep working. The cost is double parentheses around several children |
 | No context argument | `count.get(cx)` | Less to write and learn. The cost is that a write during drawing fails when run, not when compiled |
 | State and atoms only | Also a provider | One idea less. It can be added later without breaking apps |
 | Dependencies as arguments | A dependency list | Forgetting one is impossible |
@@ -306,7 +308,7 @@ props change. That stays inside the framework, and app code does not change.
 |---|---|
 | `#[component]`, props, callbacks, children, `#[hook]` | Prototype, tested |
 | `use_state`, `bind`, `atom`, `derived`, `use_memo`, `use_effect`, `use_resource`, `spawn` | Prototype, tested |
-| `col!`, `row!`, `text`, `button`, `icon_button`, `checkbox`, `each`, `when` | Prototype, basic look only |
+| `column`, `row`, `text`, `button`, `icon_button`, `checkbox`, `each`, `when` | Prototype, basic look only |
 | `text_field` | Stand-in. Selection and input methods need `gpui-base` |
 | `app(...).run(...)`, `THEME`, all other widgets | Designed, not built |
 | Navigation, animation, keyboard shortcuts | Not designed |
