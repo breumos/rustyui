@@ -1,0 +1,316 @@
+# RustyUI API
+
+Status: design, checked with a working prototype. The framework itself is not written yet.
+
+For developers who know TypeScript and a component library such as React, and who are new to Rust or GPUI.
+
+```rust
+use rustyui::prelude::*;
+
+#[component]
+fn counter(start: i32) -> impl View {
+    let count = use_state(start);
+
+    col![
+        text(format!("Count: {count}")),
+        button("Add").on_press(move || count.update(|n| *n += 1)),
+        button("Reset").on_press(move || count.set(start)),
+    ]
+    .gap(8)
+}
+```
+
+## Rules of the design
+
+1. **A widget is a function.** Yours and ours are written and called the same way.
+2. **Two kinds of state.** `use_state` for a component and its children, `atom` for the whole app.
+3. **Reading subscribes.** A component that reads a value redraws when it changes.
+4. **No GPUI in app code.** There is no context argument, entity, element ID or notify call.
+5. **No performance controls.** There is no `memo` wrapper or redraw boundary. Redraw speed is GPUI's job.
+6. **Mistakes stop early,** at compile time where Rust allows it and otherwise with a message that says what to do.
+
+## If you know React
+
+| React and Jotai | RustyUI |
+|---|---|
+| `function Card({ title })` | `#[component] fn card(title: String)` |
+| `<Card title="Hi" />` | `card("Hi")` |
+| `<Card subtitle="x" />`, optional prop | `card("Hi").subtitle("x")` |
+| `<div className="flex flex-col">` | `col![...]` |
+| `const [n, setN] = useState(0)` | `let n = use_state(0);` |
+| `n`, `setN(5)`, `setN(n => n + 1)` | `n.get()`, `n.set(5)`, `n.update(\|n\| *n += 1)` |
+| `{open && <Panel />}` | `when(open.get(), \|\| panel())` |
+| `items.map(i => <Row key={i.id} />)` | `each(items, \|i\| i.id, \|i\| row_view(i))` |
+| `useMemo(() => f(x), [x])` | `use_memo(x, \|x\| f(x))` |
+| `useEffect(() => { ...; return stop }, [x])` | `use_effect(x, \|x\| { ...; on_cleanup(stop) })` |
+| `useQuery(id, fetchUser)` | `use_resource(id, fetch_user)` |
+| `atom(0)`, derived atom | `atom(\|\| 0)`, `derived(\|\| ...)` |
+| Context provider | None. Pass `State<T>`, or use an atom |
+
+Two bits of Rust to learn: event handlers start with `move ||`, and `*n` means "the value inside `n`".
+
+State, atoms and callback props can be copied freely, so they work in any number of closures without
+`.clone()`. Other values, such as a `String` prop, still need `.clone()` when two closures use them.
+
+## Components
+
+```rust
+#[component]
+fn card(
+    title: String,                        // required, passed in order
+    children: Children,
+    #[prop] subtitle: Option<String>,     // optional, set with .subtitle("...")
+    #[prop(default = 16)] inset: i32,     // optional with a default
+    #[prop] on_close: Callback,           // optional event, does nothing if not set
+) -> impl View {
+    col![
+        row![text(title).bold(), icon_button("x", "Close").on_press(on_close)],
+        subtitle.map(|s| text(s).color(0x888888)),
+        children,
+    ]
+    .padding(inset)
+}
+
+card("Billing", children![text("Visa ending 4242"), button("Change")])
+    .subtitle("Monthly")
+    .on_close(move || open.set(false))
+```
+
+- `String` props accept `"text"`.
+- `Callback<T>` is an event with a value. Inside the component it is an ordinary function: `on_change(5)`.
+- A child can be a widget, a string, an `Option`, `each(...)`, or `children` passed along.
+- Branches that return different widgets end in `.view()`:
+
+```rust
+match use_resource(id, fetch_user) {
+    Resource::Loading      => spinner().view(),
+    Resource::Ready(user)  => profile(user).view(),
+    Resource::Failed(text) => error_box(text).view(),
+}
+```
+
+## State
+
+### `use_state`: a component and its children
+
+```rust
+let name = use_state(String::new());
+
+name.get();                    // a copy
+name.with(|n| n.len());        // look without copying
+name.set("Ann".to_string());   // redraws only if the value is different
+name.update(|n| n.push('!'));  // change in place
+```
+
+To share it, pass it: `fn toolbar(doc: State<Doc>)`. The child can read and change it.
+
+### `bind`: connect an input to one field
+
+```rust
+let form = use_state(SignUp::default());
+
+col![
+    text_field("Name", form.bind(|f| &mut f.name)),
+    checkbox("I agree", form.bind(|f| &mut f.agreed)),
+]
+```
+
+An input accepts a whole `State<T>`, an atom or a bound field.
+
+### `atom` and `derived`: the whole app
+
+```rust
+static CART: Atom<Vec<Item>> = atom(|| vec![]);
+static TOTAL: Derived<u32> = derived(|| CART.with(|items| items.iter().map(|i| i.price).sum()));
+
+CART.update(|items| items.push(item));     // from any event
+text(format!("Total: {}", TOTAL.get()))    // in any component
+```
+
+`derived` finds its own dependencies. It recalculates once per event, however many inputs changed, and
+redraws nothing if the result is the same. It has no `set`.
+
+### Which one?
+
+| The value is used by | Use |
+|---|---|
+| One component | `use_state` |
+| A component and its children | `use_state`, passed as a prop |
+| Distant parts of the app: theme, user, cart | `atom` |
+| Something calculated from atoms | `derived` |
+| Something loaded | `use_resource` |
+
+Atoms are shared by every window. State for one window belongs in that window's top component.
+
+## Work outside drawing
+
+```rust
+let user = use_resource(id, fetch_user);   // Loading, Ready(T) or Failed(String)
+
+use_effect(room, |room| {                  // after drawing, when `room` changes
+    let chat = connect(room);
+    on_cleanup(move || chat.close());      // before the next run, and on removal
+});
+
+button("Save").on_press(move || spawn(async move {
+    saving.set(true);
+    save(doc.get()).await;
+    saving.set(false);                     // safe even if this component is gone
+}));
+```
+
+`use_memo`, `use_effect` and `use_resource` take a function that cannot capture variables. Everything it
+needs goes through the first argument, so a missing dependency is a compile error rather than stale data.
+
+## Custom hooks
+
+```rust
+#[hook]
+fn use_toggle(first: bool) -> (State<bool>, impl Fn() + Copy + 'static) {
+    let on = use_state(first);
+    (on, move || on.toggle())
+}
+
+let (open, toggle_open) = use_toggle(false);
+let (dark, toggle_dark) = use_toggle(true);
+```
+
+Hooks may be called inside an `if`. In a loop, make each item its own component instead.
+
+## Styling
+
+Methods on `col!`, `row!` and `text`. Numbers are pixels and colours are `0xRRGGBB`.
+
+```rust
+col![...].gap(8).padding(16).width(240).grow().center().background(0xffffff).radius(8)
+text("Hi").size(20).bold().color(0x333333)
+```
+
+Theme values will come from a built-in `THEME` atom, so changing the theme is one `set`.
+
+## Widgets
+
+A widget that a user can operate requires a name for screen readers.
+
+| Group | Widgets |
+|---|---|
+| Layout | `col!`, `row!`, `stack!`, `scroll`, `grid`, `spacer`, `divider` |
+| Content | `text`, `image(src, "description")`, `decorative_image(src)`, `icon`, `spinner` |
+| Actions | `button("Save")`, `icon_button(icon, "Delete")`, `link`, `pressable("Open post", children)` |
+| Input | `text_field`, `text_area`, `checkbox`, `switch`, `radio_group`, `select`, `slider`, `date_picker` |
+| Overlay | `dialog(open, "Title", children)`, `menu`, `tooltip`, `toast` |
+| Data | `list(items, key, view)`, which draws only visible rows; `table`; `tabs` |
+| Escape hatch | `raw(gpui_element)` |
+
+`each` draws every item. `list` is for long data.
+
+## A whole app
+
+```rust
+use rustyui::prelude::*;
+
+#[derive(Clone, PartialEq)]
+struct Todo { id: u32, title: String, done: bool }
+
+static TODOS: Atom<Vec<Todo>> = atom(|| vec![]);
+static LEFT: Derived<usize> = derived(|| TODOS.with(|list| list.iter().filter(|t| !t.done).count()));
+
+#[component]
+fn todo_app() -> impl View {
+    col![
+        text("Todos").size(24).bold(),
+        add_todo(),
+        each(TODOS.get(), |t| t.id, |t| {
+            let id = t.id;
+            todo_row(t)
+                .on_toggle(move || TODOS.update(|list| {
+                    if let Some(t) = list.iter_mut().find(|t| t.id == id) { t.done = !t.done }
+                }))
+                .on_remove(move || TODOS.update(|list| list.retain(|t| t.id != id)))
+        }),
+        text(format!("{} left", LEFT.get())),
+    ]
+    .gap(12)
+    .padding(16)
+}
+
+#[component]
+fn add_todo() -> impl View {
+    let title = use_state(String::new());
+    let next_id = use_state(1);
+
+    let add = move || {
+        if title.get().is_empty() { return }
+        let todo = Todo { id: next_id.get(), title: title.get(), done: false };
+        TODOS.update(|list| list.push(todo));
+        next_id.update(|n| *n += 1);
+        title.set(String::new());
+    };
+
+    row![
+        text_field("New todo", title).on_submit(add),
+        button("Add").on_press(add),
+    ]
+    .gap(8)
+}
+
+#[component]
+fn todo_row(todo: Todo, #[prop] on_toggle: Callback, #[prop] on_remove: Callback) -> impl View {
+    let mark = if todo.done { "[x]" } else { "[ ]" };
+    row![
+        button(format!("{mark} {}", todo.title)).on_press(on_toggle),
+        icon_button("x", format!("Delete {}", todo.title)).on_press(on_remove),
+    ]
+    .gap(8)
+}
+
+fn main() {
+    app("Todos").run(todo_app);
+}
+```
+
+## What catches mistakes
+
+| Mistake | Result |
+|---|---|
+| Missing required prop, or no name on an icon button | Does not compile |
+| Writing to a `derived` value | Does not compile |
+| Forgetting a dependency of `use_memo`, `use_effect` or `use_resource` | Does not compile |
+| Using a plain list as a child | Does not compile, and suggests `each` |
+| Changing state while drawing | Stops, and says to use an event or `use_effect` |
+| Calling `use_state` in a loop | Stops, and says to make a component |
+
+## How it works underneath
+
+- Values live in RustyUI's own store on the main thread. GPUI is only told which component to redraw.
+  This is why reads and writes need no context argument, and it limits a process to one app per thread.
+- Each component is one GPUI entity, the boundary GPUI plans to cache automatically.
+- `col!`, `row!` and `each` give every child an identity, so state follows a list item by its key.
+- All writes in one event are applied together before the next frame.
+
+When GPUI starts to cache entities or skip parents, RustyUI must mark a component as changed whenever its
+props change. That stays inside the framework, and app code does not change.
+
+## Choices made
+
+| Choice | Instead of | Why |
+|---|---|---|
+| Plain Rust calls | A JSX-like macro | Editor completion, formatting and errors keep working |
+| No context argument | `count.get(cx)` | Less to write and learn. The cost is that a write during drawing fails when run, not when compiled |
+| State and atoms only | Also a provider | One idea less. It can be added later without breaking apps |
+| Dependencies as arguments | A dependency list | Forgetting one is impossible |
+
+## Status
+
+| Part | State |
+|---|---|
+| `#[component]`, props, callbacks, children, `#[hook]` | Prototype, tested |
+| `use_state`, `bind`, `atom`, `derived`, `use_memo`, `use_effect`, `use_resource`, `spawn` | Prototype, tested |
+| `col!`, `row!`, `text`, `button`, `icon_button`, `checkbox`, `each`, `when` | Prototype, basic look only |
+| `text_field` | Stand-in. Selection and input methods need `gpui-base` |
+| `app(...).run(...)`, `THEME`, all other widgets | Designed, not built |
+| Navigation, animation, keyboard shortcuts | Not designed |
+| Web | Not tested |
+
+The to-do app above ran unchanged except for `main`, in GPUI's headless test window with simulated clicks and
+typing. The prototype used GPUI `main` at `46f70de`, which is newer than the published 0.3.0.
