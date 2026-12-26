@@ -77,7 +77,7 @@ card("Billing", (text("Visa ending 4242"), button("Change")))
     .on_close(move || open.set(false))
 ```
 
-- `String` props accept `"text"`.
+- `String` props accept `"text"`, a number, or a group such as `("Order ", id)`.
 - `Callback<T>` is an event with a value. Inside the component it is an ordinary function: `on_change(5)`.
 - Pass one child as it is, and several in parentheses: `column(text("Hi"))`, `column((text("Hi"), button("OK")))`.
   One group holds up to 20 children. Use `each` or a nested group for more.
@@ -105,6 +105,16 @@ text(f!(r#"Tags: {tags.join(", ")}"#))           // r#"..."# when the text conta
 ```
 
 It returns a `String`, so it works anywhere text does. Write `{{` and `}}` to show braces.
+
+Without `f!`, pass the pieces as a group and they are joined:
+
+```rust
+text(("Count: ", count))
+button(("Delete ", items.len(), " items"))
+card(("Order ", order.id), children)             // your own String props too
+```
+
+A group holds up to 12 pieces. Use it for short labels, and `f!` for longer sentences or decimals.
 
 ## State
 
@@ -212,12 +222,15 @@ A widget that a user can operate requires a name for screen readers.
 | Group | Widgets |
 |---|---|
 | Layout | `column`, `row`, `stack`, `scroll`, `grid`, `spacer`, `divider` |
-| Content | `text`, `image(src, "description")`, `decorative_image(src)`, `icon`, `spinner` |
+| Content | `text`, `heading1` to `heading6`, `image(src, "description")`, `decorative_image(src)`, `icon`, `spinner` |
 | Actions | `button("Save")`, `icon_button(icon, "Delete")`, `link`, `pressable("Open post", children)` |
 | Input | `text_field`, `text_area`, `checkbox`, `switch`, `radio_group`, `select`, `slider`, `date_picker` |
 | Overlay | `dialog(open, "Title", children)`, `menu`, `tooltip`, `toast` |
 | Data | `list(items, key, view)`, which draws only visible rows; `table`; `tabs` |
 | Escape hatch | `raw(gpui_element)` |
+
+`heading1` to `heading6` are bold, at 32, 28, 24, 20, 18 and 16 pixels. Screen readers announce the level, so
+choose the number by the page outline and change the look with `.size()`: `heading2("Billing").size(20)`.
 
 `each` draws every item. `list` is for long data.
 
@@ -235,7 +248,7 @@ static LEFT: Derived<usize> = derived(|| TODOS.with(|list| list.iter().filter(|t
 #[component]
 fn todo_app() -> impl View {
     column((
-        text("Todos").size(24).bold(),
+        heading1("Todos"),
         add_todo(),
         each(TODOS.get(), |t| t.id, |t| {
             let id = t.id;
@@ -325,7 +338,7 @@ props change. That stays inside the framework, and app code does not change.
 |---|---|
 | `#[component]`, props, callbacks, children, `#[hook]`, `f!` | Prototype, tested |
 | `use_state`, `bind`, `atom`, `derived`, `use_memo`, `use_effect`, `use_resource`, `spawn` | Prototype, tested |
-| `column`, `row`, `text`, `button`, `icon_button`, `checkbox`, `each`, `when` | Prototype, basic look only |
+| `column`, `row`, `text`, `heading1` to `heading6`, `button`, `icon_button`, `checkbox`, `each`, `when` | Prototype, basic look only |
 | `text_field` | Stand-in. Selection and input methods need `gpui-base` |
 | `app(...).run(...)`, `THEME`, all other widgets | Designed, not built |
 | Navigation, animation, keyboard shortcuts | Not designed |
