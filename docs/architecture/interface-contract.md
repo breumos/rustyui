@@ -20,7 +20,9 @@ picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICEN
 | File | Holds |
 |---|---|
 | `lib.rs` | Module list, `prelude` |
-| `runtime.rs` | Value store, tracking, flush, mounting. No widget code |
+| `runtime.rs` | Value store, tracking, flush. No widget code |
+| `mount.rs` | Puts widgets on screen and keeps their identity |
+| `effects.rs` | Effects, clean-ups and tasks |
 | `state.rs` | `State`, `Atom`, `Derived`, `Bind`, `Callback`, `Read`, `Write` |
 | `hooks.rs` | `use_*`, `on_cleanup`, `spawn`, `sleep`, `Resource` |
 | `view.rs` | `View`, `AnyView`, `Children`, `IntoChildren`, `IntoText`, `each`, `when`, `raw` |
@@ -55,7 +57,7 @@ picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICEN
 | | `radio_group(label text, bind T, options)` | `.hide_label()` |
 | `dialog.rs` | `dialog(bind bool, title text, children)` | Drawn over the window from wherever it is placed. Closes on Escape and on a press outside |
 | `feedback.rs` | `tooltip(text, child)` | Appears on hover and on keyboard focus |
-| | `toast(text)`, `toast_error(text)` | Called from an event. Leaves after 4 seconds. Announced to screen readers |
+| | `toast(text)`, `toast_error(text)` | Called from an event. Leaves after 4 seconds; at most 3 show at once. Announced to screen readers |
 | `list.rs` | `list(items, key, view)` | Same arguments as `each`. `Style` methods. Rows may differ in height. With no bounded height it is 120 pixels tall. A row's own `use_state` is dropped when it scrolls away: keep lasting state in the item or an atom |
 | `tabs.rs` | `tabs(name text, bind usize, (tab(text, \|\| view), ...))` | Arrow keys move between tabs. Only the open panel is built, so its own state resets when it is reopened. An index past the end shows the last tab |
 
