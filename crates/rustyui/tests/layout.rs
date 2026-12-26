@@ -99,3 +99,93 @@ fn a_layer_of_a_stack_only_takes_the_presses_on_what_it_shows() {
     app.click("Up");
     assert!(app.sees("Pressed: above"));
 }
+
+#[widget]
+fn readable_page() -> impl View {
+    column((
+        scroll(text("Short")).height(60),
+        button("Before"),
+        scroll(each(0..40, |n| *n, |n| text(("Line ", n)))).height(100),
+    ))
+}
+
+// Bug: what is below the edge of a scroll with nothing to focus cannot be reached by keyboard.
+#[test]
+fn a_scroll_that_overflows_takes_the_keyboard_and_scrolls_with_keys() {
+    let mut app = testing::open(readable_page);
+    app.press("tab");
+    assert_eq!(app.focused().unwrap().name, "Before", "Short fits");
+
+    let (start, fourth) = (top(&mut app, "Line 0"), top(&mut app, "Line 4"));
+    app.press("tab down");
+    assert_eq!(fourth - top(&mut app, "Line 4"), px(40.));
+    app.press("pagedown");
+    assert!(!app.sees("Line 4"));
+    app.press("end");
+    assert!(app.sees("Line 39"));
+    app.press("pageup up");
+    assert!(!app.sees("Line 39"));
+    app.press("home");
+    assert_eq!(top(&mut app, "Line 0"), start);
+}
+
+#[widget]
+fn buttons_between() -> impl View {
+    column((
+        button("Before"),
+        scroll(each(0..20, |n| *n, |n| button(("Item ", n)))).height(100),
+    ))
+}
+
+// Bug: a scroll with controls in it becomes one more stop for Tab on the way in or out.
+#[test]
+fn tab_does_not_stop_at_a_scroll_with_controls_in_it() {
+    let mut app = testing::open(buttons_between);
+    app.press("tab tab");
+    assert_eq!(app.focused().unwrap().name, "Item 0");
+    app.press("shift-tab");
+    assert_eq!(app.focused().unwrap().name, "Before");
+
+    // The controls do not use the arrows, so they still scroll.
+    app.press("tab");
+    let start = top(&mut app, "Item 1");
+    app.press("down");
+    assert!(top(&mut app, "Item 1") < start);
+}
+
+#[widget]
+fn wide_in_tall() -> impl View {
+    scroll((
+        scroll(row(each(0..30, |n| *n, |n| text(("Card ", n))))).horizontal(),
+        each(0..40, |n| *n, |n| text(("Line ", n))),
+    ))
+    .height(100)
+}
+
+// Bug: turning the wheel to read down a page also pushes a horizontal scroll in it sideways.
+#[test]
+fn the_wheel_scrolls_a_page_and_not_the_horizontal_scroll_in_it() {
+    let mut app = testing::open(wide_in_tall);
+    let start = app.bounds("Card 3").origin;
+    wheel(&mut app, "Card 3", 10.);
+    let after = app.bounds("Card 3").origin;
+    assert_eq!(after.x, start.x);
+    assert_eq!(start.y - after.y, px(10.));
+}
+
+#[widget]
+fn scroll_below_the_edge() -> impl View {
+    scroll((
+        each(0..10, |n| *n, |n| text(("Line ", n))),
+        scroll(each(0..20, |n| *n, |n| text(("Inner ", n)))).height(50),
+    ))
+    .height(100)
+}
+
+// Bug: Tab moves to a scroll that is below the edge of its page, and the page stays where it is.
+#[test]
+fn a_scroll_that_takes_the_keyboard_comes_into_view() {
+    let mut app = testing::open(scroll_below_the_edge);
+    app.press("tab");
+    assert!(app.sees("Inner 0"), "{:?}", app.tree());
+}

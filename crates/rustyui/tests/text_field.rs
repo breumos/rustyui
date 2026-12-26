@@ -4,6 +4,14 @@ use rustyui::{prelude::*, testing, testing::TestApp};
 
 static NAME: Atom<String> = atom(String::new);
 
+// The shortcuts of the editor use Cmd on a Mac and Ctrl elsewhere. `press` cannot read `secondary-`.
+const MAC: bool = cfg!(target_os = "macos");
+const SELECT_ALL: &str = if MAC { "cmd-a" } else { "ctrl-a" };
+const COPY: &str = if MAC { "cmd-c" } else { "ctrl-c" };
+const CUT: &str = if MAC { "cmd-x" } else { "ctrl-x" };
+const PASTE: &str = if MAC { "cmd-v" } else { "ctrl-v" };
+const UNDO: &str = if MAC { "cmd-z" } else { "ctrl-z" };
+
 fn value(app: &mut TestApp, field: &str) -> String {
     app.get(field).value.unwrap_or_default()
 }
@@ -23,13 +31,16 @@ fn text_is_edited_at_the_caret_and_the_selection() {
     app.type_text("E");
     assert_eq!(value(&mut app, "Name"), "Enn");
 
-    app.press("ctrl-a ctrl-x");
+    app.press(SELECT_ALL);
+    app.press(CUT);
     assert_eq!(value(&mut app, "Name"), "");
-    app.press("ctrl-v ctrl-v shift-left");
+    app.press(PASTE);
+    app.press(PASTE);
+    app.press("shift-left");
     app.type_text("a");
     app.change(|| assert_eq!(NAME.get(), "EnnEna"));
 
-    app.press("ctrl-z");
+    app.press(UNDO);
     app.change(|| assert_eq!(NAME.get(), "EnnEnn"));
 }
 
@@ -130,6 +141,25 @@ fn submit_clears_the_field_and_uses_the_latest_closure() {
     assert_eq!(value(&mut app, "Message"), "z");
 }
 
+// Bug: Enter panics when `on_submit` removes what the field is bound to.
+#[test]
+fn submit_may_remove_what_the_field_is_bound_to() {
+    static DRAFT: Atom<Option<String>> = atom(|| Some(String::new()));
+
+    #[widget]
+    fn page() -> impl View {
+        column(when(DRAFT.with(Option::is_some), || {
+            text_field("Title", DRAFT.bind(|draft| draft.as_mut().unwrap()))
+                .on_submit(|| DRAFT.set(None))
+        }))
+    }
+    let mut app = testing::open(page);
+    app.click("Title");
+    app.type_text("a");
+    app.press("enter");
+    assert!(app.find("Title").is_none());
+}
+
 // Bug: the field keeps the text of the first record, or writes it into the second.
 #[test]
 fn a_field_that_gets_another_bind_shows_and_changes_that_one() {
@@ -150,7 +180,8 @@ fn a_field_that_gets_another_bind_shows_and_changes_that_one() {
     app.click("Switch");
     assert_eq!(value(&mut app, "Name"), "Bob");
 
-    app.press("shift-tab end ctrl-z");
+    app.press("shift-tab end");
+    app.press(UNDO);
     app.type_text("by");
     assert!(app.sees("Anna Bobby"));
 }
@@ -172,7 +203,8 @@ fn a_password_is_hidden_from_screen_readers_and_the_clipboard() {
     let mut app = testing::open(page);
     app.click("Password");
     app.type_text("secret");
-    app.press("ctrl-a ctrl-c");
+    app.press(SELECT_ALL);
+    app.press(COPY);
     app.change(|| assert_eq!(NAME.get(), "secret"));
     assert_eq!(
         app.get("Password").to_string(),
@@ -276,4 +308,17 @@ fn the_label_focuses_the_field_and_can_be_hidden() {
     assert!(app.sees("Shown"));
     assert!(!app.sees("Hidden"));
     assert_eq!(app.get("Hidden").placeholder.as_deref(), Some("Search"));
+}
+
+// Bug: a disabled text area cuts off the lines below `rows`, and nothing can scroll to them.
+#[test]
+fn a_disabled_text_area_shows_all_its_lines() {
+    #[widget]
+    fn page() -> impl View {
+        let five = use_state("a\nb\nc\nd\ne".to_string());
+        column(text_area("Notes", five).rows(2).disabled(true))
+    }
+    let mut app = testing::open(page);
+    let (field, value) = (app.bounds("Notes"), app.bounds("a\nb\nc\nd\ne"));
+    assert!(value.bottom() <= field.bottom(), "{value:?} in {field:?}");
 }

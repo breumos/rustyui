@@ -2,15 +2,28 @@
 
 use super::{
     cover::{cover, layer},
-    shared::{RING, ROOM, Roomy, native, thin_scrollbar, use_native},
+    shared::{RING, ROOM, Roomy, focus_ring, native, thin_scrollbar, use_native},
 };
 use crate::{AnyView, Children, IntoChildren, Read, Style, THEME, View, raw};
 use gpui::{
-    DefiniteLength, Div, InteractiveElement, ParentElement, Pixels, ScrollHandle,
-    StatefulInteractiveElement, Styled, div, px,
+    AnyElement, App, Bounds, DefiniteLength, Div, Element, ElementId, FocusHandle, GlobalElementId,
+    InspectorElementId, InteractiveElement, IntoElement, KeyDownEvent, Keystroke, LayoutId,
+    ParentElement, Pixels, Role, ScrollHandle, StatefulInteractiveElement, Styled, Window, canvas,
+    div, px,
 };
-use gpui_base::{Scrollbar, ScrollbarAxis, ScrollbarMode};
-use std::rc::Rc;
+use gpui_base::{A11yDisabledExt, Scrollbar, ScrollbarAxis, ScrollbarMode};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+/// How far one arrow key press scrolls.
+pub(super) const LINE: f32 = 40.;
+
+thread_local! {
+    /// Whether what is being laid out is in a scroll that goes up and down.
+    static IN_VERTICAL: Cell<bool> = const { Cell::new(false) };
+}
 
 /// Places children below each other.
 pub fn column(children: impl IntoChildren) -> Layout {
@@ -93,6 +106,9 @@ impl View for Layout {
 }
 
 /// Scrolls its children when they do not fit. Give it a height, or `.grow()` in a bounded parent.
+///
+/// When they do not fit it also scrolls with the arrow keys, Page Up, Page Down, Home and End. Tab
+/// stops at it only if nothing inside takes the keyboard.
 pub fn scroll(children: impl IntoChildren) -> Scroll {
     Scroll {
         frame: div().flex().flex_col().min_w_0().min_h_0(),
@@ -177,10 +193,22 @@ impl View for Scroll {
             *side = Some(px(ROOM).into());
         }
 
-        native(move |_, _| {
+        native(move |window, cx| {
             // Kept here, so the position survives when the content is drawn again.
             let handle = use_native(ScrollHandle::new);
-            let area = area.track_scroll(&handle).children(items);
+            let focus = use_native(|| cx.focus_handle());
+            pass_focus_on(&focus, window, cx);
+            // From the last drawing. The canvas below asks for another one if it was wrong.
+            let overflows = overflows(&handle, horizontal);
+            let nested = IN_VERTICAL.get();
+            let view = window.current_view();
+
+            let mut area = area.track_scroll(&handle).children(items);
+            // A wheel that reads down a page must not push a horizontal scroll in it sideways.
+            // Shift turns the wheel sideways, as in a browser.
+            if nested || !horizontal {
+                area = area.restrict_scroll_to_axis();
+            }
             let (area, bar, axis) = if horizontal {
                 (
                     area.flex_row().overflow_x_scroll(),
@@ -195,18 +223,181 @@ impl View for Scroll {
                 )
             };
             let filled = frame.style().background.is_some();
-            let frame = frame
+            let measured = handle.clone();
+            let watch = canvas(
+                move |_, window, cx| {
+                    if overflows != self::overflows(&measured, horizontal) {
+                        window.defer(cx, move |_, cx| cx.notify(view));
+                    }
+                },
+                |_, (), _, _| {},
+            );
+            let mut frame = frame
+                .id("scroll")
                 .relative()
                 .child(area)
+                .child(watch.absolute())
                 .child(bar.mode(ScrollbarMode::Always).styles(thin_scrollbar));
+            if overflows || focus.is_focused(window) {
+                let (keyboard, scrolled) = (focus.clone(), handle.clone());
+                frame = frame
+                    .role(Role::ScrollView)
+                    .track_focus(&focus.tab_stop(overflows))
+                    .focus_visible(focus_ring)
+                    .on_key_down(move |event, window, cx| {
+                        // In a page, keys from a control inside only move a horizontal scroll
+                        // sideways. The others are for the page.
+                        let all = keyboard.is_focused(window) || !(horizontal && nested);
+                        if scroll_with_key(&scrolled, event, horizontal, all) {
+                            cx.notify(view);
+                            cx.stop_propagation();
+                        }
+                    });
+            }
             // Scrolls a control into view when the keyboard moves to it.
             let frame = Scrollbar::bind_scroll_parent(frame, Rc::new(Roomy(handle)), axis);
-            if filled {
-                raw(cover(frame))
+            // Tells a scroll around this one where to look when this one gets the keyboard.
+            let frame = frame.a11y_disabled(false);
+            let frame = if filled {
+                cover(frame).into_any_element()
             } else {
+                frame.into_any_element()
+            };
+            if horizontal {
                 raw(frame)
+            } else {
+                raw(Vertical(frame))
             }
         })
+    }
+}
+
+fn overflows(handle: &ScrollHandle, horizontal: bool) -> bool {
+    let max = handle.max_offset();
+    (if horizontal { max.x } else { max.y }) > px(0.)
+}
+
+/// Scrolls for a key and returns whether anything moved, so that a key at the end goes on to a
+/// scroll around this one. Without `all`, only the arrows along the scroll count.
+fn scroll_with_key(
+    handle: &ScrollHandle,
+    event: &KeyDownEvent,
+    horizontal: bool,
+    all: bool,
+) -> bool {
+    if event.keystroke.modifiers.modified() {
+        return false;
+    }
+    let (mut offset, max, size) = (handle.offset(), handle.max_offset(), handle.bounds().size);
+    let (at, max, page, back, forth) = if horizontal {
+        (&mut offset.x, max.x, size.width * 0.9, "left", "right")
+    } else {
+        (&mut offset.y, max.y, size.height * 0.9, "up", "down")
+    };
+    // The offset goes down from zero.
+    let to = match event.keystroke.key.as_str() {
+        key if key == back => *at + px(LINE),
+        key if key == forth => *at - px(LINE),
+        "pageup" if all => *at + page,
+        "pagedown" if all => *at - page,
+        "home" if all => px(0.),
+        "end" if all => -max,
+        _ => return false,
+    }
+    .clamp(-max, px(0.));
+    if to == *at {
+        return false;
+    }
+    *at = to;
+    handle.set_offset(offset);
+    true
+}
+
+/// A scroll with controls in it is not a stop of its own: Tab and Shift+Tab go on through it.
+fn pass_focus_on(focus: &FocusHandle, window: &mut Window, cx: &mut App) {
+    // At the last drawing: whether the scroll itself had the keyboard, and what inside it had it.
+    let seen = use_native(Rc::<RefCell<(bool, Option<FocusHandle>)>>::default);
+    let own = focus.is_focused(window);
+    let inside = window
+        .focused(cx)
+        .filter(|_| !own && focus.contains_focused(window, cx));
+    let (had_own, last) = seen.replace((own, inside));
+    // A click is not on the way anywhere.
+    if !own || had_own || !window.last_input_was_keyboard() {
+        return;
+    }
+    let focus = focus.clone();
+    window.defer(cx, move |window, cx| {
+        // GPUI does not say whether anything in here is a stop. Going to the next one does.
+        window.focus_next(cx);
+        let first = window.focused(cx);
+        let passes = !focus.is_focused(window) && focus.contains_focused(window, cx);
+        window.focus(&focus, cx);
+        if passes {
+            // Coming from the first control inside is going back. A key, unlike a call to move
+            // the focus, also scrolls the next control into view.
+            let key = if last.is_some() && last == first {
+                "shift-tab"
+            } else {
+                "tab"
+            };
+            let key = Keystroke::parse(key).expect("a key");
+            window.dispatch_keystroke(key, cx);
+        }
+    });
+}
+
+/// Marks what is in a scroll that goes up and down, while it is laid out.
+struct Vertical(AnyElement);
+
+impl Element for Vertical {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let outer = IN_VERTICAL.replace(true);
+        let layout = self.0.request_layout(window, cx);
+        IN_VERTICAL.set(outer);
+        (layout, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.0.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.0.paint(window, cx);
     }
 }
 

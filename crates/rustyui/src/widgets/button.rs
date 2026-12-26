@@ -74,7 +74,21 @@ impl Button {
 impl View for Button {
     fn view(self) -> AnyView {
         let on_press = self.on_press;
+        let (theme, plain) = (THEME.get(), self.tone == Tone::Plain);
         let button = pressable("button", self.tone, self.disabled)
+            // Faded, as `pressable` leaves it, the label of a coloured button cannot be read.
+            .styles(|styles| {
+                styles.disabled(|style| {
+                    let style = style.opacity(1.).text_color(theme.muted_text.hsla());
+                    if plain {
+                        style
+                    } else {
+                        style
+                            .bg(theme.surface.hsla())
+                            .border_color(theme.border.hsla())
+                    }
+                })
+            })
             .accessibility_label(self.name.clone())
             .on_click(move |_, _, _| on_press.call(()));
         raw(fit(match self.icon {
