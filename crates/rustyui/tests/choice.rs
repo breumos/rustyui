@@ -259,3 +259,40 @@ fn a_long_list_has_a_scrollbar() {
     );
     assert!(!app.sees("Item 1"), "the list did not scroll");
 }
+
+#[widget]
+fn radios_inside_with() -> impl View {
+    let fruit = use_state(1);
+    fruit.with(|_| column(radio_group("Fruit", fruit, fruits())))
+}
+
+#[test]
+fn a_radio_group_can_be_built_inside_with_of_its_own_value() {
+    let mut app = testing::open(radios_inside_with);
+    app.click("Banana");
+    assert!(entry(&mut app, "Banana").contains(" checked"));
+}
+
+#[widget]
+fn middle_picker() -> impl View {
+    column((
+        button("First"),
+        button("Before"),
+        select("Fruit", &FRUIT, fruits()),
+        button("After"),
+        button("Last"),
+    ))
+}
+
+#[test]
+fn tab_from_an_open_select_goes_to_its_neighbour() {
+    let mut app = testing::open(middle_picker);
+    app.press("tab tab tab enter");
+    app.press("tab");
+    assert_eq!(focused(&mut app).as_deref(), Some("After"));
+    assert!(!app.sees("Banana"), "Tab leaves it open");
+
+    app.press("shift-tab enter shift-tab");
+    assert_eq!(focused(&mut app).as_deref(), Some("Before"));
+    assert!(!app.sees("Banana"), "Shift+Tab leaves it open");
+}

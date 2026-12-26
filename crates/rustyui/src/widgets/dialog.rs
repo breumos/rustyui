@@ -128,9 +128,10 @@ impl View for Dialog {
     }
 }
 
-/// The open dialogs, the one on top last, each with what had the focus before it.
+/// The open dialogs, the one on top last, each with where the focus goes when it closes: what had
+/// it before, or else what came before or after that in the order of Tab.
 #[derive(Default)]
-struct Stack(Vec<(FocusHandle, Option<FocusHandle>)>);
+struct Stack(Vec<(FocusHandle, Vec<FocusHandle>)>);
 
 impl Global for Stack {}
 
@@ -153,10 +154,8 @@ impl Session {
             cx.bind_keys([KeyBinding::new("enter", NoAction, Some(PANEL_CONTEXT))]);
         }
         let focus = cx.focus_handle();
-        let previous = window.focused(cx);
-        cx.default_global::<Stack>()
-            .0
-            .push((focus.clone(), previous));
+        let back = way_back(window, cx);
+        cx.default_global::<Stack>().0.push((focus.clone(), back));
         let (ended, window) = (focus.clone(), window.window_handle());
         Self {
             focus,
@@ -166,25 +165,49 @@ impl Session {
     }
 }
 
+/// What has the focus and its neighbours, which only GPUI knows: the focus goes to each and back.
+/// Nothing is drawn in between, so nothing hears of it.
+fn way_back(window: &mut Window, cx: &mut App) -> Vec<FocusHandle> {
+    let Some(current) = window.focused(cx) else {
+        return Vec::new();
+    };
+    let mut back = vec![current.clone()];
+    // Before comes first: what is after the last control is the first one.
+    for step in [Window::focus_prev, Window::focus_next] {
+        step(window, cx);
+        back.extend(window.focused(cx));
+        window.focus(&current, cx);
+    }
+    back
+}
+
 fn end(dialog: &FocusHandle, window: AnyWindowHandle, cx: &mut App) {
     let stack = &mut cx.default_global::<Stack>().0;
     let Some(index) = stack.iter().position(|(open, _)| open == dialog) else {
         return;
     };
-    let (_, previous) = stack.remove(index);
+    let (_, back) = stack.remove(index);
     // A dialog that is still open above this one gives the focus back in its place.
     if let Some(above) = stack.get_mut(index) {
-        above.1 = previous;
+        above.1 = back;
         return;
     }
+    let below = stack.last().map(|(open, _)| open.clone());
     // Fails only when the window is closed, and then there is no focus to give back.
     let _ = window.update(cx, |_, window, cx| {
         let elsewhere = window.focused(cx);
         if elsewhere.is_some_and(|focused| focused.is_rendered(window)) {
             return;
         }
-        match previous.filter(|previous| previous.is_rendered(window)) {
-            Some(previous) => window.focus(&previous, cx),
+        // It must not leave a dialog that is still open.
+        let next = back.into_iter().chain(below.clone()).find(|handle| {
+            let inside = below
+                .as_ref()
+                .is_none_or(|below| below.contains(handle, window));
+            inside && handle.is_rendered(window)
+        });
+        match next {
+            Some(next) => window.focus(&next, cx),
             None => window.blur(cx),
         }
     });

@@ -4,7 +4,7 @@ use super::{
     cover::cover,
     media::svg_icon,
     shared::{
-        CONTROL_HEIGHT, field, field_box, fit, focus_ring, native, panel, thin_scrollbar,
+        CONTROL_HEIGHT, field, field_box, fit, focus_ring, native, panel, thin_scrollbar, tints,
         use_native, visual_text,
     },
     toggle::{mark, marked},
@@ -125,6 +125,16 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
             let now = cx.background_executor().now();
             Rc::new(RefCell::new((String::new(), now)))
         });
+        // The list is drawn after the whole page, so Tab would go on from there, to the first
+        // control. It goes on from the button instead.
+        use_native(|| {
+            let (list, button) = (opener.list.clone(), opener.button.clone());
+            Rc::new(cx.intercept_keystrokes(move |event, window, cx| {
+                if event.keystroke.key == "tab" && list.is_focused(window) {
+                    window.focus(&button, cx);
+                }
+            }))
+        });
         // Where the button was drawn last, to know on which side there is room.
         let place = use_native(|| Rc::new(Cell::new(Bounds::<Pixels>::default())));
         // The list is open for as long as it has the keyboard, so Tab closes it too. A select
@@ -178,10 +188,15 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
         }
         if !disabled {
             let (opener, show) = (opener.clone(), show.clone());
-            button = button.cursor_pointer().on_click(move |_, window, cx| {
-                show();
-                window.focus(&opener.list, cx);
-            });
+            let (hovered, pressed) = tints();
+            button = button
+                .cursor_pointer()
+                .hover(|style| style.bg(hovered))
+                .active(|style| style.bg(pressed))
+                .on_click(move |_, window, cx| {
+                    show();
+                    window.focus(&opener.list, cx);
+                });
         }
 
         // The list goes below the button, or above it where only that side has room for it.
@@ -208,8 +223,12 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
             let rows = options.iter().enumerate().map(|(index, (_, text))| {
                 let (opener, choose) = (opener.clone(), choose.clone());
                 let is_chosen = chosen == Some(index);
-                let check =
-                    is_chosen.then(|| svg_icon(icons::path("check"), Some(theme.primary), 16.));
+                let mark = if index == active {
+                    theme.on_primary
+                } else {
+                    theme.primary
+                };
+                let check = is_chosen.then(|| svg_icon(icons::path("check"), Some(mark), 16.));
                 let mut row = div()
                     .id(index)
                     .role(gpui::Role::ListBoxOption)
@@ -233,7 +252,10 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
                     .child(div().flex_none().size(px(16.)).children(check))
                     .child(visual_text(text).whitespace_nowrap());
                 if index == active {
-                    row = row.bg(theme.surface.hsla()).aria_active_descendant();
+                    row = row
+                        .bg(theme.primary.hsla())
+                        .text_color(theme.on_primary.hsla())
+                        .aria_active_descendant();
                 }
                 row
             });
@@ -407,7 +429,8 @@ impl<T> RadioGroup<T> {
 
 impl<T: Clone + PartialEq + 'static> View for RadioGroup<T> {
     fn view(self) -> AnyView {
-        self.0.view()
+        // The bind is read when drawn: a group may be made inside `with` of its own value.
+        native(move |_, _| self.0.view())
     }
 }
 

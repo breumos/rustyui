@@ -3,7 +3,7 @@
 use super::cover::cover;
 use crate::{AnyView, Color, Read, THEME, runtime};
 use gpui::{
-    App, Bounds, BoxShadow, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
+    App, Bounds, BoxShadow, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
     ParentElement, Pixels, Point, ScrollHandle, Size, StatefulInteractiveElement, StyleRefinement,
     Styled, Window, div, px,
 };
@@ -82,7 +82,7 @@ pub(super) fn pressable(id: impl Into<ElementId>, tone: Tone, disabled: bool) ->
         button = button.bg(background.hsla());
     }
     if tone == Tone::Secondary {
-        button = button.border_color(theme.border.hsla());
+        button = button.border_color(control_border());
     }
     if !disabled {
         button = button
@@ -124,6 +124,23 @@ pub(super) fn field(label: &str, hide_label: bool, control: impl IntoElement) ->
     field.child(control)
 }
 
+/// The line around a control, at least 3 to 1 against the background, where `border` alone is for
+/// lines that only separate.
+fn control_border() -> Hsla {
+    let theme = THEME.get();
+    theme
+        .border
+        .hsla()
+        .blend(theme.muted_text.hsla().opacity(0.6))
+}
+
+/// The backgrounds of a control without its own colour: under the pointer, and while pressed.
+pub(super) fn tints() -> (Hsla, Hsla) {
+    let theme = THEME.get();
+    let surface = theme.surface.hsla();
+    (surface, surface.blend(theme.text.hsla().opacity(0.08)))
+}
+
 /// The frame around something to type in or choose from.
 pub(super) fn field_box(disabled: bool) -> Div {
     let theme = THEME.get();
@@ -134,7 +151,7 @@ pub(super) fn field_box(disabled: bool) -> Div {
         .px(px(8.))
         .rounded(px(theme.radius))
         .border_1()
-        .border_color(theme.border.hsla())
+        .border_color(control_border())
         .bg(theme.background.hsla());
     if disabled {
         field.opacity(0.5).cursor_not_allowed()

@@ -120,3 +120,51 @@ fn a_tooltip_does_not_change_the_size_of_its_child() {
     let mut app = testing::open(fields_page);
     assert_eq!(app.bounds("Tipped").size, app.bounds("Alone").size);
 }
+
+#[widget]
+fn hint_page() -> impl View {
+    let open = use_state(false);
+    column((
+        tooltip("A hint", button("Save")),
+        button("Open").on_press(move || open.set(true)),
+        dialog(open, "Sure?", "Really?"),
+    ))
+}
+
+#[test]
+fn a_tooltip_that_has_hidden_takes_no_escape() {
+    let mut app = testing::open(hint_page);
+    app.hover("Save");
+    ms(&mut app, 600);
+    assert!(app.sees("A hint"));
+    app.hover("Open");
+    ms(&mut app, 4000);
+    assert!(!app.sees("A hint"));
+
+    app.click("Open");
+    app.press("escape");
+    assert!(!app.sees("Sure?"), "the first Escape was swallowed");
+}
+
+#[widget]
+fn many_messages_page() -> impl View {
+    let count = use_state(0);
+    button("Say").on_press(move || {
+        count.update(|n| *n += 1);
+        toast(("Message ", count));
+    })
+}
+
+#[test]
+fn at_most_three_toasts_show_and_the_oldest_leaves_first() {
+    let mut app = testing::open(many_messages_page);
+    for _ in 0..5 {
+        app.click("Say");
+    }
+    let tree = app.tree().into_iter();
+    let shown: Vec<_> = tree
+        .filter(|entry| entry.role == "Status")
+        .map(|entry| entry.name)
+        .collect();
+    assert_eq!(shown, ["Message 3", "Message 4", "Message 5"]);
+}

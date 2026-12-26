@@ -2,10 +2,10 @@
 
 use super::{
     media::svg_icon,
-    shared::{CONTROL_HEIGHT, fit, focus_ring, visual_text},
+    shared::{CONTROL_HEIGHT, fit, focus_ring, native, tints, visual_text},
 };
 use crate::{AnyView, Bind, Color, IntoText, Read, THEME, View, icons, raw};
-use gpui::{Div, InteractiveElement, ParentElement, Styled, div, px};
+use gpui::{Div, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, div, px};
 use gpui_base::{Checkbox, Switch};
 
 /// A box to tick.
@@ -51,6 +51,13 @@ impl Toggle {
 
 impl View for Toggle {
     fn view(self) -> AnyView {
+        // The bind is read when drawn: a toggle may be made inside `with` of its own value.
+        native(move |_, _| self.build())
+    }
+}
+
+impl Toggle {
+    fn build(self) -> AnyView {
         let (on, value, disabled) = (self.value.get(), self.value, self.disabled);
         let text = visual_text(&self.label);
         match self.look {
@@ -81,17 +88,27 @@ impl View for Toggle {
 }
 
 /// The look shared by controls that are a small mark followed by their text.
-pub(super) fn marked<Control: Styled>(control: Control, disabled: bool) -> Control {
+pub(super) fn marked<Control>(control: Control, disabled: bool) -> Control
+where
+    Control: Styled + StatefulInteractiveElement,
+{
     let control = control
         .flex()
         .items_center()
         .gap(px(8.))
         .h(px(CONTROL_HEIGHT))
+        // Room around the mark for the hover look, without moving it.
+        .px(px(4.))
+        .mx(px(-4.))
         .rounded(px(THEME.get().radius));
     if disabled {
         control.opacity(0.5).cursor_not_allowed()
     } else {
-        control.cursor_pointer()
+        let (hovered, pressed) = tints();
+        control
+            .cursor_pointer()
+            .hover(|style| style.bg(hovered))
+            .active(|style| style.bg(pressed))
     }
 }
 

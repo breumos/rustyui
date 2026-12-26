@@ -99,8 +99,17 @@ struct Trigger {
     /// Where the child shows.
     bounds: Cell<Bounds<Pixels>>,
     pointed: Cell<bool>,
-    /// Whether the tooltip has been drawn, and not hidden since.
-    visible: Rc<Cell<bool>>,
+    tip: Rc<Cell<Tip>>,
+}
+
+/// How far the tooltip of one trigger has come.
+#[derive(Clone, Copy, PartialEq, Default)]
+enum Tip {
+    /// It may still be on the screen for a moment, on its way out.
+    #[default]
+    Hidden,
+    Asked,
+    Drawn,
 }
 
 impl Trigger {
@@ -111,7 +120,7 @@ impl Trigger {
             text: RefCell::default(),
             bounds: Cell::default(),
             pointed: Cell::default(),
-            visible: Rc::default(),
+            tip: Rc::default(),
         });
         let (focused, blurred, typed) = (trigger.clone(), trigger.clone(), trigger.clone());
         let focus_in = window.on_focus_in(&trigger.focus, cx, move |window, cx| {
@@ -128,7 +137,7 @@ impl Trigger {
                 && typed.focus.contains_focused(window, cx);
             let escape = event.keystroke.key == "escape";
             // Escape closes a tooltip that can be seen, and only the next one reaches a dialog.
-            if escape && typed.visible.get() && typed.is_shown(cx) {
+            if escape && typed.tip.get() == Tip::Drawn && typed.is_shown(cx) {
                 cx.stop_propagation();
             }
             if pressed || escape {
@@ -162,10 +171,13 @@ impl Trigger {
     fn show(&self, window: &mut Window, cx: &mut App) {
         cx.default_global::<Shown>().0 = Some(self.focus.downgrade());
         let text = self.text.borrow().clone();
-        self.visible.set(false);
-        let visible = self.visible.clone();
+        self.tip.set(Tip::Asked);
+        let tip = self.tip.clone();
         let request = TooltipRequest::new(self.bounds.get(), move |_, cx| {
-            visible.set(true);
+            // The overlay also draws a tooltip that is on its way out.
+            if tip.get() != Tip::Hidden {
+                tip.set(Tip::Drawn);
+            }
             cx.new(|_| TooltipText(text.clone())).into()
         })
         .with_offset(px(6.));
@@ -174,7 +186,7 @@ impl Trigger {
 
     /// Hides after the short time that lets the pointer move on to another tooltip.
     fn leave(&self, window: &mut Window, cx: &mut App) {
-        self.visible.set(false);
+        self.tip.set(Tip::Hidden);
         // A neighbour may have asked already, and must not lose its request.
         if self.is_shown(cx) {
             tooltip_overlay(cx).update(cx, |overlay, cx| overlay.request_hide(window, cx));
@@ -183,7 +195,7 @@ impl Trigger {
 
     /// Hides at once.
     fn dismiss(&self, cx: &mut App) {
-        self.visible.set(false);
+        self.tip.set(Tip::Hidden);
         if self.is_shown(cx) {
             tooltip_overlay(cx).update(cx, |overlay, cx| overlay.hide(cx));
         }
@@ -206,6 +218,8 @@ impl Render for TooltipText {
 }
 
 const TOAST_DURATION: Duration = Duration::from_secs(4);
+/// More messages than this push out the oldest.
+const TOAST_LIMIT: usize = 3;
 
 static TOASTS: Atom<Vec<Toast>> = atom(Vec::new);
 static NEXT_TOAST: Atom<u64> = atom(|| 0);
@@ -218,6 +232,7 @@ struct Toast {
 }
 
 /// Shows a message for four seconds: `button("Save").on_press(|| toast("Saved"))`.
+/// At most three show at once.
 pub fn toast<Kind>(text: impl IntoText<Kind>) {
     show_toast(text.into_text(), false);
 }
@@ -230,7 +245,10 @@ pub fn toast_error<Kind>(text: impl IntoText<Kind>) {
 fn show_toast(text: String, is_error: bool) {
     let id = NEXT_TOAST.get();
     NEXT_TOAST.set(id + 1);
-    TOASTS.update(|toasts| toasts.push(Toast { id, text, is_error }));
+    TOASTS.update(|toasts| {
+        toasts.push(Toast { id, text, is_error });
+        toasts.drain(..toasts.len().saturating_sub(TOAST_LIMIT));
+    });
     spawn(async move {
         sleep(TOAST_DURATION).await;
         TOASTS.update(|toasts| toasts.retain(|toast| toast.id != id));

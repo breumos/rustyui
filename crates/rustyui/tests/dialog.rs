@@ -230,3 +230,47 @@ fn a_select_and_a_tooltip_in_a_dialog_close_before_it() {
     assert!(!app.sees("Your order"));
     assert_eq!(focused(&mut app), "Order");
 }
+
+#[widget]
+fn items_page() -> impl View {
+    let items = use_state(vec![1, 2, 3]);
+    let doomed = use_state(0);
+    let open = use_state(false);
+    column((
+        button("Top"),
+        each(
+            items.get(),
+            |n| *n,
+            move |n| {
+                button(("Delete ", n)).on_press(move || {
+                    doomed.set(n);
+                    open.set(true);
+                })
+            },
+        ),
+        dialog(
+            open,
+            "Sure?",
+            button("Yes").on_press(move || {
+                items.update(|items| items.retain(|n| *n != doomed.get()));
+                open.set(false);
+            }),
+        ),
+    ))
+}
+
+#[test]
+fn focus_moves_to_a_neighbour_when_a_dialog_removes_what_had_it() {
+    let mut app = testing::open(items_page);
+    app.press("tab tab tab enter enter");
+    assert!(!app.sees("Delete 2"));
+    assert_eq!(focused(&mut app), "Delete 1");
+
+    // Down to the last one, which has only a neighbour before it.
+    app.press("enter enter");
+    assert!(!app.sees("Delete 1"));
+    assert_eq!(focused(&mut app), "Top");
+    app.press("tab enter enter");
+    assert!(!app.sees("Delete 3"));
+    assert_eq!(focused(&mut app), "Top");
+}

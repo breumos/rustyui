@@ -65,3 +65,16 @@ fn disabled_ones_ignore_mouse_and_keyboard() {
         r#"Switch "Sound" unchecked disabled"#
     );
 }
+
+#[widget]
+fn inside_with() -> impl View {
+    let on = use_state(false);
+    on.with(|_| column((checkbox("Box", on), switch("Flip", on))))
+}
+
+#[test]
+fn a_control_can_be_built_inside_with_of_its_own_value() {
+    let mut app = testing::open(inside_with);
+    app.click("Box");
+    assert_eq!(entry(&mut app, "Flip"), r#"Switch "Flip" checked"#);
+}
