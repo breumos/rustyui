@@ -4,12 +4,12 @@ use crate::{
     Read, THEME, Theme, View, icons::IconAssets, mount, runtime, widgets::feedback::toast_layer,
 };
 use gpui::{
-    App, AppContext, Bounds, Context, Entity, Global, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, Styled, TitlebarOptions, Window, WindowBounds,
-    WindowOptions, div, prelude::FluentBuilder, px, size,
+    App, AppContext, Bounds, Context, Entity, FocusHandle, Global, InteractiveElement, IntoElement,
+    KeystrokeEvent, ParentElement, Render, SharedString, Styled, Subscription, TitlebarOptions,
+    Window, WindowBounds, WindowOptions, div, prelude::FluentBuilder, px, size,
 };
 use gpui_base::TooltipOverlay;
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 pub(crate) const DEFAULT_SIZE: (f32, f32) = (900., 640.);
 
@@ -106,6 +106,8 @@ pub(crate) fn window_root<V: View + 'static>(
         root: Rc::new(move || root().view()),
         applied_theme: None,
         font,
+        place: Rc::default(),
+        keys: None,
     });
     gpui_base::Root::new(content, window, cx)
 }
@@ -116,6 +118,78 @@ struct WindowRoot {
     applied_theme: Option<Theme>,
     /// `None` leaves the choice to GPUI.
     font: Option<SharedString>,
+    /// The last [`way_back`] from a control that had the keyboard.
+    place: Rc<RefCell<Vec<FocusHandle>>>,
+    /// Listens for Tab. Started by the first drawing, so that `gpui-base` hears a key first and
+    /// scrolls what gets the keyboard into view.
+    keys: Option<Subscription>,
+}
+
+/// What has the focus and its neighbours in the order of Tab, as `[it, before, after]`, or nothing.
+/// Only GPUI knows them: the focus goes to each and back. Nothing is drawn in between, so nothing
+/// hears of it.
+pub(crate) fn way_back(window: &mut Window, cx: &mut App) -> Vec<FocusHandle> {
+    let Some(current) = window.focused(cx) else {
+        return Vec::new();
+    };
+    let mut back = vec![current.clone()];
+    for step in [Window::focus_prev, Window::focus_next] {
+        step(window, cx);
+        back.extend(window.focused(cx));
+        window.focus(&current, cx);
+    }
+    back
+}
+
+/// Keeps the way back from the control that has the keyboard, while it is still there.
+fn remember(place: &RefCell<Vec<FocusHandle>>, window: &mut Window, cx: &mut App) {
+    let focused = window.focused(cx);
+    let Some(focused) = focused.filter(|focused| focused.is_rendered(window)) else {
+        return;
+    };
+    let kept = {
+        let place = place.borrow();
+        place.first() == Some(&focused) && place.iter().all(|handle| handle.is_rendered(window))
+    };
+    if !kept {
+        place.replace(way_back(window, cx));
+    }
+}
+
+/// Tab from a control that was removed or disabled goes on from where it was, and not from the
+/// start of the window.
+fn go_on(place: &[FocusHandle], event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
+    let key = &event.keystroke;
+    let held = key.modifiers.control || key.modifiers.alt || key.modifiers.platform;
+    let [had, before, after] = place else { return };
+    let focused = window.focused(cx);
+    if key.key != "tab"
+        || held
+        || had.is_rendered(window)
+        || focused.is_some_and(|focused| focused.is_rendered(window))
+    {
+        return;
+    }
+    let back = key.modifiers.shift;
+    let (behind, ahead) = if back {
+        (after, before)
+    } else {
+        (before, after)
+    };
+    if behind.is_rendered(window) {
+        // One step from the neighbour that was passed already.
+        window.focus(behind, cx);
+        if back {
+            window.focus_prev(cx);
+        } else {
+            window.focus_next(cx);
+        }
+    } else if ahead.is_rendered(window) {
+        window.focus(ahead, cx);
+    } else {
+        return;
+    }
+    cx.stop_propagation();
 }
 
 /// The font of the app on Linux. GPUI asks for one that is rarely installed there, and what it
@@ -141,7 +215,19 @@ fn ui_font(cx: &App) -> Option<SharedString> {
 }
 
 impl Render for WindowRoot {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.keys.get_or_insert_with(|| {
+            let (place, own) = (self.place.clone(), window.window_handle());
+            cx.intercept_keystrokes(move |event, window, cx| {
+                if window.window_handle() == own {
+                    go_on(&place.borrow().clone(), event, window, cx);
+                }
+            })
+        });
+        // After the drawing, which is what knows the order of Tab.
+        let place = self.place.clone();
+        window.defer(cx, move |window, cx| remember(&place, window, cx));
+
         let theme = runtime::track_view(cx.entity_id(), || THEME.get());
         if self.applied_theme != Some(theme) {
             theme.apply_to_base(cx);

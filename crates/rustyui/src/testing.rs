@@ -25,8 +25,8 @@
 
 use crate::{View, app, runtime};
 use gpui::{
-    Bounds, InputEvent, KeyUpEvent, Keystroke, Modifiers, Pixels, TestAppContext, VisualContext,
-    VisualTestContext, private::serde_json::Value, px, size,
+    Bounds, InputEvent, KeyUpEvent, Keystroke, Modifiers, Pixels, ScrollDelta, ScrollEvent,
+    TestAppContext, VisualContext, VisualTestContext, private::serde_json::Value, px, size,
 };
 use gpui_base::test_support::{self, ElementSnapshot};
 use std::{collections::HashMap, fmt, time::Duration};
@@ -99,6 +99,18 @@ impl TestApp {
         let position = self.bounds(name).center();
         self.context
             .simulate_mouse_move(position, None, Modifiers::none());
+        self.settle();
+    }
+
+    /// Turns the wheel over a control or a text. A positive `down` moves towards the end.
+    #[track_caller]
+    pub fn scroll(&mut self, over: &str, down: f32) {
+        let position = self.bounds(over).center();
+        self.context.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(gpui::point(px(0.), px(-down))),
+            ..ScrollEvent::default()
+        });
         self.settle();
     }
 

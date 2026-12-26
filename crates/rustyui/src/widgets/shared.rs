@@ -4,10 +4,12 @@ use super::cover::cover;
 use crate::{AnyView, Color, Read, THEME, runtime};
 use gpui::{
     App, Bounds, BoxShadow, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Point, ScrollHandle, Size, StatefulInteractiveElement, StyleRefinement,
-    Styled, Window, div, px,
+    ParentElement, Pixels, Point, Size, StatefulInteractiveElement, StyleRefinement, Styled,
+    Window, div, point, px,
 };
-use gpui_base::{Button, ScrollbarHandle, ScrollbarStyles, TestTextExt};
+use gpui_base::{
+    Button, Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarStyles, TestTextExt,
+};
 use std::panic::Location;
 
 /// How far the focus ring reaches out of its control.
@@ -183,21 +185,47 @@ pub(super) fn thin_scrollbar(styles: ScrollbarStyles) -> ScrollbarStyles {
         .thumb_active(|thumb| thumb.width(px(6.)).inset(px(1.)).radius(px(3.)))
 }
 
+/// The thin scrollbar over one axis of what `handle` scrolls.
+pub(super) fn scroll_bar(
+    axis: ScrollbarAxis,
+    handle: &(impl ScrollbarHandle + Clone),
+) -> Scrollbar {
+    Scrollbar::new(handle)
+        .axis(axis)
+        .mode(ScrollbarMode::Always)
+        .styles(thin_scrollbar)
+}
+
+/// Stops the wheel from also moving what is around `area` once it has moved `area`, which `moved`
+/// tells. At its end the wheel goes on to what is around.
+pub(super) fn keep_wheel<E: InteractiveElement>(area: E, moved: impl Fn() -> bool + 'static) -> E {
+    area.on_scroll(move |_, _, cx| {
+        if moved() {
+            cx.stop_propagation();
+        }
+    })
+}
+
 /// A scroll position that goes a little further when it brings a control into view, so that the
 /// focus ring of the control comes into view too.
-pub(super) struct Roomy(pub(super) ScrollHandle);
+pub(super) struct Roomy<H>(pub(super) H);
 
-impl ScrollbarHandle for Roomy {
+impl<H: ScrollbarHandle> ScrollbarHandle for Roomy<H> {
     fn viewport_bounds(&self) -> Bounds<Pixels> {
         self.0.viewport_bounds()
     }
 
     fn offset(&self) -> Point<Pixels> {
-        ScrollbarHandle::offset(&self.0)
+        self.0.offset()
     }
 
     fn set_offset(&self, mut offset: Point<Pixels>) {
-        let (now, max) = (self.0.offset(), self.0.max_offset());
+        let (now, content) = (self.0.offset(), self.0.content_size());
+        let view = self.0.viewport_bounds().size;
+        let max = point(
+            (content.width - view.width).max(px(0.)),
+            (content.height - view.height).max(px(0.)),
+        );
         let further = |to: Pixels, from: Pixels, max: Pixels| {
             if to == from {
                 return to;
@@ -207,7 +235,7 @@ impl ScrollbarHandle for Roomy {
         };
         offset.x = further(offset.x, now.x, max.x);
         offset.y = further(offset.y, now.y, max.y);
-        ScrollbarHandle::set_offset(&self.0, offset);
+        self.0.set_offset(offset);
     }
 
     fn content_size(&self) -> Size<Pixels> {

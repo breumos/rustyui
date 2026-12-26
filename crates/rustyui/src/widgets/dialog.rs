@@ -1,7 +1,9 @@
 //! Dialogs.
 
-use super::shared::{Roomy, native, panel, use_native};
-use crate::{AnyView, Bind, Children, IntoChildren, IntoText, Style, View, heading2, raw};
+use super::shared::{Roomy, native, panel, scroll_bar, use_native};
+use crate::{
+    AnyView, Bind, Children, IntoChildren, IntoText, Style, View, app::way_back, heading2, raw,
+};
 use gpui::{
     AnyWindowHandle, App, AsyncApp, FocusHandle, Global, InteractiveElement, KeyBinding,
     MouseButton, NoAction, ParentElement, ScrollHandle, StatefulInteractiveElement, Styled, Window,
@@ -85,6 +87,19 @@ impl View for Dialog {
                 .gap(px(12.))
                 .child(heading2(self.title.clone()).size(20).view().0)
                 .children(self.children.into_elements());
+            let area = div()
+                .id("dialog-area")
+                .flex_auto()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&scroll)
+                .child(body);
+            // Scrolls to a control that the keyboard moves to.
+            let area = Scrollbar::bind_scroll_parent(
+                area,
+                Rc::new(Roomy(scroll.clone())),
+                ScrollbarAxis::Vertical,
+            );
             let content = panel()
                 .id("dialog-panel")
                 .key_context(PANEL_CONTEXT)
@@ -93,15 +108,9 @@ impl View for Dialog {
                 .w(px(400.))
                 .max_w(viewport.width - edge)
                 .max_h(viewport.height - edge)
-                .overflow_y_scroll()
-                .track_scroll(&scroll)
-                .child(body);
-            // Scrolls to a control that the keyboard moves to.
-            let content = Scrollbar::bind_scroll_parent(
-                content,
-                Rc::new(Roomy(scroll)),
-                ScrollbarAxis::Vertical,
-            );
+                .relative()
+                .child(area)
+                .child(scroll_bar(ScrollbarAxis::Vertical, &scroll));
             let pressed = focus.clone();
             // It occludes, so nothing behind the dialog can be clicked, hovered or scrolled.
             let backdrop = div()
@@ -154,6 +163,7 @@ impl Session {
             cx.bind_keys([KeyBinding::new("enter", NoAction, Some(PANEL_CONTEXT))]);
         }
         let focus = cx.focus_handle();
+        // Before comes first: what is after the last control is the first one.
         let back = way_back(window, cx);
         cx.default_global::<Stack>().0.push((focus.clone(), back));
         let (ended, window) = (focus.clone(), window.window_handle());
@@ -163,22 +173,6 @@ impl Session {
             _end: OnDrop::new(cx, move |cx| end(&ended, window, cx)),
         }
     }
-}
-
-/// What has the focus and its neighbours, which only GPUI knows: the focus goes to each and back.
-/// Nothing is drawn in between, so nothing hears of it.
-fn way_back(window: &mut Window, cx: &mut App) -> Vec<FocusHandle> {
-    let Some(current) = window.focused(cx) else {
-        return Vec::new();
-    };
-    let mut back = vec![current.clone()];
-    // Before comes first: what is after the last control is the first one.
-    for step in [Window::focus_prev, Window::focus_next] {
-        step(window, cx);
-        back.extend(window.focused(cx));
-        window.focus(&current, cx);
-    }
-    back
 }
 
 fn end(dialog: &FocusHandle, window: AnyWindowHandle, cx: &mut App) {

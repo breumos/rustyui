@@ -40,7 +40,7 @@ picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICEN
 |---|---|---|
 | `layout.rs` | `column(children)`, `row(children)` | `Style` methods |
 | | `stack(children)` | Layers on top of each other. The last child is on top |
-| | `scroll(children)` | Vertical. `.horizontal()`. Needs a bounded size from its parent or `Style` |
+| | `scroll(children)` | Vertical. `.horizontal()`, `.label(text)` for screen readers. Needs a bounded size from its parent or `Style`. The wheel moves only the innermost scroll area until that reaches its end |
 | | `spacer()` | Takes the free space |
 | | `divider()` | `.vertical()` |
 | `text.rs` | `text(text)`, `heading1..6(text)` | `Style` methods |
@@ -55,10 +55,10 @@ picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICEN
 | `toggle.rs` | `checkbox(label text, bind bool)`, `switch(label text, bind bool)` | |
 | `choice.rs` | `select(label text, bind T, options)` | `options` is `IntoIterator<Item = (T, text)>`. `.placeholder(text)`, `.hide_label()` |
 | | `radio_group(label text, bind T, options)` | `.hide_label()` |
-| `dialog.rs` | `dialog(bind bool, title text, children)` | Drawn over the window from wherever it is placed. Closes on Escape and on a press outside |
+| `dialog.rs` | `dialog(bind bool, title text, children)` | Drawn over the window from wherever it is placed. Closes on Escape and on a press outside. Scrolls, with a thin scrollbar, when it does not fit the window |
 | `feedback.rs` | `tooltip(text, child)` | Appears on hover and on keyboard focus |
 | | `toast(text)`, `toast_error(text)` | Called from an event. Leaves after 4 seconds; at most 3 show at once. Announced to screen readers |
-| `list.rs` | `list(items, key, view)` | Same arguments as `each`. `Style` methods. Rows may differ in height. With no bounded height it is 120 pixels tall. A row's own `use_state` is dropped when it scrolls away: keep lasting state in the item or an atom |
+| `list.rs` | `list(items, key, view)` | Same arguments as `each`. `Style` methods, `.label(text)` for screen readers. Rows may differ in height. Tab goes on to the next row also when it does not show yet. With no bounded height it is 120 pixels tall. A row's own `use_state` is dropped when it scrolls away: keep lasting state in the item or an atom |
 | `tabs.rs` | `tabs(name text, bind usize, (tab(text, \|\| view), ...))` | Arrow keys move between tabs. Only the open panel is built, so its own state resets when it is reopened. An index past the end shows the last tab |
 
 Icon names: check, x, plus, minus, search, menu, settings, trash, edit, info, warning, sun, moon,

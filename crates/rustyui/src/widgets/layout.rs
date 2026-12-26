@@ -2,14 +2,14 @@
 
 use super::{
     cover::{cover, layer},
-    shared::{RING, ROOM, Roomy, focus_ring, native, thin_scrollbar, use_native},
+    shared::{RING, ROOM, Roomy, focus_ring, keep_wheel, native, thin_scrollbar, use_native},
 };
-use crate::{AnyView, Children, IntoChildren, Read, Style, THEME, View, raw};
+use crate::{AnyView, Children, IntoChildren, IntoText, Read, Style, THEME, View, raw};
 use gpui::{
     AnyElement, App, Bounds, DefiniteLength, Div, Element, ElementId, FocusHandle, GlobalElementId,
     InspectorElementId, InteractiveElement, IntoElement, KeyDownEvent, Keystroke, LayoutId,
     ParentElement, Pixels, Role, ScrollHandle, StatefulInteractiveElement, Styled, Window, canvas,
-    div, px,
+    div, point, px,
 };
 use gpui_base::{A11yDisabledExt, Scrollbar, ScrollbarAxis, ScrollbarMode};
 use std::{
@@ -114,6 +114,7 @@ pub fn scroll(children: impl IntoChildren) -> Scroll {
         frame: div().flex().flex_col().min_w_0().min_h_0(),
         children: children.into_children(),
         horizontal: false,
+        label: None,
     }
 }
 
@@ -123,9 +124,16 @@ pub struct Scroll {
     frame: Div,
     children: Children,
     horizontal: bool,
+    label: Option<String>,
 }
 
 impl Scroll {
+    /// Names the area for screen readers.
+    pub fn label<Kind>(mut self, text: impl IntoText<Kind>) -> Self {
+        self.label = Some(text.into_text());
+        self
+    }
+
     /// Scrolls sideways, with the children side by side.
     pub fn horizontal(mut self) -> Self {
         self.horizontal = true;
@@ -146,6 +154,7 @@ impl View for Scroll {
             mut frame,
             children,
             horizontal,
+            label,
         } = self;
         // Without the wrapper the children would shrink instead of overflowing. It stretches its
         // child across, as the scroll itself would.
@@ -209,6 +218,20 @@ impl View for Scroll {
             if nested || !horizontal {
                 area = area.restrict_scroll_to_axis();
             }
+            // How far the area was scrolled, within its ends. A wheel can push it past them until
+            // the next drawing.
+            let seen = Rc::new(Cell::new(point(px(0.), px(0.))));
+            let at = {
+                let handle = handle.clone();
+                move || {
+                    let (at, max) = (handle.offset(), handle.max_offset());
+                    point(at.x.clamp(-max.x, px(0.)), at.y.clamp(-max.y, px(0.)))
+                }
+            };
+            area = keep_wheel(area, {
+                let (seen, at) = (seen.clone(), at.clone());
+                move || seen.replace(at()) != at()
+            });
             let (area, bar, axis) = if horizontal {
                 (
                     area.flex_row().overflow_x_scroll(),
@@ -226,6 +249,7 @@ impl View for Scroll {
             let measured = handle.clone();
             let watch = canvas(
                 move |_, window, cx| {
+                    seen.set(at());
                     if overflows != self::overflows(&measured, horizontal) {
                         window.defer(cx, move |_, cx| cx.notify(view));
                     }
@@ -238,6 +262,9 @@ impl View for Scroll {
                 .child(area)
                 .child(watch.absolute())
                 .child(bar.mode(ScrollbarMode::Always).styles(thin_scrollbar));
+            if let Some(label) = label {
+                frame = frame.role(Role::ScrollView).aria_label(label);
+            }
             if overflows || focus.is_focused(window) {
                 let (keyboard, scrolled) = (focus.clone(), handle.clone());
                 frame = frame
@@ -334,8 +361,8 @@ fn pass_focus_on(focus: &FocusHandle, window: &mut Window, cx: &mut App) {
         let passes = !focus.is_focused(window) && focus.contains_focused(window, cx);
         window.focus(&focus, cx);
         if passes {
-            // Coming from the first control inside is going back. A key, unlike a call to move
-            // the focus, also scrolls the next control into view.
+            // Coming from the first control inside is going back. App key observers see this key:
+            // only a key makes `gpui-base` scroll the control into view.
             let key = if last.is_some() && last == first {
                 "shift-tab"
             } else {

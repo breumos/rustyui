@@ -259,7 +259,8 @@ A widget that a user can operate requires a name for screen readers.
 `heading1` to `heading6` are bold, at 32, 28, 24, 20, 18 and 16 pixels. Screen readers announce the level, so
 choose the number by the page outline and change the look with `.size()`: `heading2("Billing").size(20)`.
 
-`each` draws every item. `list` is for long data.
+`each` draws every item. `list` is for long data. `scroll` and `list` take `.label("Log")`, which names the area for
+screen readers.
 
 ## A whole app
 
