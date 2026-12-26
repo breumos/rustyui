@@ -225,3 +225,37 @@ fn disabled_radio_group_ignores_mouse_and_keyboard() {
         r#"RadioButton "Apple" unchecked unselected disabled"#
     );
 }
+
+#[widget]
+fn covering_picker() -> impl View {
+    let presses = use_state(0);
+    column((
+        select("Fruit", &FRUIT, fruits()),
+        column(()).height(300),
+        button("Save").on_press(move || presses.update(|n| *n += 1)),
+        text(f!("Presses: {presses}")),
+    ))
+}
+
+#[test]
+fn the_press_that_closes_a_select_does_nothing_else() {
+    let mut app = testing::open(covering_picker);
+    app.click("Fruit");
+    app.click("Save");
+    assert!(!app.sees("Banana"), "the list is still open");
+    assert!(app.sees("Presses: 0"), "the button under it was pressed");
+}
+
+#[test]
+fn a_long_list_has_a_scrollbar() {
+    let mut app = testing::open(long_picker);
+    app.click("Fruit");
+    let first = app.bounds("Item 1");
+    // A press near the lower end of the track, at the right edge of the list.
+    app.click_at(f32::from(first.right()) - 3., f32::from(first.top()) + 250.);
+    assert!(
+        entry(&mut app, "Fruit").contains("expanded"),
+        "an option was chosen: there is no scrollbar there"
+    );
+    assert!(!app.sees("Item 1"), "the list did not scroll");
+}

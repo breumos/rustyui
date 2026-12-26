@@ -77,3 +77,25 @@ fn tab_scrolls_a_control_below_the_edge_into_view() {
         "Item 9 is at {focused:?}, the view starts at {first} and is 100 high"
     );
 }
+
+#[widget]
+fn small_layer() -> impl View {
+    let pressed = use_state("nothing");
+    column((
+        stack((
+            button("A much wider button below").on_press(move || pressed.set("below")),
+            button("Up").on_press(move || pressed.set("above")),
+        )),
+        text(f!("Pressed: {pressed}")),
+    ))
+}
+
+#[test]
+fn a_layer_of_a_stack_only_takes_the_presses_on_what_it_shows() {
+    let mut app = testing::open(small_layer);
+    let below = app.bounds("A much wider button below");
+    app.click_at(f32::from(below.right()) - 4., f32::from(below.center().y));
+    assert!(app.sees("Pressed: below"));
+    app.click("Up");
+    assert!(app.sees("Pressed: above"));
+}

@@ -48,7 +48,11 @@ pub fn open_sized<V: View + 'static>(root: fn() -> V, width: f32, height: f32) -
     // Screen reader support starts when one connects, and shows from the next drawing on.
     app.context.simulate_accessibility_activation();
     window
-        .update(&mut app.context, |_, _, cx| cx.notify())
+        .update(&mut app.context, |_, window, cx| {
+            // Focus changes are only reported to a window that is in front.
+            window.activate_window();
+            cx.notify();
+        })
         .expect("the window is open");
     app.settle();
     app

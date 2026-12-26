@@ -1,12 +1,13 @@
 //! Images, icons and the loading sign.
 
-use super::shared::visual_text;
+use super::{cover::cover, shared::visual_text};
 use crate::{AnyView, Color, IntoText, Length, Read, Style, THEME, View, icons, raw};
 use gpui::{
-    Animation, AnimationExt, App, Bounds, Div, Element, ElementId, Empty, GlobalElementId, Img,
-    InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, ParentElement,
-    PathBuilder, Pixels, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement,
-    Styled, StyledImage, Window, accesskit, canvas, div, img, point, px, svg,
+    Animation, AnimationExt, App, Bounds, DefiniteLength, Div, Element, ElementId, Empty,
+    GlobalElementId, Img, InspectorElementId, InteractiveElement, Interactivity, IntoElement,
+    LayoutId, ParentElement, PathBuilder, Pixels, RenderOnce, Role, SharedString, Stateful,
+    StatefulInteractiveElement, StyleRefinement, Styled, StyledImage, Window, accesskit, canvas,
+    div, img, point, px, svg,
 };
 use gpui_base::TestSupportExt;
 use std::{f32::consts::TAU, panic::Location, path::PathBuf, time::Duration};
@@ -64,15 +65,57 @@ impl View for Image {
             None => Empty.into_any_element(),
         });
         // The styles go on the image itself: it takes the size of the file, and keeps the
-        // proportions when only one side is set.
-        *image.style() = self.frame.style().clone();
+        // proportions when only one side is set. It is drawn over its padding, though, so with
+        // padding they go on a box around it.
+        let style = self.frame.style().clone();
+        let padded = style.padding.top.is_some();
+        if padded {
+            *image.style() = inside_padding(&style);
+        } else {
+            *image.style() = style.clone();
+        }
         // The id lets an animated image move.
         let image = image.id("image");
-        match description {
-            Some(description) => raw(Described { description, image }.test_support()),
-            None => raw(image),
+        let image = match description {
+            Some(description) => cover(Described { description, image }.test_support()),
+            None => cover(image),
+        };
+        if !padded {
+            return raw(image);
+        }
+        let frame = self.frame.flex().child(image);
+        if style.background.is_some() {
+            raw(cover(frame))
+        } else {
+            raw(frame)
         }
     }
+}
+
+/// The size of an image inside a box with `frame`'s padding, which the set sizes include.
+fn inside_padding(frame: &StyleRefinement) -> StyleRefinement {
+    let pixels = |length: DefiniteLength| length.to_pixels(px(0.).into(), px(0.));
+    let less = |side: Option<gpui::Length>, padding: [Option<DefiniteLength>; 2]| match side {
+        Some(gpui::Length::Definite(side)) => {
+            let padding = padding.into_iter().flatten().map(pixels);
+            let inside = padding.fold(pixels(side), |side, padding| side - padding);
+            Some(inside.max(px(0.)).into())
+        }
+        side => side,
+    };
+    let padding = &frame.padding;
+    let mut inside = div().flex_none();
+    let style = inside.style();
+    style.size.width = less(frame.size.width, [padding.left, padding.right]);
+    style.size.height = less(frame.size.height, [padding.top, padding.bottom]);
+    if frame.flex_grow.is_some() {
+        style.flex_grow = frame.flex_grow;
+        style.flex_shrink = Some(1.);
+        style.flex_basis = frame.flex_basis;
+        style.min_size.width = frame.min_size.width;
+        style.min_size.height = frame.min_size.height;
+    }
+    style.clone()
 }
 
 /// An image with its description. GPUI's `img` cannot report one itself, and a frame around it
@@ -183,7 +226,7 @@ impl Icon {
 
 impl View for Icon {
     fn view(self) -> AnyView {
-        raw(svg_icon(self.path, self.color, self.size))
+        raw(cover(svg_icon(self.path, self.color, self.size)))
     }
 }
 
@@ -250,14 +293,16 @@ impl View for Spinner {
             Animation::new(Duration::from_secs(1)).repeat(),
             |frame, turned| frame.child(arc(turned)),
         );
-        raw(div()
-            .id("spinner")
-            .role(gpui::Role::ProgressIndicator)
-            .aria_label(self.label)
-            .test_support()
-            .flex_none()
-            .size(px(16.))
-            .child(turning))
+        raw(cover(
+            div()
+                .id("spinner")
+                .role(gpui::Role::ProgressIndicator)
+                .aria_label(self.label)
+                .test_support()
+                .flex_none()
+                .size(px(16.))
+                .child(turning),
+        ))
     }
 }
 

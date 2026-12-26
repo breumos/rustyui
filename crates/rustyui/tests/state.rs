@@ -187,3 +187,9 @@ fn a_task_can_use_state_after_its_widget_is_gone() {
     assert_eq!(logged(), ["the task saw 2"]);
     assert_eq!(app.values_kept_for_tasks(), 0, "nothing leaks");
 }
+
+#[test]
+#[should_panic(expected = "add #[widget] above it")]
+fn a_hook_outside_a_widget_says_to_add_widget() {
+    let _ = use_state(0);
+}

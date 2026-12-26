@@ -1,6 +1,7 @@
 //! Messages that appear above the page: tooltips and toasts.
 
 use super::{
+    cover::{Covered, measured},
     dialog::OnDrop,
     shared::{native, panel, use_native, visual_text},
 };
@@ -9,11 +10,12 @@ use crate::{
     spawn,
 };
 use gpui::{
-    App, AppContext, Bounds, Context, FocusHandle, Global, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Render, StatefulInteractiveElement, Styled, WeakFocusHandle, Window,
-    accesskit::Live, deferred, div, px,
+    App, AppContext, Bounds, Context, DispatchPhase, FocusHandle, Global, HitboxBehavior,
+    InteractiveElement, IntoElement, MouseDownEvent, MouseExitEvent, MouseMoveEvent, ParentElement,
+    Pixels, Render, StatefulInteractiveElement, Styled, WeakFocusHandle, Window, accesskit::Live,
+    canvas, deferred, div, px,
 };
-use gpui_base::{ElementExt, TestSupportExt, TooltipRequest};
+use gpui_base::{TestSupportExt, TooltipRequest};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -26,28 +28,62 @@ pub fn tooltip<Kind>(text: impl IntoText<Kind>, child: impl View) -> AnyView {
     native(move |window, cx| {
         let (trigger, _listeners) = use_native(|| Trigger::new(window, cx));
         trigger.text.replace(text.clone());
-        let (hovered, pressed, measured) = (trigger.clone(), trigger.clone(), trigger.clone());
+        let covered = Covered::default();
+        let pressed = trigger.clone();
+        // A grid of one gives the child the size it would have without the tooltip.
         let target = div()
             .id("tooltip")
-            .flex()
-            .flex_col()
+            .grid()
             // Screen readers cannot be given this on the child's own element.
             .role(gpui::Role::Group)
             .aria_description(text)
             .track_focus(&trigger.focus)
-            .on_prepaint(move |bounds, _, _| measured.bounds.set(bounds))
-            .on_hover(move |is_over, window, cx| {
-                if *is_over {
-                    hovered.show(window, cx);
-                } else {
-                    hovered.leave(window, cx);
+            // The box can be wider than what shows in it. A press beside that is not for it.
+            .on_any_mouse_down(move |event, window, _| {
+                if !pressed.bounds.get().contains(&event.position) {
+                    window.prevent_default();
                 }
             })
-            .capture_any_mouse_down(move |_, _, cx| pressed.dismiss(cx))
-            .child(child);
-        // The outer box may be stretched by a column. The inner one is as wide as the child.
-        raw(div().flex().flex_none().child(target))
+            .child(measured(child, covered.clone()))
+            .child(pointer(trigger, covered));
+        raw(target)
     })
+}
+
+/// Shows and hides the tooltip as the pointer comes over what the child shows, and leaves it.
+fn pointer(trigger: Rc<Trigger>, covered: Covered) -> impl IntoElement {
+    let measured = trigger.clone();
+    canvas(
+        // After the child, so that what the child shows is known.
+        move |bounds, window, _| {
+            let shown = covered.get().unwrap_or(bounds);
+            measured.bounds.set(shown);
+            window.insert_hitbox(shown, HitboxBehavior::Normal)
+        },
+        move |_, hitbox, window, _| {
+            let (moved, over) = (trigger.clone(), hitbox.clone());
+            window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture {
+                    moved.point(over.is_hovered(window), window, cx);
+                }
+            });
+            let left = trigger.clone();
+            window.on_mouse_event(move |_: &MouseExitEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture {
+                    left.point(false, window, cx);
+                }
+            });
+            window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture && hitbox.is_hovered(window) {
+                    trigger.dismiss(cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// The tooltip that the overlay was last asked to show.
@@ -60,7 +96,11 @@ impl Global for Shown {}
 struct Trigger {
     focus: FocusHandle,
     text: RefCell<String>,
+    /// Where the child shows.
     bounds: Cell<Bounds<Pixels>>,
+    pointed: Cell<bool>,
+    /// Whether the tooltip has been drawn, and not hidden since.
+    visible: Rc<Cell<bool>>,
 }
 
 impl Trigger {
@@ -70,6 +110,8 @@ impl Trigger {
             focus: cx.focus_handle(),
             text: RefCell::default(),
             bounds: Cell::default(),
+            pointed: Cell::default(),
+            visible: Rc::default(),
         });
         let (focused, blurred, typed) = (trigger.clone(), trigger.clone(), trigger.clone());
         let focus_in = window.on_focus_in(&trigger.focus, cx, move |window, cx| {
@@ -84,7 +126,12 @@ impl Trigger {
         let keys = cx.intercept_keystrokes(move |event, window, cx| {
             let pressed = matches!(event.keystroke.key.as_str(), "enter" | "space")
                 && typed.focus.contains_focused(window, cx);
-            if pressed || event.keystroke.key == "escape" {
+            let escape = event.keystroke.key == "escape";
+            // Escape closes a tooltip that can be seen, and only the next one reaches a dialog.
+            if escape && typed.visible.get() && typed.is_shown(cx) {
+                cx.stop_propagation();
+            }
+            if pressed || escape {
                 typed.dismiss(cx);
             }
         });
@@ -101,10 +148,24 @@ impl Trigger {
         cx.default_global::<Shown>().0.as_ref() == Some(&self.focus.downgrade())
     }
 
+    fn point(&self, over: bool, window: &mut Window, cx: &mut App) {
+        if self.pointed.replace(over) == over {
+            return;
+        }
+        if over {
+            self.show(window, cx);
+        } else {
+            self.leave(window, cx);
+        }
+    }
+
     fn show(&self, window: &mut Window, cx: &mut App) {
         cx.default_global::<Shown>().0 = Some(self.focus.downgrade());
         let text = self.text.borrow().clone();
+        self.visible.set(false);
+        let visible = self.visible.clone();
         let request = TooltipRequest::new(self.bounds.get(), move |_, cx| {
+            visible.set(true);
             cx.new(|_| TooltipText(text.clone())).into()
         })
         .with_offset(px(6.));
@@ -113,6 +174,7 @@ impl Trigger {
 
     /// Hides after the short time that lets the pointer move on to another tooltip.
     fn leave(&self, window: &mut Window, cx: &mut App) {
+        self.visible.set(false);
         // A neighbour may have asked already, and must not lose its request.
         if self.is_shown(cx) {
             tooltip_overlay(cx).update(cx, |overlay, cx| overlay.request_hide(window, cx));
@@ -121,6 +183,7 @@ impl Trigger {
 
     /// Hides at once.
     fn dismiss(&self, cx: &mut App) {
+        self.visible.set(false);
         if self.is_shown(cx) {
             tooltip_overlay(cx).update(cx, |overlay, cx| overlay.hide(cx));
         }

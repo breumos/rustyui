@@ -1,12 +1,20 @@
 //! Parts that several built-in widgets use.
 
+use super::cover::cover;
 use crate::{AnyView, Color, Read, THEME, runtime};
 use gpui::{
-    App, BoxShadow, Div, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, px,
+    App, Bounds, BoxShadow, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Point, ScrollHandle, Size, StatefulInteractiveElement, StyleRefinement,
+    Styled, Window, div, px,
 };
-use gpui_base::{Button, TestTextExt};
+use gpui_base::{Button, ScrollbarHandle, ScrollbarStyles, TestTextExt};
 use std::panic::Location;
+
+/// How far the focus ring reaches out of its control.
+pub(super) const RING: f32 = 4.;
+
+/// How far a scrollbar reaches into the content.
+pub(super) const ROOM: f32 = 8.;
 
 /// The height of buttons and fields.
 pub(super) const CONTROL_HEIGHT: f32 = 32.;
@@ -95,13 +103,13 @@ pub(super) fn focus_ring(style: StyleRefinement) -> StyleRefinement {
         ring.spread_radius = px(width);
         ring
     };
-    style.shadow(vec![ring(theme.focus, 4.), ring(theme.background, 2.)])
+    style.shadow(vec![ring(theme.focus, RING), ring(theme.background, 2.)])
 }
 
 /// Keeps a control at its own size, where a column would make it as wide as itself. In a row it
 /// stands at the bottom, in line with fields that have their label above.
 pub(super) fn fit(control: impl IntoElement) -> Div {
-    div().flex().flex_none().items_end().child(control)
+    div().flex().flex_none().items_end().child(cover(control))
 }
 
 /// A field with its label above it. The control must carry the label for screen readers itself.
@@ -110,7 +118,8 @@ pub(super) fn field(label: &str, hide_label: bool, control: impl IntoElement) ->
     let field = if hide_label {
         field
     } else {
-        field.child(visual_text(label).font_weight(FontWeight::MEDIUM))
+        let label = visual_text(label).font_weight(FontWeight::MEDIUM);
+        field.child(div().flex().child(cover(label)))
     };
     field.child(control)
 }
@@ -146,6 +155,47 @@ pub(super) fn panel() -> Div {
         .bg(theme.background.hsla())
         .text_color(theme.text.hsla())
         .shadow_lg()
+}
+
+/// A thin, rounded thumb close to the edge, a little wider under the pointer.
+pub(super) fn thin_scrollbar(styles: ScrollbarStyles) -> ScrollbarStyles {
+    styles
+        .track(|track| track.width(px(ROOM)))
+        .thumb(|thumb| thumb.width(px(4.)).inset(px(2.)).radius(px(2.)))
+        .thumb_hover(|thumb| thumb.width(px(6.)).inset(px(1.)).radius(px(3.)))
+        .thumb_active(|thumb| thumb.width(px(6.)).inset(px(1.)).radius(px(3.)))
+}
+
+/// A scroll position that goes a little further when it brings a control into view, so that the
+/// focus ring of the control comes into view too.
+pub(super) struct Roomy(pub(super) ScrollHandle);
+
+impl ScrollbarHandle for Roomy {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        self.0.viewport_bounds()
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        ScrollbarHandle::offset(&self.0)
+    }
+
+    fn set_offset(&self, mut offset: Point<Pixels>) {
+        let (now, max) = (self.0.offset(), self.0.max_offset());
+        let further = |to: Pixels, from: Pixels, max: Pixels| {
+            if to == from {
+                return to;
+            }
+            let room = if to < from { -RING } else { RING };
+            (to + px(room)).clamp(-max, px(0.))
+        };
+        offset.x = further(offset.x, now.x, max.x);
+        offset.y = further(offset.y, now.y, max.y);
+        ScrollbarHandle::set_offset(&self.0, offset);
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        self.0.content_size()
+    }
 }
 
 /// Text that tests can find and screen readers skip, for a control that carries the text itself.

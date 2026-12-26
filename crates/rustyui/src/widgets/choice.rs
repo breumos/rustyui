@@ -1,20 +1,22 @@
 //! Choosing one of several options.
 
 use super::{
+    cover::cover,
     media::svg_icon,
     shared::{
-        CONTROL_HEIGHT, field, field_box, fit, focus_ring, native, panel, use_native, visual_text,
+        CONTROL_HEIGHT, field, field_box, fit, focus_ring, native, panel, thin_scrollbar,
+        use_native, visual_text,
     },
     toggle::{mark, marked},
 };
 use crate::{AnyView, Bind, IntoText, Read, State, THEME, View, Write, icons, raw, use_state};
 use gpui::{
-    Anchor, App, Bounds, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, ScrollHandle,
-    StatefulInteractiveElement, Styled, Window, canvas, div, px,
+    Anchor, App, Bounds, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
+    MouseMoveEvent, ParentElement, Pixels, ScrollHandle, StatefulInteractiveElement, Styled,
+    Window, anchored, canvas, div, point, px,
 };
 use gpui_base::{
-    Popup, Radio, TestSupportExt,
+    Popup, Radio, Scrollbar, ScrollbarMode, TestSupportExt,
     actions::{Cancel, Confirm, SelectDown, SelectUp},
 };
 use std::{cell::Cell, cell::RefCell, rc::Rc, time::Duration};
@@ -176,22 +178,10 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
         }
         if !disabled {
             let (opener, show) = (opener.clone(), show.clone());
-            button = button
-                .cursor_pointer()
-                // The list keeps the keyboard, so that the click below can close it.
-                .on_mouse_down(MouseButton::Left, move |_, window, _| {
-                    if is_open {
-                        window.prevent_default();
-                    }
-                })
-                .on_click(move |_, window, cx| {
-                    if is_open {
-                        opener.close(window, cx);
-                    } else {
-                        show();
-                        window.focus(&opener.list, cx);
-                    }
-                });
+            button = button.cursor_pointer().on_click(move |_, window, cx| {
+                show();
+                window.focus(&opener.list, cx);
+            });
         }
 
         // The list goes below the button, or above it where only that side has room for it.
@@ -203,6 +193,7 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
         let room = wanted.min(if upwards { above } else { below });
 
         let content = is_open.then(|| {
+            let scroll = opener.scroll.clone();
             let options: Rc<Vec<(T, String)>> = Rc::new(options);
             let active = opener.active.get().min(count.saturating_sub(1));
             let choose = {
@@ -311,17 +302,30 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
                 .children(rows);
 
             let opener = opener.clone();
+            // Under the list and over the rest of the window, the button too: a press out there
+            // closes the list and does nothing else.
+            let viewport = window.viewport_size();
+            let outside = div()
+                .w(viewport.width)
+                .h(viewport.height)
+                .occlude()
+                .on_any_mouse_down(move |_, window, cx| {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    opener.close(window, cx);
+                });
+            let bar = Scrollbar::vertical(&scroll)
+                .mode(ScrollbarMode::Always)
+                .styles(thin_scrollbar);
             // The padding is out here, so that scrolled options stop short of the edge.
-            panel()
+            let options = panel()
                 .p(px(GAP))
                 .min_w(bounds.size.width)
-                .on_mouse_down_out(move |event: &MouseDownEvent, window, cx| {
-                    // A press on the button is left to its click.
-                    if !bounds.contains(&event.position) {
-                        opener.close(window, cx);
-                    }
-                })
-                .child(list)
+                .occlude()
+                .child(div().relative().flex().flex_col().child(list).child(bar));
+            div()
+                .child(anchored().position(point(px(0.), px(0.))).child(outside))
+                .child(options)
         });
 
         let mut popup = Popup::new("popup", button)
@@ -352,7 +356,7 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
         if !shown.is_empty() {
             control = control.accessibility_value(shown);
         }
-        raw(field(&label, hide_label, control.into_any_element()))
+        raw(cover(field(&label, hide_label, control.into_any_element())))
     }
 }
 

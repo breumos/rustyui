@@ -156,3 +156,77 @@ fn a_dialog_written_inside_a_small_scroll_covers_the_window() {
     app.click_at(10., 10.);
     assert!(!app.sees("Far"), "the top corner is not covered");
 }
+
+#[widget]
+fn tall_page() -> impl View {
+    let open = use_state(false);
+    column((
+        button("Open").on_press(move || open.set(true)),
+        dialog(open, "Tall", each(0..40, |n| *n, |n| button(("Row ", n)))),
+    ))
+}
+
+#[test]
+fn a_control_brought_into_view_has_room_for_its_focus_ring() {
+    let mut app = testing::open(tall_page);
+    app.click("Open");
+    for _ in 0..25 {
+        app.press("tab");
+    }
+    let name = focused(&mut app);
+    // The panel ends 16 pixels above the window's edge, and the ring reaches 4 pixels further.
+    let bottom = app.bounds(&name).bottom();
+    assert!(bottom <= px(640. - 16. - 4.), "{name} ends at {bottom}");
+}
+
+static SIZE: Atom<u8> = atom(|| 1);
+
+#[widget]
+fn order_page() -> impl View {
+    let open = use_state(false);
+    column((
+        button("Order").on_press(move || open.set(true)),
+        dialog(
+            open,
+            "Your order",
+            (
+                select("Size", &SIZE, [(1, "Small"), (2, "Large")]),
+                tooltip("Sends it now", button("Send")),
+            ),
+        ),
+    ))
+}
+
+#[test]
+fn a_select_and_a_tooltip_in_a_dialog_close_before_it() {
+    let mut app = testing::open(order_page);
+    app.press("tab enter");
+    assert_eq!(focused(&mut app), "Size");
+
+    // The list is above the dialog, so a press on an option reaches it.
+    app.press("enter");
+    app.click("Large");
+    assert!(app.sees("Your order"));
+    assert_eq!(app.get("Size").value.as_deref(), Some("Large"));
+    assert_eq!(focused(&mut app), "Size");
+
+    app.press("enter");
+    app.press("escape");
+    assert!(app.sees("Your order") && !app.sees("Small"));
+    assert_eq!(focused(&mut app), "Size");
+
+    app.press("enter");
+    app.click_at(10., 10.);
+    assert!(app.sees("Your order") && !app.sees("Small"));
+
+    app.press("tab");
+    app.advance(std::time::Duration::from_millis(600));
+    assert!(app.sees("Sends it now"));
+    app.press("escape");
+    assert!(app.sees("Your order") && !app.sees("Sends it now"));
+    assert_eq!(focused(&mut app), "Send");
+
+    app.press("escape");
+    assert!(!app.sees("Your order"));
+    assert_eq!(focused(&mut app), "Order");
+}

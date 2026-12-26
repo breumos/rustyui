@@ -2,6 +2,7 @@
 
 pub(crate) mod button;
 pub(crate) mod choice;
+mod cover;
 pub(crate) mod dialog;
 pub(crate) mod feedback;
 pub(crate) mod layout;

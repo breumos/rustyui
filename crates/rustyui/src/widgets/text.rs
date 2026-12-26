@@ -1,8 +1,10 @@
 //! Text and headings.
 
+use super::cover::cover;
 use crate::{AnyView, IntoText, Style, View, raw};
 use gpui::{
-    Div, FontWeight, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, div, px,
+    Div, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
+    Styled, div, px,
 };
 use gpui_base::TestTextExt;
 
@@ -66,22 +68,37 @@ impl Style for Text {
 impl View for Text {
     fn view(self) -> AnyView {
         let Self {
-            frame,
+            mut frame,
             text,
             heading_level,
         } = self;
-        match heading_level {
+        // A background shows the whole box. Without one, only the letters show.
+        let filled = frame.style().background.is_some();
+        // In a row of its own the text is as wide as its letters, and still wraps.
+        let fitted =
+            |text: gpui::AnyElement| div().flex().child(div().min_w_0().child(cover(text)));
+        let element = match heading_level {
             // The heading itself carries the text for screen readers.
-            Some(level) => raw(frame
+            Some(level) => frame
+                .child(fitted(text.clone().into_any_element()))
                 .id("heading")
                 .role(gpui::Role::Heading)
                 .aria_level(level)
                 .aria_label(text.clone())
-                .child(text.clone())
-                .test_text(text)),
-            None => raw(frame
-                .child(gpui::Text::new("text".into(), text.clone().into()))
-                .test_text(text)),
+                .test_text(text)
+                .into_any_element(),
+            None => {
+                let shown = gpui::Text::new("text".into(), text.clone().into());
+                frame
+                    .child(fitted(shown.into_any_element()))
+                    .test_text(text)
+                    .into_any_element()
+            }
+        };
+        if filled {
+            raw(cover(element))
+        } else {
+            raw(element)
         }
     }
 }

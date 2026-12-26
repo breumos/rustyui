@@ -20,8 +20,6 @@ fn save_page() -> impl View {
 fn a_tooltip_follows_the_keyboard_and_the_pointer() {
     let tip = "Writes it to disk";
     let mut app = testing::open(save_page);
-    // Focus changes are only reported to a window that is in front.
-    app.context().update(|window, _| window.activate_window());
     // The pointer starts in the corner, over the first button.
     app.context()
         .simulate_mouse_move(point(px(500.), px(500.)), None, Modifiers::none());
@@ -104,4 +102,21 @@ fn a_toast_that_outlives_the_window_does_not_panic() {
     app.click("Save");
     app.context().update(|window, _| window.remove_window());
     ms(&mut app, 5000);
+}
+
+static ALONE: Atom<String> = atom(String::new);
+static TIPPED: Atom<String> = atom(String::new);
+
+#[widget]
+fn fields_page() -> impl View {
+    column((
+        text_field("Alone", &ALONE),
+        tooltip("A hint", text_field("Tipped", &TIPPED)),
+    ))
+}
+
+#[test]
+fn a_tooltip_does_not_change_the_size_of_its_child() {
+    let mut app = testing::open(fields_page);
+    assert_eq!(app.bounds("Tipped").size, app.bounds("Alone").size);
 }

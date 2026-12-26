@@ -1,6 +1,9 @@
 //! Tabs.
 
-use super::shared::{Tone, native, pressable, use_native, visual_text};
+use super::{
+    cover::cover,
+    shared::{Tone, native, pressable, use_native, visual_text},
+};
 use crate::{AnyView, Bind, IntoText, Read, THEME, View, raw, runtime::mount_fn, view::for_tuples};
 use gpui::{
     FocusHandle, InteractiveElement, ParentElement, Role, StatefulInteractiveElement, Styled, div,
@@ -130,7 +133,7 @@ impl View for Tabs {
                 } else {
                     gpui::transparent_black()
                 };
-                buttons.push(
+                buttons.push(cover(
                     pressable(index, Tone::Plain, self.disabled)
                         .rounded(px(0.))
                         // Only a line below, above the line under the whole bar.
@@ -147,7 +150,7 @@ impl View for Tabs {
                         .accessibility_label(tab.text.clone())
                         .on_click(move |_, _, _| selected.set(index))
                         .child(visual_text(&tab.text)),
-                );
+                ));
                 if index == open {
                     open_tab = Some((tab.text, tab.panel));
                 }

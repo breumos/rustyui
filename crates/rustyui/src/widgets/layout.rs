@@ -1,12 +1,15 @@
 //! Widgets that place other widgets.
 
-use super::shared::{native, use_native};
+use super::{
+    cover::{cover, layer},
+    shared::{RING, ROOM, Roomy, native, thin_scrollbar, use_native},
+};
 use crate::{AnyView, Children, IntoChildren, Read, Style, THEME, View, raw};
 use gpui::{
-    DefiniteLength, Div, InteractiveElement, ParentElement, ScrollHandle,
+    DefiniteLength, Div, InteractiveElement, ParentElement, Pixels, ScrollHandle,
     StatefulInteractiveElement, Styled, div, px,
 };
-use gpui_base::{Scrollbar, ScrollbarAxis, ScrollbarMode, ScrollbarStyles};
+use gpui_base::{Scrollbar, ScrollbarAxis, ScrollbarMode};
 use std::rc::Rc;
 
 /// Places children below each other.
@@ -61,9 +64,11 @@ impl Style for Layout {
 }
 
 impl View for Layout {
-    fn view(self) -> AnyView {
+    fn view(mut self) -> AnyView {
+        // A background shows the whole box.
+        let filled = self.frame.style().background.is_some();
         let children = self.children.into_elements();
-        raw(match self.arrangement {
+        let element = match self.arrangement {
             Arrangement::Column | Arrangement::Row => self.frame.children(children),
             Arrangement::Stack => {
                 let layers = children.enumerate().map(|(index, child)| {
@@ -71,15 +76,19 @@ impl View for Layout {
                         div().child(child)
                     } else {
                         // Without this, a press would also reach what the child covers.
-                        let cover = div().block_mouse_except_scroll().child(child);
-                        div().absolute().inset_0().child(cover)
+                        div().absolute().inset_0().child(layer(child))
                     }
                 });
                 // The inner box keeps every layer inside the padding.
                 self.frame
                     .child(div().relative().size_full().children(layers))
             }
-        })
+        };
+        if filled {
+            raw(cover(element))
+        } else {
+            raw(element)
+        }
     }
 }
 
@@ -136,16 +145,36 @@ impl View for Scroll {
         area.style().padding = std::mem::take(&mut style.padding);
         area.style().gap = std::mem::take(&mut style.gap);
         area.style().align_items = style.align_items.take();
+        // The area clips what it holds. It reaches out of the frame far enough to keep the focus
+        // ring of a control at its edge whole, and the content stays where it was.
+        let style = area.style();
+        for (padding, margin) in [
+            (&mut style.padding.top, &mut style.margin.top),
+            (&mut style.padding.right, &mut style.margin.right),
+            (&mut style.padding.bottom, &mut style.margin.bottom),
+            (&mut style.padding.left, &mut style.margin.left),
+        ] {
+            let own = pixels(*padding);
+            if own < px(RING) {
+                *padding = Some(px(RING).into());
+                *margin = Some((own - px(RING)).into());
+            }
+        }
         // Room for the scrollbar, so it does not cover the content.
-        let padding = &mut area.style().padding;
         let side = if horizontal {
-            &mut padding.bottom
+            &mut style.padding.bottom
         } else {
-            &mut padding.right
+            &mut style.padding.right
         };
-        let room = DefiniteLength::from(px(SCROLLBAR_ROOM));
-        if side.is_none_or(|own| own.to_pixels(px(0.).into(), px(0.)) < px(SCROLLBAR_ROOM)) {
-            *side = Some(room);
+        if pixels(*side) < px(ROOM) {
+            // What the area reaches out by is part of the room.
+            let out = if horizontal {
+                &mut style.margin.bottom
+            } else {
+                &mut style.margin.right
+            };
+            *out = None;
+            *side = Some(px(ROOM).into());
         }
 
         native(move |_, _| {
@@ -165,26 +194,25 @@ impl View for Scroll {
                     ScrollbarAxis::Vertical,
                 )
             };
+            let filled = frame.style().background.is_some();
             let frame = frame
                 .relative()
                 .child(area)
-                .child(bar.mode(ScrollbarMode::Always).styles(thin));
+                .child(bar.mode(ScrollbarMode::Always).styles(thin_scrollbar));
             // Scrolls a control into view when the keyboard moves to it.
-            raw(Scrollbar::bind_scroll_parent(frame, Rc::new(handle), axis))
+            let frame = Scrollbar::bind_scroll_parent(frame, Rc::new(Roomy(handle)), axis);
+            if filled {
+                raw(cover(frame))
+            } else {
+                raw(frame)
+            }
         })
     }
 }
 
-/// How far the scrollbar reaches into the content.
-const SCROLLBAR_ROOM: f32 = 8.;
-
-/// A thin, rounded thumb close to the edge, a little wider under the pointer.
-fn thin(styles: ScrollbarStyles) -> ScrollbarStyles {
-    styles
-        .track(|track| track.width(px(SCROLLBAR_ROOM)))
-        .thumb(|thumb| thumb.width(px(4.)).inset(px(2.)).radius(px(2.)))
-        .thumb_hover(|thumb| thumb.width(px(6.)).inset(px(1.)).radius(px(3.)))
-        .thumb_active(|thumb| thumb.width(px(6.)).inset(px(1.)).radius(px(3.)))
+/// A length that was set in pixels, or none.
+fn pixels(length: Option<DefiniteLength>) -> Pixels {
+    length.map_or(px(0.), |length| length.to_pixels(px(0.).into(), px(0.)))
 }
 
 /// Takes the free space, and so pushes its siblings apart.
@@ -218,10 +246,10 @@ impl View for Divider {
             .flex_none()
             .self_stretch()
             .bg(THEME.get().border.hsla());
-        raw(if self.vertical {
+        raw(cover(if self.vertical {
             line.w(px(1.))
         } else {
             line.h(px(1.))
-        })
+        }))
     }
 }

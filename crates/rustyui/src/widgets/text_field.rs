@@ -1,6 +1,9 @@
 //! Fields to type in.
 
-use super::shared::{field, field_box, focus_ring, native, use_native, visual_text};
+use super::{
+    cover::cover,
+    shared::{field, field_box, focus_ring, native, use_native, visual_text},
+};
 use crate::{AnyView, Bind, Callback, IntoText, Read, THEME, View, raw};
 use gpui::{
     App, AppContext, Context, Div, Entity, EntityInputHandler, InteractiveElement, MouseButton,
@@ -269,7 +272,7 @@ impl Field {
                 }
             },
         );
-        raw(field)
+        raw(cover(field))
     }
 
     /// The editor cannot be skipped by Tab or tell screen readers that it is disabled, so a
@@ -305,7 +308,7 @@ impl Field {
             frame = frame.overflow_hidden();
         }
         let frame = frame.test_support().child(shown).a11y_disabled(true);
-        raw(field(&self.label, self.hide_label, frame))
+        raw(cover(field(&self.label, self.hide_label, frame)))
     }
 
     fn frame(&self) -> Div {

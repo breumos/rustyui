@@ -1,6 +1,6 @@
 //! Dialogs.
 
-use super::shared::{native, panel, use_native};
+use super::shared::{Roomy, native, panel, use_native};
 use crate::{AnyView, Bind, Children, IntoChildren, IntoText, Style, View, heading2, raw};
 use gpui::{
     AnyWindowHandle, App, AsyncApp, FocusHandle, Global, InteractiveElement, KeyBinding,
@@ -54,9 +54,12 @@ impl View for Dialog {
             // The focus stays in the dialog on top: it goes to the first child when the dialog
             // opens, and again when the child that had it is removed. Children can only be found
             // once the dialog has been drawn.
-            let kept = focus.clone();
+            // This can run after the next event. What that one focused is not drawn yet, so it must
+            // not be taken for something outside the dialog.
+            let (kept, had) = (focus.clone(), window.focused(cx));
             window.defer(cx, move |window, cx| {
-                if is_top(&kept, cx) && !kept.contains_focused(window, cx) {
+                let moved = window.focused(cx) != had;
+                if !moved && is_top(&kept, cx) && !kept.contains_focused(window, cx) {
                     window.focus(&kept, cx);
                     window.focus_next(cx);
                     if !kept.contains_focused(window, cx) {
@@ -94,8 +97,11 @@ impl View for Dialog {
                 .track_scroll(&scroll)
                 .child(body);
             // Scrolls to a control that the keyboard moves to.
-            let content =
-                Scrollbar::bind_scroll_parent(content, Rc::new(scroll), ScrollbarAxis::Vertical);
+            let content = Scrollbar::bind_scroll_parent(
+                content,
+                Rc::new(Roomy(scroll)),
+                ScrollbarAxis::Vertical,
+            );
             let pressed = focus.clone();
             // It occludes, so nothing behind the dialog can be clicked, hovered or scrolled.
             let backdrop = div()

@@ -422,7 +422,8 @@ fn memory() -> Rc<RefCell<Memory>> {
     BUILDING
         .with(|building| building.borrow().last().cloned())
         .expect(
-            "use_* functions only work while a widget is being built, not in an event or a task",
+            "use_* functions only work while a widget is being built, not in an event or a task. A \
+             function that calls them must be a widget: add #[widget] above it",
         )
 }
 

@@ -1,6 +1,9 @@
 //! Long lists.
 
-use super::shared::{focus_ring, native, use_native};
+use super::{
+    cover::cover,
+    shared::{RING, focus_ring, native, use_native},
+};
 use crate::{AnyView, Style, View, raw, runtime::mount_fn};
 use gpui::{
     DefiniteLength, Div, ElementId, InteractiveElement, IntoElement, KeyDownEvent, ListAlignment,
@@ -16,8 +19,6 @@ const MIN_HEIGHT: f32 = 120.;
 const OVERDRAW: f32 = 200.;
 /// How far one arrow key press scrolls.
 const LINE: f32 = 40.;
-/// Room around the rows for the focus ring of a control at their edge.
-const RING: f32 = 4.;
 
 /// Draws a long list, with the same arguments as [`each`](crate::each). `view` only runs for the
 /// rows near the visible area. Rows may differ in height.
@@ -111,25 +112,28 @@ impl View for List {
             let rows = rows(state.clone(), self.keys.clone(), self.row, gap);
             let measure = state.clone();
 
-            raw(frame
-                .id("list")
-                .role(Role::List)
-                .aria_size_of_set(self.keys.len())
-                .test_support()
-                .track_focus(&focus)
-                .focus_visible(focus_ring)
-                .on_key_down(move |event, window, cx| {
-                    if keyboard.is_focused(window) && scroll_with_key(&scrolled, event) {
-                        cx.notify(view);
-                        cx.stop_propagation();
-                    }
-                })
-                .child(rows)
-                // Prepainted after the rows, and before the scrollbar reads the heights.
-                .child(
-                    canvas(move |_, _, _| estimate_heights(&measure), |_, (), _, _| {}).absolute(),
-                )
-                .child(Scrollbar::vertical(&state)))
+            raw(cover(
+                frame
+                    .id("list")
+                    .role(Role::List)
+                    .aria_size_of_set(self.keys.len())
+                    .test_support()
+                    .track_focus(&focus)
+                    .focus_visible(focus_ring)
+                    .on_key_down(move |event, window, cx| {
+                        if keyboard.is_focused(window) && scroll_with_key(&scrolled, event) {
+                            cx.notify(view);
+                            cx.stop_propagation();
+                        }
+                    })
+                    .child(rows)
+                    // Prepainted after the rows, and before the scrollbar reads the heights.
+                    .child(
+                        canvas(move |_, _, _| estimate_heights(&measure), |_, (), _, _| {})
+                            .absolute(),
+                    )
+                    .child(Scrollbar::vertical(&state)),
+            ))
         })
     }
 }
