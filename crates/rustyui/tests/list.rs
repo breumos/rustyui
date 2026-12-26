@@ -1,23 +1,11 @@
 //! `list`: only visible rows are built, and rows keep their identity.
 
-use gpui::{Modifiers, ScrollDelta, ScrollEvent, point, px};
-use rustyui::{prelude::*, testing, testing::TestApp};
+use gpui::px;
+use rustyui::{prelude::*, testing};
 use std::{cell::RefCell, collections::HashSet};
 
 thread_local! {
     static BUILT: RefCell<HashSet<usize>> = RefCell::default();
-}
-
-/// Turns the wheel over `name`. Positive `down` moves towards the end of the list.
-fn wheel(app: &mut TestApp, name: &str, down: f32) {
-    let position = app.bounds(name).center();
-    app.context().simulate_event(ScrollEvent {
-        position,
-        delta: ScrollDelta::Pixels(point(px(0.), px(-down))),
-        modifiers: Modifiers::none(),
-        ..ScrollEvent::default()
-    });
-    app.context().run_until_parked();
 }
 
 #[widget]
@@ -43,10 +31,10 @@ fn builds_only_rows_near_the_visible_area() {
     assert!(on_open < 100, "{on_open} rows on open");
 
     for _ in 0..10 {
-        wheel(&mut app, "Row 5", 30.);
-        wheel(&mut app, "Row 12", -30.);
+        app.scroll("Row 5", 30.);
+        app.scroll("Row 12", -30.);
     }
-    wheel(&mut app, "Row 5", 120.);
+    app.scroll("Row 5", 120.);
     assert!(!app.sees("Row 0") && app.sees("Row 8"));
     let after = built();
     assert!(after < 100, "{after} rows while scrolling");

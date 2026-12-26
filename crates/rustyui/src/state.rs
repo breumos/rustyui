@@ -260,10 +260,12 @@ impl<T: Clone> From<&'static Atom<T>> for Bind<T> {
 pub struct Callback<T = ()>(Rc<dyn Fn(T)>);
 
 impl<T> Callback<T> {
+    /// Runs `f` with the value on each call.
     pub fn new(f: impl Fn(T) + 'static) -> Self {
         Self(Rc::new(f))
     }
 
+    /// Passes `value` to the function.
     pub fn call(&self, value: T) {
         (self.0)(value);
     }

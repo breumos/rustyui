@@ -6,9 +6,10 @@ use super::{
 };
 use crate::{AnyView, Bind, IntoText, Read, THEME, View, mount::mount_fn, raw, view::for_tuples};
 use gpui::{
-    FocusHandle, InteractiveElement, ParentElement, Role, StatefulInteractiveElement, Styled, div,
-    prelude::FluentBuilder, px,
+    FocusHandle, InteractiveElement, KeyDownEvent, ParentElement, Role, StatefulInteractiveElement,
+    Styled, Window, div, prelude::FluentBuilder, px,
 };
+use gpui_base::Button;
 use std::{cell::RefCell, rc::Rc};
 
 /// Shows one of several panels. `selected` is the position of the open tab, and `name` says what
@@ -99,9 +100,60 @@ pub struct Tabs {
 }
 
 impl Tabs {
+    /// A disabled control ignores mouse and keyboard and is skipped by Tab.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
+    }
+}
+
+/// Where a tab stands in its bar.
+#[derive(Clone, Copy)]
+struct Place {
+    index: usize,
+    count: usize,
+    open: bool,
+}
+
+fn tab_button(text: &str, place: Place, selected: Bind<usize>, disabled: bool) -> Button {
+    let theme = THEME.get();
+    let Place { index, count, open } = place;
+    let color = if open { theme.text } else { theme.muted_text };
+    let line = if open {
+        theme.primary.hsla()
+    } else {
+        gpui::transparent_black()
+    };
+    pressable(index, Tone::Plain, disabled)
+        .rounded(px(0.))
+        // Only a line below, above the line under the whole bar.
+        .border_0()
+        .border_b_2()
+        .border_color(line)
+        .text_color(color.hsla())
+        .tab_stop(open)
+        .role(Role::Tab)
+        .aria_selected(open)
+        .aria_position_in_set(index)
+        .aria_size_of_set(count)
+        .accessibility_label(text.to_string())
+        .on_click(move |_, _, _| selected.set(index))
+        .child(visual_text(text))
+}
+
+/// The tab that a key moves to from the tab that has the keyboard.
+fn arrow_to(event: &KeyDownEvent, tabs: &[FocusHandle], window: &Window) -> Option<usize> {
+    let current = tabs.iter().position(|tab| tab.is_focused(window))?;
+    if event.keystroke.modifiers.modified() {
+        return None;
+    }
+    let count = tabs.len();
+    match event.keystroke.key.as_str() {
+        "left" => Some((current + count - 1) % count),
+        "right" => Some((current + 1) % count),
+        "home" => Some(0),
+        "end" => Some(count - 1),
+        _ => None,
     }
 }
 
@@ -122,35 +174,13 @@ impl View for Tabs {
             let mut open_tab = None;
             let mut buttons = Vec::new();
             for (index, tab) in self.tabs.into_iter().enumerate() {
-                let selected = self.selected.clone();
-                let color = if index == open {
-                    theme.text
-                } else {
-                    theme.muted_text
+                let place = Place {
+                    index,
+                    count,
+                    open: index == open,
                 };
-                let line = if index == open {
-                    theme.primary.hsla()
-                } else {
-                    gpui::transparent_black()
-                };
-                buttons.push(cover(
-                    pressable(index, Tone::Plain, self.disabled)
-                        .rounded(px(0.))
-                        // Only a line below, above the line under the whole bar.
-                        .border_0()
-                        .border_b_2()
-                        .border_color(line)
-                        .text_color(color.hsla())
-                        .track_focus(&handles[index])
-                        .tab_stop(index == open)
-                        .role(Role::Tab)
-                        .aria_selected(index == open)
-                        .aria_position_in_set(index)
-                        .aria_size_of_set(count)
-                        .accessibility_label(tab.text.clone())
-                        .on_click(move |_, _, _| selected.set(index))
-                        .child(visual_text(&tab.text)),
-                ));
+                let button = tab_button(&tab.text, place, self.selected.clone(), self.disabled);
+                buttons.push(cover(button.track_focus(&handles[index])));
                 if index == open {
                     open_tab = Some((tab.text, tab.panel));
                 }
@@ -167,21 +197,11 @@ impl View for Tabs {
                 .border_color(theme.border.hsla())
                 .when(!self.disabled, |bar| {
                     bar.on_key_down(move |event, window, cx| {
-                        let focused = handles.iter().position(|tab| tab.is_focused(window));
-                        let Some(current) = focused else { return };
-                        if event.keystroke.modifiers.modified() {
-                            return;
+                        if let Some(next) = arrow_to(event, &handles, window) {
+                            selected.set(next);
+                            window.focus(&handles[next], cx);
+                            cx.stop_propagation();
                         }
-                        let next = match event.keystroke.key.as_str() {
-                            "left" => (current + count - 1) % count,
-                            "right" => (current + 1) % count,
-                            "home" => 0,
-                            "end" => count - 1,
-                            _ => return,
-                        };
-                        selected.set(next);
-                        window.focus(&handles[next], cx);
-                        cx.stop_propagation();
                     })
                 })
                 .children(buttons);

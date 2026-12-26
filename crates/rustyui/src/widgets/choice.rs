@@ -4,27 +4,31 @@ use super::{
     cover::cover,
     media::svg_icon,
     shared::{
-        CONTROL_HEIGHT, field, field_box, fit, focus_ring, native, panel, thin_scrollbar, tints,
-        use_native, visual_text,
+        CONTROL_HEIGHT, click_away, field, field_box, fit, focus_ring, mark, marked, native, panel,
+        ring_if, scroll_bar, tints, use_native, visual_text,
     },
-    toggle::{mark, marked},
 };
 use crate::{AnyView, Bind, IntoText, Read, State, THEME, View, Write, icons, raw, use_state};
 use gpui::{
-    Anchor, App, Bounds, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
-    MouseMoveEvent, ParentElement, Pixels, ScrollHandle, StatefulInteractiveElement, Styled,
-    Window, anchored, canvas, div, point, px,
+    Anchor, App, Bounds, Div, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
+    MouseMoveEvent, ParentElement, Pixels, ScrollHandle, Stateful, StatefulInteractiveElement,
+    Styled, Window, anchored, canvas, div, point, px,
 };
 use gpui_base::{
-    Popup, Radio, Scrollbar, ScrollbarMode, TestSupportExt,
+    Popup, Radio, ScrollbarAxis, TestSupportExt,
     actions::{Cancel, Confirm, SelectDown, SelectUp},
 };
-use std::{cell::Cell, cell::RefCell, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
-/// The space between a select and its list of options, and between that list and the window.
+/// The space between a select and its list of options, and inside the panel of that list.
 const GAP: f32 = 4.;
+/// How far the list of options stays from the edge of the window.
 const EDGE: f32 = 8.;
-/// A longer list of options scrolls.
+/// The height in pixels from which a list of options scrolls.
 const LIST_HEIGHT: f32 = 320.;
 /// Letters typed further apart than this start a new search.
 const TYPING_PAUSE: Duration = Duration::from_secs(1);
@@ -65,6 +69,7 @@ impl<T> Select<T> {
         self
     }
 
+    /// A disabled control ignores mouse and keyboard and is skipped by Tab.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.choice.disabled = disabled;
         self
@@ -100,6 +105,36 @@ impl Opener {
     }
 }
 
+/// The options of a select with their texts, shared by the handlers of the list.
+type Options<T> = Rc<Vec<(T, String)>>;
+
+/// Gives the bound value the option at a position, and closes the list.
+type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// What was typed to find an option.
+struct TypeAhead {
+    text: String,
+    last: Instant,
+}
+
+impl TypeAhead {
+    /// Adds what was typed and returns the option that it finds, looking from `active` on.
+    fn push<T>(
+        &mut self,
+        letters: &str,
+        now: Instant,
+        options: &[(T, String)],
+        active: usize,
+    ) -> Option<usize> {
+        if now.duration_since(self.last) > TYPING_PAUSE {
+            self.text.clear();
+        }
+        self.text.push_str(&letters.to_lowercase());
+        self.last = now;
+        find(options, &self.text, active)
+    }
+}
+
 impl<T: Clone + PartialEq + 'static> Select<T> {
     fn build(self, window: &mut Window, cx: &mut App) -> AnyView {
         let Choice {
@@ -109,7 +144,6 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
             hide_label,
             disabled,
         } = self.choice;
-        let theme = THEME.get();
         let current = value.get();
         let chosen = options.iter().position(|(option, _)| *option == current);
         let shown = chosen.map_or(self.placeholder, |index| options[index].1.clone());
@@ -122,8 +156,9 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
             scroll: use_native(ScrollHandle::new),
         };
         let typed = use_native(|| {
-            let now = cx.background_executor().now();
-            Rc::new(RefCell::new((String::new(), now)))
+            let last = cx.background_executor().now();
+            let text = String::new();
+            Rc::new(RefCell::new(TypeAhead { text, last }))
         });
         // The list is drawn after the whole page, so Tab would go on from there, to the first
         // control. It goes on from the button instead.
@@ -145,209 +180,42 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
             cx.defer(move |_| open.set(false));
         }
 
-        let show = {
+        let show: Rc<dyn Fn()> = {
             let (opener, typed) = (opener.clone(), typed.clone());
             Rc::new(move || {
-                typed.borrow_mut().0.clear();
+                typed.borrow_mut().text.clear();
                 opener.open.set(true);
                 opener.point_at(chosen.unwrap_or(0));
             })
         };
 
         let bounds = place.get();
-        let ring = opener.button.is_focused(window) && window.last_input_was_keyboard();
-        let mut button = field_box(disabled)
-            .id("button")
-            .relative()
-            .justify_between()
-            .gap(px(8.))
-            .child(
-                visual_text(&shown).truncate().text_color(
-                    if chosen.is_some() {
-                        theme.text
-                    } else {
-                        theme.muted_text
-                    }
-                    .hsla(),
-                ),
-            )
-            .child(svg_icon(
-                icons::path("chevron_down"),
-                Some(theme.muted_text),
-                16.,
-            ))
-            .child(
-                canvas(move |bounds, _, _| place.set(bounds), |_, (), _, _| {})
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-            );
-        if ring {
-            *button.style() = focus_ring(button.style().clone());
-        }
-        if !disabled {
-            let (opener, show) = (opener.clone(), show.clone());
-            let (hovered, pressed) = tints();
-            button = button
-                .cursor_pointer()
-                .hover(|style| style.bg(hovered))
-                .active(|style| style.bg(pressed))
-                .on_click(move |_, window, cx| {
-                    show();
-                    window.focus(&opener.list, cx);
-                });
-        }
+        let button = closed_box(&shown, chosen.is_some(), disabled, place);
+        let button = opening(button, disabled, &opener, show.clone(), window);
 
         // The list goes below the button, or above it where only that side has room for it.
-        let count = options.len();
-        let wanted = (count as f32 * CONTROL_HEIGHT + 2. * GAP + 2.).min(LIST_HEIGHT);
+        let wanted = (options.len() as f32 * CONTROL_HEIGHT + 2. * GAP + 2.).min(LIST_HEIGHT);
         let below = f32::from(window.viewport_size().height - bounds.bottom()) - GAP - EDGE;
         let above = f32::from(bounds.top()) - GAP - EDGE;
         let upwards = below < wanted && above > below;
         let room = wanted.min(if upwards { above } else { below });
 
         let content = is_open.then(|| {
-            let scroll = opener.scroll.clone();
-            let options: Rc<Vec<(T, String)>> = Rc::new(options);
-            let active = opener.active.get().min(count.saturating_sub(1));
-            let choose = {
-                let (opener, options, value) = (opener.clone(), options.clone(), value.clone());
-                Rc::new(move |index: usize, window: &mut Window, cx: &mut App| {
+            let options: Options<T> = Rc::new(options);
+            let choose: Choose = {
+                let (opener, options) = (opener.clone(), options.clone());
+                Rc::new(move |index, window, cx| {
                     if let Some((option, _)) = options.get(index) {
                         value.set(option.clone());
                     }
                     opener.close(window, cx);
                 })
             };
-            let rows = options.iter().enumerate().map(|(index, (_, text))| {
-                let (opener, choose) = (opener.clone(), choose.clone());
-                let is_chosen = chosen == Some(index);
-                let mark = if index == active {
-                    theme.on_primary
-                } else {
-                    theme.primary
-                };
-                let check = is_chosen.then(|| svg_icon(icons::path("check"), Some(mark), 16.));
-                let mut row = div()
-                    .id(index)
-                    .role(gpui::Role::ListBoxOption)
-                    .aria_label(text.clone())
-                    .aria_selected(is_chosen)
-                    .test_support()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(8.))
-                    .h(px(CONTROL_HEIGHT))
-                    .px(px(8.))
-                    .rounded(px(theme.radius))
-                    .cursor_pointer()
-                    .on_mouse_move(move |_: &MouseMoveEvent, _, _| {
-                        if opener.active.get() != index {
-                            opener.active.set(index);
-                        }
-                    })
-                    .on_click(move |_, window, cx| choose(index, window, cx))
-                    .child(div().flex_none().size(px(16.)).children(check))
-                    .child(visual_text(text).whitespace_nowrap());
-                if index == active {
-                    row = row
-                        .bg(theme.primary.hsla())
-                        .text_color(theme.on_primary.hsla())
-                        .aria_active_descendant();
-                }
-                row
-            });
-
-            let list = div()
-                .id("list")
-                .role(gpui::Role::ListBox)
-                .aria_label(label.clone())
-                .track_focus(&opener.list)
-                .track_scroll(&opener.scroll)
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
+            let rows = option_rows(&options, chosen, &opener, &choose);
+            let list = keyed_list(label.clone(), options, &opener, typed, choose)
                 .max_h(px((room - 2. * GAP - 2.).max(CONTROL_HEIGHT)))
-                .on_action({
-                    let opener = opener.clone();
-                    move |_: &SelectUp, _, _| opener.point_at(active.saturating_sub(1))
-                })
-                .on_action({
-                    let opener = opener.clone();
-                    move |_: &SelectDown, _, _| {
-                        opener.point_at((active + 1).min(count.saturating_sub(1)));
-                    }
-                })
-                .on_action({
-                    let choose = choose.clone();
-                    move |_: &Confirm, window, cx| choose(active, window, cx)
-                })
-                .on_action({
-                    let opener = opener.clone();
-                    move |_: &Cancel, window, cx| opener.close(window, cx)
-                })
-                .on_key_down({
-                    let (opener, options) = (opener.clone(), options.clone());
-                    move |event: &KeyDownEvent, _, cx| {
-                        let key = &event.keystroke;
-                        if key.modifiers.control || key.modifiers.alt || key.modifiers.platform {
-                            return;
-                        }
-                        let found = match key.key.as_str() {
-                            "home" => Some(0),
-                            "end" => Some(count.saturating_sub(1)),
-                            _ => {
-                                let Some(letters) = &key.key_char else {
-                                    return;
-                                };
-                                if letters.chars().any(char::is_control) {
-                                    return;
-                                }
-                                let now = cx.background_executor().now();
-                                let mut typed = typed.borrow_mut();
-                                if now.duration_since(typed.1) > TYPING_PAUSE {
-                                    typed.0.clear();
-                                }
-                                typed.0.push_str(&letters.to_lowercase());
-                                typed.1 = now;
-                                find(&options, &typed.0, active)
-                            }
-                        };
-                        if let Some(index) = found {
-                            opener.point_at(index);
-                        }
-                        cx.stop_propagation();
-                    }
-                })
                 .children(rows);
-
-            let opener = opener.clone();
-            // Under the list and over the rest of the window, the button too: a press out there
-            // closes the list and does nothing else.
-            let viewport = window.viewport_size();
-            let outside = div()
-                .w(viewport.width)
-                .h(viewport.height)
-                .occlude()
-                .on_any_mouse_down(move |_, window, cx| {
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    opener.close(window, cx);
-                });
-            let bar = Scrollbar::vertical(&scroll)
-                .mode(ScrollbarMode::Always)
-                .styles(thin_scrollbar);
-            // The padding is out here, so that scrolled options stop short of the edge.
-            let options = panel()
-                .p(px(GAP))
-                .min_w(bounds.size.width)
-                .occlude()
-                .child(div().relative().flex().flex_col().child(list).child(bar));
-            div()
-                .child(anchored().position(point(px(0.), px(0.))).child(outside))
-                .child(options)
+            drop_down(list, &opener, bounds.size.width, window)
         });
 
         let mut popup = Popup::new("popup", button)
@@ -380,6 +248,168 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
         }
         raw(cover(field(&label, hide_label, control.into_any_element())))
     }
+}
+
+/// What the closed select shows: the text and a mark that it opens. Writes to `place` where it is.
+fn closed_box(
+    shown: &str,
+    chosen: bool,
+    disabled: bool,
+    place: Rc<Cell<Bounds<Pixels>>>,
+) -> Stateful<Div> {
+    let theme = THEME.get();
+    let color = if chosen { theme.text } else { theme.muted_text };
+    let arrow = icons::path("chevron_down");
+    let measure = canvas(move |bounds, _, _| place.set(bounds), |_, (), _, _| {});
+    field_box(disabled)
+        .id("button")
+        .relative()
+        .justify_between()
+        .gap(px(8.))
+        .child(visual_text(shown).truncate().text_color(color.hsla()))
+        .child(svg_icon(arrow, Some(theme.muted_text), 16.))
+        .child(measure.absolute().top_0().left_0().size_full())
+}
+
+/// Lets a press open the list, and shows the ring while the keyboard is on the select.
+fn opening(
+    button: Stateful<Div>,
+    disabled: bool,
+    opener: &Opener,
+    show: Rc<dyn Fn()>,
+    window: &Window,
+) -> Stateful<Div> {
+    let ring = opener.button.is_focused(window) && window.last_input_was_keyboard();
+    let button = ring_if(button, ring);
+    if disabled {
+        return button;
+    }
+    let list = opener.list.clone();
+    let (hovered, pressed) = tints();
+    button
+        .cursor_pointer()
+        .hover(|style| style.bg(hovered))
+        .active(|style| style.bg(pressed))
+        .on_click(move |_, window, cx| {
+            show();
+            window.focus(&list, cx);
+        })
+}
+
+fn option_rows<T>(
+    options: &[(T, String)],
+    chosen: Option<usize>,
+    opener: &Opener,
+    choose: &Choose,
+) -> Vec<impl IntoElement + use<T>> {
+    let theme = THEME.get();
+    let active = opener.active.get().min(options.len().saturating_sub(1));
+    let rows = options.iter().enumerate().map(|(index, (_, text))| {
+        let (opener, choose) = (opener.clone(), choose.clone());
+        let is_chosen = chosen == Some(index);
+        let mark = if index == active {
+            theme.on_primary
+        } else {
+            theme.primary
+        };
+        let check = is_chosen.then(|| svg_icon(icons::path("check"), Some(mark), 16.));
+        let mut row = div()
+            .id(index)
+            .role(gpui::Role::ListBoxOption)
+            .aria_label(text.clone())
+            .aria_selected(is_chosen)
+            .test_support()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .h(px(CONTROL_HEIGHT))
+            .px(px(8.))
+            .rounded(px(theme.radius))
+            .cursor_pointer()
+            .on_mouse_move(move |_: &MouseMoveEvent, _, _| {
+                if opener.active.get() != index {
+                    opener.active.set(index);
+                }
+            })
+            .on_click(move |_, window, cx| choose(index, window, cx))
+            .child(div().flex_none().size(px(16.)).children(check))
+            .child(visual_text(text).whitespace_nowrap());
+        if index == active {
+            row = row
+                .bg(theme.primary.hsla())
+                .text_color(theme.on_primary.hsla())
+                .aria_active_descendant();
+        }
+        row
+    });
+    rows.collect()
+}
+
+/// The list without its rows: it has the keyboard while the select is open.
+fn keyed_list<T: 'static>(
+    label: String,
+    options: Options<T>,
+    opener: &Opener,
+    typed: Rc<RefCell<TypeAhead>>,
+    choose: Choose,
+) -> Stateful<Div> {
+    let count = options.len();
+    let last = count.saturating_sub(1);
+    let active = opener.active.get().min(last);
+    let [up, down, cancel, search] = std::array::from_fn(|_| opener.clone());
+    div()
+        .id("list")
+        .role(gpui::Role::ListBox)
+        .aria_label(label)
+        .track_focus(&opener.list)
+        .track_scroll(&opener.scroll)
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .on_action(move |_: &SelectUp, _, _| up.point_at(active.saturating_sub(1)))
+        .on_action(move |_: &SelectDown, _, _| down.point_at((active + 1).min(last)))
+        .on_action(move |_: &Confirm, window, cx| choose(active, window, cx))
+        .on_action(move |_: &Cancel, window, cx| cancel.close(window, cx))
+        .on_key_down(move |event: &KeyDownEvent, _, cx| {
+            let key = &event.keystroke;
+            if key.modifiers.control || key.modifiers.alt || key.modifiers.platform {
+                return;
+            }
+            let found = match (key.key.as_str(), &key.key_char) {
+                ("home", _) => Some(0),
+                ("end", _) => Some(last),
+                (_, Some(letters)) if !letters.chars().any(char::is_control) => {
+                    let now = cx.background_executor().now();
+                    typed.borrow_mut().push(letters, now, &options, active)
+                }
+                _ => return,
+            };
+            if let Some(index) = found {
+                search.point_at(index);
+            }
+            cx.stop_propagation();
+        })
+}
+
+/// The open list on its panel, with what closes it beside it.
+fn drop_down(list: Stateful<Div>, opener: &Opener, width: Pixels, window: &Window) -> Div {
+    // Under the list and over the rest of the window, the button too: a press out there closes
+    // the list and does nothing else.
+    let viewport = window.viewport_size();
+    let outside = div().w(viewport.width).h(viewport.height);
+    let closed = opener.clone();
+    let outside = click_away(outside, move |_, window, cx| closed.close(window, cx));
+    let bar = scroll_bar(ScrollbarAxis::Vertical, &opener.scroll);
+    // The padding is out here, so that scrolled options stop short of the edge.
+    let options = panel()
+        .p(px(GAP))
+        .min_w(width)
+        .occlude()
+        .child(div().relative().flex().flex_col().child(list).child(bar));
+    div()
+        .child(anchored().position(point(px(0.), px(0.))).child(outside))
+        .child(options)
 }
 
 /// The option that starts with what was typed, looking from `active` on. The same letter again
@@ -421,6 +451,7 @@ impl<T> RadioGroup<T> {
         self
     }
 
+    /// A disabled control ignores mouse and keyboard and is skipped by Tab.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.0.disabled = disabled;
         self

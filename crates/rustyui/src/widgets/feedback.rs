@@ -2,8 +2,7 @@
 
 use super::{
     cover::{Covered, measured},
-    dialog::OnDrop,
-    shared::{native, panel, use_native, visual_text},
+    shared::{OnDrop, native, panel, use_native, visual_text},
 };
 use crate::{
     AnyView, Atom, IntoText, Read, THEME, View, Write, app::tooltip_overlay, atom, raw, sleep,

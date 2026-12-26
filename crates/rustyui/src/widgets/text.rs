@@ -1,7 +1,7 @@
 //! Text and headings.
 
-use super::cover::cover;
-use crate::{AnyView, IntoText, Style, View, raw};
+use super::cover::{cover, covered_if};
+use crate::{AnyView, IntoText, Style, View};
 use gpui::{
     Div, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
     Styled, div, px,
@@ -95,10 +95,6 @@ impl View for Text {
                     .into_any_element()
             }
         };
-        if filled {
-            raw(cover(element))
-        } else {
-            raw(element)
-        }
+        covered_if(filled, element)
     }
 }

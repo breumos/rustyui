@@ -3,14 +3,14 @@
 use super::cover::cover;
 use crate::{AnyView, Color, Read, THEME, runtime};
 use gpui::{
-    App, Bounds, BoxShadow, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Point, Size, StatefulInteractiveElement, StyleRefinement, Styled,
-    Window, div, point, px,
+    App, AsyncApp, Bounds, BoxShadow, Div, ElementId, FontWeight, Hsla, InteractiveElement,
+    IntoElement, MouseDownEvent, ParentElement, Pixels, Point, Size, StatefulInteractiveElement,
+    StyleRefinement, Styled, Window, div, point, px,
 };
 use gpui_base::{
     Button, Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarStyles, TestTextExt,
 };
-use std::panic::Location;
+use std::{mem, panic::Location, rc::Rc};
 
 /// How far the focus ring reaches out of its control.
 pub(super) const RING: f32 = 4.;
@@ -108,7 +108,7 @@ pub(super) fn focus_ring(style: StyleRefinement) -> StyleRefinement {
     style.shadow(vec![ring(theme.focus, RING), ring(theme.background, 2.)])
 }
 
-/// Keeps a control at its own size, where a column would make it as wide as itself. In a row it
+/// Keeps a control at its own size, where a column would make it as wide as the column. In a row it
 /// stands at the bottom, in line with fields that have their label above.
 pub(super) fn fit(control: impl IntoElement) -> Div {
     div().flex().flex_none().items_end().child(cover(control))
@@ -206,9 +206,18 @@ pub(super) fn keep_wheel<E: InteractiveElement>(area: E, moved: impl Fn() -> boo
     })
 }
 
+/// Scrolls `element` to a control in it when the keyboard moves there.
+pub(super) fn keep_in_view<E: InteractiveElement>(
+    element: E,
+    handle: impl ScrollbarHandle,
+    axis: ScrollbarAxis,
+) -> E {
+    Scrollbar::bind_scroll_parent(element, Rc::new(Roomy(handle)), axis)
+}
+
 /// A scroll position that goes a little further when it brings a control into view, so that the
 /// focus ring of the control comes into view too.
-pub(super) struct Roomy<H>(pub(super) H);
+struct Roomy<H>(H);
 
 impl<H: ScrollbarHandle> ScrollbarHandle for Roomy<H> {
     fn viewport_bounds(&self) -> Bounds<Pixels> {
@@ -241,6 +250,98 @@ impl<H: ScrollbarHandle> ScrollbarHandle for Roomy<H> {
     fn content_size(&self) -> Size<Pixels> {
         self.0.content_size()
     }
+}
+
+/// The look shared by controls that are a small mark followed by their text.
+pub(super) fn marked<Control>(control: Control, disabled: bool) -> Control
+where
+    Control: Styled + StatefulInteractiveElement,
+{
+    let control = control
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .h(px(CONTROL_HEIGHT))
+        // Room around the mark for the hover look, without moving it.
+        .px(px(4.))
+        .mx(px(-4.))
+        .rounded(px(THEME.get().radius));
+    if disabled {
+        control.opacity(0.5).cursor_not_allowed()
+    } else {
+        let (hovered, pressed) = tints();
+        control
+            .cursor_pointer()
+            .hover(|style| style.bg(hovered))
+            .active(|style| style.bg(pressed))
+    }
+}
+
+/// The frame of a mark: filled with the main colour while it is on.
+pub(super) fn mark(on: bool) -> Div {
+    let theme = THEME.get();
+    let (fill, line): (Color, Color) = if on {
+        (theme.primary, theme.primary)
+    } else {
+        (theme.background, theme.muted_text)
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .size(px(16.))
+        .border_1()
+        .border_color(line.hsla())
+        .bg(fill.hsla())
+}
+
+type Run = Box<dyn FnOnce(&mut App)>;
+
+/// Runs a function soon after it is dropped, which for a value kept with `use_native` is when its
+/// widget leaves the screen.
+pub(super) struct OnDrop {
+    run: Option<Run>,
+    app: AsyncApp,
+}
+
+impl OnDrop {
+    pub(super) fn new(cx: &App, run: impl FnOnce(&mut App) + 'static) -> Self {
+        Self {
+            run: Some(Box::new(run)),
+            app: cx.to_async(),
+        }
+    }
+}
+
+impl Drop for OnDrop {
+    fn drop(&mut self) {
+        if let Some(run) = self.run.take() {
+            // Not at once: a drop can happen while the window is being drawn.
+            self.app.spawn(async move |cx| cx.update(run)).detach();
+        }
+    }
+}
+
+/// Shows the focus ring while `on`, for a control whose own focus is not what counts.
+pub(super) fn ring_if<E: Styled>(mut element: E, on: bool) -> E {
+    if on {
+        let style = element.style();
+        *style = focus_ring(mem::take(style));
+    }
+    element
+}
+
+/// Makes a press on `area` close what is open and do nothing else. Nothing under `area` can be
+/// pointed at or scrolled.
+pub(super) fn click_away(
+    area: Div,
+    close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    area.occlude().on_any_mouse_down(move |event, window, cx| {
+        cx.stop_propagation();
+        window.prevent_default();
+        close(event, window, cx);
+    })
 }
 
 /// Text that tests can find and screen readers skip, for a control that carries the text itself.

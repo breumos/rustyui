@@ -2,10 +2,10 @@
 
 use super::{
     media::svg_icon,
-    shared::{CONTROL_HEIGHT, fit, focus_ring, native, tints, visual_text},
+    shared::{fit, focus_ring, mark, marked, native, visual_text},
 };
-use crate::{AnyView, Bind, Color, IntoText, Read, THEME, View, icons, raw};
-use gpui::{Div, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, div, px};
+use crate::{AnyView, Bind, IntoText, Read, THEME, View, icons, raw};
+use gpui::{Div, InteractiveElement, ParentElement, Styled, div, px};
 use gpui_base::{Checkbox, Switch};
 
 /// A box to tick.
@@ -43,6 +43,7 @@ impl Toggle {
         }
     }
 
+    /// A disabled control ignores mouse and keyboard and is skipped by Tab.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -85,49 +86,6 @@ impl Toggle {
             .child(text))),
         }
     }
-}
-
-/// The look shared by controls that are a small mark followed by their text.
-pub(super) fn marked<Control>(control: Control, disabled: bool) -> Control
-where
-    Control: Styled + StatefulInteractiveElement,
-{
-    let control = control
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .h(px(CONTROL_HEIGHT))
-        // Room around the mark for the hover look, without moving it.
-        .px(px(4.))
-        .mx(px(-4.))
-        .rounded(px(THEME.get().radius));
-    if disabled {
-        control.opacity(0.5).cursor_not_allowed()
-    } else {
-        let (hovered, pressed) = tints();
-        control
-            .cursor_pointer()
-            .hover(|style| style.bg(hovered))
-            .active(|style| style.bg(pressed))
-    }
-}
-
-/// The frame of a mark: filled with the main colour while it is on.
-pub(super) fn mark(on: bool) -> Div {
-    let theme = THEME.get();
-    let (fill, line): (Color, Color) = if on {
-        (theme.primary, theme.primary)
-    } else {
-        (theme.background, theme.muted_text)
-    };
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .size(px(16.))
-        .border_1()
-        .border_color(line.hsla())
-        .bg(fill.hsla())
 }
 
 fn check_mark(on: bool) -> Div {

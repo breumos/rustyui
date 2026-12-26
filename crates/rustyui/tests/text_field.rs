@@ -20,8 +20,6 @@ fn name_page() -> impl View {
     text_field("Name", &NAME)
 }
 
-// The caret and the selection of the editor
-
 #[test]
 fn text_is_edited_at_the_caret_and_the_selection() {
     let mut app = testing::open(name_page);
@@ -43,8 +41,6 @@ fn text_is_edited_at_the_caret_and_the_selection() {
     app.press(UNDO);
     app.change(|| assert_eq!(NAME.get(), "EnnEnn"));
 }
-
-// Staying the same as the bound value
 
 // Bug: the editor and the state answer each other, or drawing moves the caret to the end.
 #[test]
@@ -185,8 +181,6 @@ fn a_field_that_gets_another_bind_shows_and_changes_that_one() {
     app.type_text("by");
     assert!(app.sees("Anna Bobby"));
 }
-
-// What people and screen readers find
 
 #[test]
 fn a_password_is_hidden_from_screen_readers_and_the_clipboard() {

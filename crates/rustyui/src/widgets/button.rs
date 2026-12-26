@@ -2,7 +2,7 @@
 
 use super::{
     media,
-    shared::{Tone, fit, pressable, visual_text},
+    shared::{CONTROL_HEIGHT, Tone, fit, pressable, visual_text},
 };
 use crate::{AnyView, Callback, IntoText, Read, THEME, View, icons, raw};
 use gpui::{
@@ -35,7 +35,7 @@ impl Button {
     fn new(name: String, icon: Option<SharedString>) -> Self {
         Self {
             name,
-            // An icon has no box around it unless it is the main action.
+            // An icon has no box around it unless it is primary or danger.
             tone: if icon.is_some() {
                 Tone::Plain
             } else {
@@ -65,6 +65,7 @@ impl Button {
         self
     }
 
+    /// A disabled control ignores mouse and keyboard and is skipped by Tab.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -93,7 +94,7 @@ impl View for Button {
             .on_click(move |_, _, _| on_press.call(()));
         raw(fit(match self.icon {
             Some(icon) => button
-                .w(px(super::shared::CONTROL_HEIGHT))
+                .w(px(CONTROL_HEIGHT))
                 .px_0()
                 .child(media::svg_icon(icon, None, 16.)),
             None => button.child(visual_text(&self.name)),
@@ -127,6 +128,7 @@ impl Link {
         self
     }
 
+    /// A disabled control ignores mouse and keyboard and is skipped by Tab.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self

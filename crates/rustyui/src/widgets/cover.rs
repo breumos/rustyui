@@ -2,6 +2,7 @@
 //! it, so each built-in widget marks its visible part with [`cover`]. An upper layer of a `stack`
 //! keeps the pointer from what is under it only there, and a tooltip belongs only there.
 
+use crate::{AnyView, raw};
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, HitboxBehavior,
     InspectorElementId, IntoElement, LayoutId, Pixels, Window,
@@ -34,6 +35,15 @@ pub(super) fn layer(child: impl IntoElement) -> Region {
 /// Marks a part of the screen that shows something.
 pub(super) fn cover(child: impl IntoElement) -> Region {
     Region::new(child, Kind::Cover)
+}
+
+/// The finished view of a box. With a background it shows as a whole, and covers what is under it.
+pub(super) fn covered_if(filled: bool, element: impl IntoElement) -> AnyView {
+    if filled {
+        raw(cover(element))
+    } else {
+        raw(element)
+    }
 }
 
 /// Writes to `covered` where the covers inside are, each time the screen is drawn.

@@ -17,6 +17,7 @@ pub struct Theme {
     pub background: Color,
     /// Behind controls and panels.
     pub surface: Color,
+    /// The usual text.
     pub text: Color,
     /// Less important text, such as a placeholder.
     pub muted_text: Color,

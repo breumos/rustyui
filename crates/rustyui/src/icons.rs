@@ -12,10 +12,18 @@ macro_rules! icons {
     };
 }
 
-icons! {
-    "check" "x" "plus" "minus" "search" "menu" "settings" "trash" "edit" "info" "warning" "sun"
-    "moon" "chevron_up" "chevron_down" "chevron_left" "chevron_right"
+/// Calls the macro `then` with the names of all icons.
+macro_rules! with_names {
+    ($then:ident) => {
+        $then! {
+            "check" "x" "plus" "minus" "search" "menu" "settings" "trash" "edit" "info" "warning"
+            "sun" "moon" "chevron_up" "chevron_down" "chevron_left" "chevron_right"
+        }
+    };
 }
+pub(crate) use with_names;
+
+with_names!(icons);
 
 /// The asset path of an icon. Panics, listing the valid names, if there is no such icon.
 #[track_caller]

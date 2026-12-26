@@ -1,6 +1,9 @@
 //! Images, icons and the loading sign.
 
-use super::{cover::cover, shared::visual_text};
+use super::{
+    cover::{cover, covered_if},
+    shared::visual_text,
+};
 use crate::{AnyView, Color, IntoText, Length, Read, Style, THEME, View, icons, raw};
 use gpui::{
     Animation, AnimationExt, App, Bounds, DefiniteLength, Div, Element, ElementId, Empty,
@@ -12,13 +15,23 @@ use gpui::{
 use gpui_base::TestSupportExt;
 use std::{f32::consts::TAU, panic::Location, path::PathBuf, time::Duration};
 
-/// An image from a file. `description` says what it shows, for people who cannot see it.
+/// An image from a file. `description` says what it shows, for people who cannot see it, and
+/// shows in its place if the file is missing or cannot be read.
+///
+/// # Panics
+///
+/// If `src` is a web address: those are not in the alpha.
 #[track_caller]
 pub fn image<Kind>(src: impl Into<PathBuf>, description: impl IntoText<Kind>) -> Image {
     Image::new(src.into(), Some(description.into_text()))
 }
 
-/// An image that adds nothing to the text around it, so screen readers skip it.
+/// An image that adds nothing to the text around it, so screen readers skip it. Nothing shows
+/// if the file is missing or cannot be read.
+///
+/// # Panics
+///
+/// If `src` is a web address: those are not in the alpha.
 #[track_caller]
 pub fn decorative_image(src: impl Into<PathBuf>) -> Image {
     Image::new(src.into(), None)
@@ -84,15 +97,12 @@ impl View for Image {
             return raw(image);
         }
         let frame = self.frame.flex().child(image);
-        if style.background.is_some() {
-            raw(cover(frame))
-        } else {
-            raw(frame)
-        }
+        covered_if(style.background.is_some(), frame)
     }
 }
 
-/// The size of an image inside a box with `frame`'s padding, which the set sizes include.
+/// The style of an image inside a box that has `frame`'s padding. The width and height set on
+/// `frame` include that padding, so the image gets what is left.
 fn inside_padding(frame: &StyleRefinement) -> StyleRefinement {
     let pixels = |length: DefiniteLength| length.to_pixels(px(0.).into(), px(0.));
     let less = |side: Option<gpui::Length>, padding: [Option<DefiniteLength>; 2]| match side {
@@ -189,11 +199,18 @@ impl Element for Described {
     }
 }
 
+macro_rules! name_list {
+    ($($name:literal)*) => { concat!("Names:" $(, " `", $name, "`")*, ".") };
+}
+
 /// A built-in icon, such as `"search"`. It has the colour of the text around it, and screen readers
 /// skip it: put a text next to it, or use [`icon_button`](crate::icon_button).
 ///
-/// Names: check, x, plus, minus, search, menu, settings, trash, edit, info, warning, sun, moon,
-/// `chevron_up`, `chevron_down`, `chevron_left`, `chevron_right`.
+/// # Panics
+///
+/// If there is no icon of that name. The message lists the names.
+///
+#[doc = icons::with_names!(name_list)]
 #[track_caller]
 pub fn icon(name: &str) -> Icon {
     Icon {
@@ -218,6 +235,7 @@ impl Icon {
         self
     }
 
+    /// The colour of the drawing. By default it is that of the text around it.
     pub fn color(mut self, color: impl Into<Color>) -> Self {
         self.color = Some(color.into());
         self

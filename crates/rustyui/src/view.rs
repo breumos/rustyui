@@ -117,6 +117,7 @@ impl Child for Children {
     note = "for a list use each(items, |item| item.id, |item| ...)"
 )]
 pub trait IntoChildren {
+    /// The same content as a list of children.
     fn into_children(self) -> Children;
 }
 
@@ -212,6 +213,7 @@ pub fn when<C: Child>(condition: bool, child: impl FnOnce() -> C) -> Option<C> {
     note = "pass a text, a number, or a group such as (\"Count: \", count)"
 )]
 pub trait IntoText<Kind> {
+    /// The joined text.
     fn into_text(self) -> String;
 }
 

@@ -1,15 +1,14 @@
 //! Dialogs.
 
-use super::shared::{Roomy, native, panel, scroll_bar, use_native};
+use super::shared::{OnDrop, click_away, keep_in_view, native, panel, scroll_bar, use_native};
 use crate::{
     AnyView, Bind, Children, IntoChildren, IntoText, Style, View, app::way_back, heading2, raw,
 };
 use gpui::{
-    AnyWindowHandle, App, AsyncApp, FocusHandle, Global, InteractiveElement, KeyBinding,
-    MouseButton, NoAction, ParentElement, ScrollHandle, StatefulInteractiveElement, Styled, Window,
-    div, px,
+    AnyWindowHandle, App, FocusHandle, Global, InteractiveElement, KeyBinding, MouseButton,
+    NoAction, ParentElement, ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px,
 };
-use gpui_base::{Scrollbar, ScrollbarAxis};
+use gpui_base::ScrollbarAxis;
 use std::{cell::RefCell, rc::Rc};
 
 /// A panel over the window, shown while `open` is true. Escape and a press outside set it to false.
@@ -94,12 +93,7 @@ impl View for Dialog {
                 .overflow_y_scroll()
                 .track_scroll(&scroll)
                 .child(body);
-            // Scrolls to a control that the keyboard moves to.
-            let area = Scrollbar::bind_scroll_parent(
-                area,
-                Rc::new(Roomy(scroll.clone())),
-                ScrollbarAxis::Vertical,
-            );
+            let area = keep_in_view(area, scroll.clone(), ScrollbarAxis::Vertical);
             let content = panel()
                 .id("dialog-panel")
                 .key_context(PANEL_CONTEXT)
@@ -112,18 +106,12 @@ impl View for Dialog {
                 .child(area)
                 .child(scroll_bar(ScrollbarAxis::Vertical, &scroll));
             let pressed = focus.clone();
-            // It occludes, so nothing behind the dialog can be clicked, hovered or scrolled.
-            let backdrop = div()
-                .size_full()
-                .occlude()
-                .bg(gpui::black().opacity(0.5))
-                .on_any_mouse_down(move |event, window, cx| {
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    if event.button == MouseButton::Left && is_top(&pressed, cx) {
-                        open.set(false);
-                    }
-                });
+            let backdrop = div().size_full().bg(gpui::black().opacity(0.5));
+            let backdrop = click_away(backdrop, move |event, _, cx| {
+                if event.button == MouseButton::Left && is_top(&pressed, cx) {
+                    open.set(false);
+                }
+            });
             raw(gpui_base::Dialog::new(cx)
                 .focus_handle(focus)
                 .stacked_layer(0, layer, top)
@@ -205,31 +193,4 @@ fn end(dialog: &FocusHandle, window: AnyWindowHandle, cx: &mut App) {
             None => window.blur(cx),
         }
     });
-}
-
-type Run = Box<dyn FnOnce(&mut App)>;
-
-/// Runs a function soon after it is dropped, which for a value kept with `use_native` is when its
-/// widget leaves the screen.
-pub(super) struct OnDrop {
-    run: Option<Run>,
-    app: AsyncApp,
-}
-
-impl OnDrop {
-    pub(super) fn new(cx: &App, run: impl FnOnce(&mut App) + 'static) -> Self {
-        Self {
-            run: Some(Box::new(run)),
-            app: cx.to_async(),
-        }
-    }
-}
-
-impl Drop for OnDrop {
-    fn drop(&mut self) {
-        if let Some(run) = self.run.take() {
-            // Not at once: a drop can happen while the window is being drawn.
-            self.app.spawn(async move |cx| cx.update(run)).detach();
-        }
-    }
 }

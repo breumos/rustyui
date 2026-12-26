@@ -19,11 +19,13 @@ pub trait Style: Sized {
         self.map_frame(|frame| frame.p(padding))
     }
 
+    /// Sets the width, which a parent then does not shrink.
     fn width(self, width: impl Into<Length>) -> Self {
         let width = width.into().pixels();
         self.map_frame(|frame| frame.w(width).flex_shrink_0())
     }
 
+    /// Sets the height, which a parent then does not shrink.
     fn height(self, height: impl Into<Length>) -> Self {
         let height = height.into().pixels();
         self.map_frame(|frame| frame.h(height).flex_shrink_0())
@@ -46,6 +48,7 @@ pub trait Style: Sized {
         self.map_frame(|frame| frame.items_center())
     }
 
+    /// The colour behind the box.
     fn background(self, color: impl Into<Color>) -> Self {
         let color = color.into();
         self.map_frame(|frame| frame.bg(color.hsla()))
@@ -63,6 +66,7 @@ pub trait Style: Sized {
         self.map_frame(|frame| frame.text_size(size))
     }
 
+    /// Makes the text inside bold.
     fn bold(self) -> Self {
         self.map_frame(|frame| frame.font_weight(FontWeight::BOLD))
     }

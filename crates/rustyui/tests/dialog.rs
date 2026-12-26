@@ -1,11 +1,7 @@
 //! Dialogs: the keyboard, what is behind, and where they are drawn.
 
-use gpui::{Modifiers, ScrollDelta, ScrollEvent, point, px};
-use rustyui::{prelude::*, testing, testing::TestApp};
-
-fn focused(app: &mut TestApp) -> String {
-    app.focused().map(|entry| entry.name).unwrap_or_default()
-}
+use gpui::{Modifiers, px};
+use rustyui::{prelude::*, testing};
 
 #[widget]
 fn counter() -> impl View {
@@ -33,29 +29,29 @@ fn the_keyboard_stays_in_the_dialog_and_returns_to_what_had_it() {
     app.press("tab enter");
 
     assert!(app.sees("Profile"));
-    assert_eq!(focused(&mut app), "Add to 0");
+    assert_eq!(app.focused_name().as_deref(), Some("Add to 0"));
 
     // Enter and Space reach the button that has the focus, and its own state is drawn again.
     app.press("enter");
     assert!(app.sees("Profile"), "Enter must not close the dialog");
     app.press("space");
-    assert_eq!(focused(&mut app), "Add to 2");
+    assert_eq!(app.focused_name().as_deref(), Some("Add to 2"));
 
     app.press("tab");
-    assert_eq!(focused(&mut app), "Done");
+    assert_eq!(app.focused_name().as_deref(), Some("Done"));
     app.press("tab");
-    assert_eq!(focused(&mut app), "Add to 2");
+    assert_eq!(app.focused_name().as_deref(), Some("Add to 2"));
     app.press("shift-tab");
-    assert_eq!(focused(&mut app), "Done");
+    assert_eq!(app.focused_name().as_deref(), Some("Done"));
 
     app.press("escape");
     assert!(!app.sees("Profile"));
-    assert_eq!(focused(&mut app), "Edit");
+    assert_eq!(app.focused_name().as_deref(), Some("Edit"));
 
     // A button that closes the dialog gives the focus back too.
     app.press("enter tab enter");
     assert!(!app.sees("Profile"));
-    assert_eq!(focused(&mut app), "Edit");
+    assert_eq!(app.focused_name().as_deref(), Some("Edit"));
 }
 
 #[widget]
@@ -78,12 +74,7 @@ fn nothing_behind_the_dialog_can_be_used() {
     let line = app.bounds("Line 3");
     app.click("Open");
 
-    let wheel = ScrollEvent {
-        position: line.center(),
-        delta: ScrollDelta::Pixels(point(px(0.), px(-60.))),
-        ..ScrollEvent::default()
-    };
-    app.context().simulate_event(wheel.clone());
+    app.scroll("Line 3", 60.);
     assert_eq!(app.bounds("Line 3"), line, "the page scrolled");
 
     // A press on the panel keeps the dialog. A press beside it closes it and does nothing else.
@@ -93,7 +84,7 @@ fn nothing_behind_the_dialog_can_be_used() {
     assert!(!app.sees("Sure?"));
     assert!(app.sees("Pressed 0"));
 
-    app.context().simulate_event(wheel);
+    app.scroll("Line 3", 60.);
     assert_ne!(app.bounds("Line 3"), line);
 }
 
@@ -119,17 +110,17 @@ fn escape_closes_only_the_dialog_on_top() {
     let mut app = testing::open(nested_page);
     app.press("tab enter enter");
     assert!(app.sees("Inner"));
-    assert_eq!(focused(&mut app), "Fine");
+    assert_eq!(app.focused_name().as_deref(), Some("Fine"));
     app.press("tab");
-    assert_eq!(focused(&mut app), "Fine");
+    assert_eq!(app.focused_name().as_deref(), Some("Fine"));
 
     app.press("escape");
     assert!(app.sees("Outer") && !app.sees("Inner"));
-    assert_eq!(focused(&mut app), "More");
+    assert_eq!(app.focused_name().as_deref(), Some("More"));
 
     app.press("escape");
     assert!(!app.sees("Outer"));
-    assert_eq!(focused(&mut app), "Settings");
+    assert_eq!(app.focused_name().as_deref(), Some("Settings"));
 }
 
 #[widget]
@@ -173,7 +164,7 @@ fn a_control_brought_into_view_has_room_for_its_focus_ring() {
     for _ in 0..25 {
         app.press("tab");
     }
-    let name = focused(&mut app);
+    let name = app.focused_name().expect("something has the keyboard");
     // The panel ends 16 pixels above the window's edge, and the ring reaches 4 pixels further.
     let bottom = app.bounds(&name).bottom();
     assert!(bottom <= px(640. - 16. - 4.), "{name} ends at {bottom}");
@@ -201,19 +192,19 @@ fn order_page() -> impl View {
 fn a_select_and_a_tooltip_in_a_dialog_close_before_it() {
     let mut app = testing::open(order_page);
     app.press("tab enter");
-    assert_eq!(focused(&mut app), "Size");
+    assert_eq!(app.focused_name().as_deref(), Some("Size"));
 
     // The list is above the dialog, so a press on an option reaches it.
     app.press("enter");
     app.click("Large");
     assert!(app.sees("Your order"));
     assert_eq!(app.get("Size").value.as_deref(), Some("Large"));
-    assert_eq!(focused(&mut app), "Size");
+    assert_eq!(app.focused_name().as_deref(), Some("Size"));
 
     app.press("enter");
     app.press("escape");
     assert!(app.sees("Your order") && !app.sees("Small"));
-    assert_eq!(focused(&mut app), "Size");
+    assert_eq!(app.focused_name().as_deref(), Some("Size"));
 
     app.press("enter");
     app.click_at(10., 10.);
@@ -224,11 +215,11 @@ fn a_select_and_a_tooltip_in_a_dialog_close_before_it() {
     assert!(app.sees("Sends it now"));
     app.press("escape");
     assert!(app.sees("Your order") && !app.sees("Sends it now"));
-    assert_eq!(focused(&mut app), "Send");
+    assert_eq!(app.focused_name().as_deref(), Some("Send"));
 
     app.press("escape");
     assert!(!app.sees("Your order"));
-    assert_eq!(focused(&mut app), "Order");
+    assert_eq!(app.focused_name().as_deref(), Some("Order"));
 }
 
 #[widget]
@@ -264,13 +255,13 @@ fn focus_moves_to_a_neighbour_when_a_dialog_removes_what_had_it() {
     let mut app = testing::open(items_page);
     app.press("tab tab tab enter enter");
     assert!(!app.sees("Delete 2"));
-    assert_eq!(focused(&mut app), "Delete 1");
+    assert_eq!(app.focused_name().as_deref(), Some("Delete 1"));
 
     // Down to the last one, which has only a neighbour before it.
     app.press("enter enter");
     assert!(!app.sees("Delete 1"));
-    assert_eq!(focused(&mut app), "Top");
+    assert_eq!(app.focused_name().as_deref(), Some("Top"));
     app.press("tab enter enter");
     assert!(!app.sees("Delete 3"));
-    assert_eq!(focused(&mut app), "Top");
+    assert_eq!(app.focused_name().as_deref(), Some("Top"));
 }

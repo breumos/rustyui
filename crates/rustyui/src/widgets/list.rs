@@ -3,7 +3,7 @@
 use super::{
     cover::cover,
     layout::LINE,
-    shared::{RING, ROOM, Roomy, focus_ring, keep_wheel, native, scroll_bar, use_native},
+    shared::{RING, ROOM, focus_ring, keep_in_view, keep_wheel, native, scroll_bar, use_native},
 };
 use crate::{AnyView, IntoText, Style, View, mount::mount_fn, raw, view::ItemNames};
 use gpui::{
@@ -11,7 +11,7 @@ use gpui::{
     KeyDownEvent, ListAlignment, ListOffset, ListState, ParentElement, Pixels, Point, Role, Size,
     StatefulInteractiveElement, Styled, Window, canvas, div, prelude::FluentBuilder, px,
 };
-use gpui_base::{A11yDisabledExt, Scrollbar, ScrollbarAxis, ScrollbarHandle, TestSupportExt};
+use gpui_base::{A11yDisabledExt, ScrollbarAxis, ScrollbarHandle, TestSupportExt};
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
@@ -101,79 +101,12 @@ impl View for List {
     fn view(self) -> AnyView {
         native(move |window, cx| {
             let state = use_native(|| ListState::new(0, ListAlignment::Top, px(OVERDRAW)));
-            let known = use_native(Rc::<RefCell<Rc<Vec<ElementId>>>>::default);
+            let known = use_native(Known::default);
             let focus = use_native(|| cx.focus_handle().tab_stop(true));
-            let old = known.replace(self.keys.clone());
-            update_rows(&state, &old, &self.keys);
-            let row_focus = use_native(RowFocus::default);
-            // The row that had the keyboard at the last drawing, looked for before rows that are
-            // gone are forgotten.
-            let held = use_native(Rc::<RefCell<Option<ElementId>>>::default);
-            held.replace(
-                row_focus
-                    .borrow()
-                    .iter()
-                    .find(|(_, row)| row.contains_focused(window, cx))
-                    .map(|(key, _)| key.clone()),
-            );
-            // A row that scrolls away takes its controls with it. The list then takes the
-            // keyboard, so that the scroll keys go on working. After a control that was removed or
-            // disabled, Tab goes on from where it was, as anywhere else.
-            use_native(|| {
-                let (list, held, rows) = (focus.clone(), held.clone(), row_focus.clone());
-                Rc::new(window.on_focus_out(&focus, cx, move |_, window, cx| {
-                    let lost = window
-                        .focused(cx)
-                        .is_none_or(|focused| !focused.is_rendered(window));
-                    let scrolled_away = held.borrow().as_ref().is_some_and(|key| {
-                        let row = rows.borrow().get(key).cloned();
-                        row.is_some_and(|row| !row.is_rendered(window))
-                    });
-                    if lost && scrolled_away && list.is_rendered(window) {
-                        window.focus(&list, cx);
-                    }
-                }))
-            });
-            if old != self.keys {
-                let kept: HashSet<_> = self.keys.iter().collect();
-                row_focus.borrow_mut().retain(|key, _| kept.contains(key));
-            }
-            // What had the keyboard when this was drawn. A Tab that something else has moved by
-            // now is not looked at.
-            let drawn = use_native(Rc::<RefCell<Option<FocusHandle>>>::default);
-            drawn.replace(window.focused(cx));
-            let tabbed = use_native(Rc::<RefCell<Option<Rows>>>::default);
-            tabbed.replace(Some(Rows {
-                state: state.clone(),
-                keys: self.keys.clone(),
-                focus: row_focus.clone(),
-            }));
-            use_native(|| {
-                Rc::new(cx.intercept_keystrokes(move |event, window, cx| {
-                    let key = &event.keystroke;
-                    let held = key.modifiers.control || key.modifiers.alt || key.modifiers.platform;
-                    if key.key == "tab"
-                        && !held
-                        && window.focused(cx) == *drawn.borrow()
-                        && let Some(rows) = tabbed.borrow().as_ref()
-                    {
-                        tab_to_hidden_row(rows, key.modifiers.shift, window, cx);
-                    }
-                }))
-            });
-            let mut frame = self.frame;
-            let style = frame.style();
-            let (width, height, gap) = (style.size.width, style.size.height, style.gap.height);
+            let row_focus = keep_rows(&state, &known, &self.keys, &focus, window, cx);
+            tab_to_hidden_rows(&state, &self.keys, &row_focus, window, cx);
 
-            // Growing and then limiting works in a column and in a row alike.
-            let mut frame = frame.relative().flex().flex_col().flex_1().min_w_0();
-            if let Some(width) = width {
-                frame = frame.min_w(width).max_w(width);
-            }
-            frame = match height {
-                Some(height) => frame.min_h(height).max_h(height),
-                None => frame.min_h(px(MIN_HEIGHT)),
-            };
+            let (frame, gap) = sized(self.frame);
 
             let view = window.current_view();
             let scrolled = state.clone();
@@ -189,8 +122,8 @@ impl View for List {
             let (moved, measured_at) = (state.clone(), seen.clone());
             let measure = state.clone();
 
-            let roomy = Rc::new(Roomy(Padded(state.clone())));
-            let frame = Scrollbar::bind_scroll_parent(frame, roomy, ScrollbarAxis::Vertical);
+            let scrolled_to = Padded(state.clone());
+            let frame = keep_in_view(frame, scrolled_to, ScrollbarAxis::Vertical);
             // GPUI's list has moved by the time this hears of the wheel.
             let frame = keep_wheel(frame.id("list"), move || {
                 seen.replace(moved.logical_scroll_top()) != moved.logical_scroll_top()
@@ -229,6 +162,108 @@ impl View for List {
             ))
         })
     }
+}
+
+/// Gives the frame of a list its size, and returns the space between its rows.
+fn sized(mut frame: Div) -> (Div, Option<DefiniteLength>) {
+    let style = frame.style();
+    let (width, height, gap) = (style.size.width, style.size.height, style.gap.height);
+
+    // Growing and then limiting works in a column and in a row alike.
+    let mut frame = frame.relative().flex().flex_col().flex_1().min_w_0();
+    if let Some(width) = width {
+        frame = frame.min_w(width).max_w(width);
+    }
+    frame = match height {
+        Some(height) => frame.min_h(height).max_h(height),
+        None => frame.min_h(px(MIN_HEIGHT)),
+    };
+    (frame, gap)
+}
+
+/// The keys of the items at the last drawing.
+type Known = Rc<RefCell<Rc<Vec<ElementId>>>>;
+
+/// Brings the list and the handles of its rows up to date with `keys`.
+fn keep_rows(
+    state: &ListState,
+    known: &Known,
+    keys: &Rc<Vec<ElementId>>,
+    list: &FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) -> RowFocus {
+    let old = known.replace(keys.clone());
+    update_rows(state, &old, keys);
+    let row_focus = use_native(RowFocus::default);
+    // The row that had the keyboard at the last drawing, looked for before rows that are gone are
+    // forgotten.
+    let held = use_native(Rc::<RefCell<Option<ElementId>>>::default);
+    held.replace(
+        row_focus
+            .borrow()
+            .iter()
+            .find(|(_, row)| row.contains_focused(window, cx))
+            .map(|(key, _)| key.clone()),
+    );
+    // A row that scrolls away takes its controls with it. The list then takes the keyboard, so
+    // that the scroll keys go on working. After a control that was removed or disabled, Tab goes
+    // on from where it was, as anywhere else.
+    use_native(|| {
+        let (list, held, rows) = (list.clone(), held.clone(), row_focus.clone());
+        Rc::new(
+            window.on_focus_out(&list.clone(), cx, move |_, window, cx| {
+                let lost = window
+                    .focused(cx)
+                    .is_none_or(|focused| !focused.is_rendered(window));
+                let scrolled_away = held.borrow().as_ref().is_some_and(|key| {
+                    let row = rows.borrow().get(key).cloned();
+                    row.is_some_and(|row| !row.is_rendered(window))
+                });
+                if lost && scrolled_away && list.is_rendered(window) {
+                    window.focus(&list, cx);
+                }
+            }),
+        )
+    });
+    if old != *keys {
+        let kept: HashSet<_> = keys.iter().collect();
+        row_focus.borrow_mut().retain(|key, _| kept.contains(key));
+    }
+    row_focus
+}
+
+/// Listens for a Tab that has to go to a row that does not show yet.
+fn tab_to_hidden_rows(
+    state: &ListState,
+    keys: &Rc<Vec<ElementId>>,
+    row_focus: &RowFocus,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    // What had the keyboard when this was drawn. A Tab that something else has moved by now is
+    // not looked at.
+    let drawn = use_native(Rc::<RefCell<Option<FocusHandle>>>::default);
+    drawn.replace(window.focused(cx));
+    let tabbed = use_native(Rc::<RefCell<Option<Rows>>>::default);
+    tabbed.replace(Some(Rows {
+        state: state.clone(),
+        keys: keys.clone(),
+        focus: row_focus.clone(),
+    }));
+    use_native(|| {
+        Rc::new(cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            let held = key.modifiers.control || key.modifiers.alt || key.modifiers.platform;
+            if key.key == "tab"
+                && !held
+                && window.focused(cx) == *drawn.borrow()
+                && let Some(rows) = tabbed.borrow().as_ref()
+            {
+                tab_to_hidden_row(rows, key.modifiers.shift, window, cx);
+            }
+        }))
+    });
 }
 
 /// The rows themselves. GPUI builds only those near the visible area.
@@ -458,7 +493,7 @@ fn estimate_heights(state: &ListState) {
     }
 }
 
-/// Returns whether the key is one that scrolls.
+/// Scrolls for a key, and returns whether it is one that scrolls.
 fn scroll_with_key(state: &ListState, event: &KeyDownEvent) -> bool {
     if event.keystroke.modifiers.modified() {
         return false;

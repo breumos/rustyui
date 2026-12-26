@@ -2,8 +2,6 @@
 
 use rustyui::{prelude::*, testing};
 
-// f!
-
 struct User {
     name: String,
     tags: Vec<&'static str>,
@@ -59,8 +57,6 @@ fn text_follows_the_values_in_it() {
     assert!(app.sees("Count: 1 next 2") && app.sees("5 doubled 10"));
 }
 
-// Headings
-
 #[widget]
 fn headings() -> impl View {
     let n = use_state(0);
@@ -115,8 +111,6 @@ fn screen_readers_announce_text_and_heading_levels() {
         ]
     );
 }
-
-// Theme
 
 #[widget]
 fn themed() -> impl View {

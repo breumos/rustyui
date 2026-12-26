@@ -42,10 +42,6 @@ fn entry(app: &mut testing::TestApp, name: &str) -> String {
     app.get(name).to_string()
 }
 
-fn focused(app: &mut testing::TestApp) -> Option<String> {
-    app.focused().map(|entry| entry.name)
-}
-
 #[test]
 fn select_chooses_with_the_keyboard_alone() {
     for opening in ["enter", "space", "down"] {
@@ -119,7 +115,7 @@ fn select_closes_on_its_button_outside_and_tab() {
     app.click("Fruit");
     app.click_at(800., 600.);
     assert!(!app.sees("Banana"), "a press outside leaves it open");
-    assert_eq!(focused(&mut app).as_deref(), Some("Fruit"));
+    assert_eq!(app.focused_name().as_deref(), Some("Fruit"));
 
     app.press("enter tab");
     assert!(!app.sees("Banana"), "Tab leaves it open");
@@ -142,7 +138,7 @@ fn disabled_select_ignores_mouse_and_keyboard() {
     app.click("Fruit");
     assert!(!app.sees("Banana"));
     app.press("tab");
-    assert_eq!(focused(&mut app).as_deref(), Some("Next"));
+    assert_eq!(app.focused_name().as_deref(), Some("Next"));
     app.press("shift-tab down enter");
     assert!(!app.sees("Banana"));
     assert_eq!(
@@ -194,7 +190,7 @@ fn radio_group_is_one_tab_stop_and_arrows_choose() {
     app.press("down");
     assert!(entry(&mut app, "Apple").contains(" checked"));
     app.press("tab");
-    assert_eq!(focused(&mut app).as_deref(), Some("Next"));
+    assert_eq!(app.focused_name().as_deref(), Some("Next"));
 }
 
 #[test]
@@ -214,7 +210,7 @@ fn disabled_radio_group_ignores_mouse_and_keyboard() {
     app.change(|| OFF.set(true));
     app.click("Banana");
     app.press("tab");
-    assert_eq!(focused(&mut app).as_deref(), Some("Next"));
+    assert_eq!(app.focused_name().as_deref(), Some("Next"));
     app.press("shift-tab space down");
     assert_eq!(
         entry(&mut app, "Banana"),
@@ -289,10 +285,10 @@ fn tab_from_an_open_select_goes_to_its_neighbour() {
     let mut app = testing::open(middle_picker);
     app.press("tab tab tab enter");
     app.press("tab");
-    assert_eq!(focused(&mut app).as_deref(), Some("After"));
+    assert_eq!(app.focused_name().as_deref(), Some("After"));
     assert!(!app.sees("Banana"), "Tab leaves it open");
 
     app.press("shift-tab enter shift-tab");
-    assert_eq!(focused(&mut app).as_deref(), Some("Before"));
+    assert_eq!(app.focused_name().as_deref(), Some("Before"));
     assert!(!app.sees("Banana"), "Shift+Tab leaves it open");
 }

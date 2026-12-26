@@ -21,6 +21,8 @@
 //! }
 //! ```
 
+#![warn(missing_docs)]
+
 // Lets `#[widget]` name this crate as `::rustyui` in here too.
 extern crate self as rustyui;
 
@@ -49,17 +51,17 @@ pub use style::{Color, Length, Style};
 pub use theme::{THEME, Theme};
 pub use view::{AnyView, Child, Children, IntoChildren, IntoText, View, each, raw, when};
 pub use widgets::{
-    button::{button, icon_button, link},
-    choice::{radio_group, select},
-    dialog::dialog,
+    button::{Button, Link, button, icon_button, link},
+    choice::{RadioGroup, Select, radio_group, select},
+    dialog::{Dialog, dialog},
     feedback::{toast, toast_error, tooltip},
-    layout::{column, divider, row, scroll, spacer, stack},
-    list::list,
-    media::{decorative_image, icon, image, spinner},
-    tabs::{tab, tabs},
-    text::{heading1, heading2, heading3, heading4, heading5, heading6, text},
-    text_field::{text_area, text_field},
-    toggle::{checkbox, switch},
+    layout::{Divider, Layout, Scroll, column, divider, row, scroll, spacer, stack},
+    list::{List, list},
+    media::{Icon, Image, Spinner, decorative_image, icon, image, spinner},
+    tabs::{IntoTabs, Tab, Tabs, tab, tabs},
+    text::{Text, heading1, heading2, heading3, heading4, heading5, heading6, text},
+    text_field::{TextArea, TextField, text_area, text_field},
+    toggle::{Toggle, checkbox, switch},
 };
 
 /// Everything an app uses: `use rustyui::prelude::*;`.

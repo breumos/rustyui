@@ -1,6 +1,6 @@
 //! Stacks and scrolling.
 
-use gpui::{Modifiers, Pixels, ScrollDelta, ScrollEvent, TouchPhase, point, px};
+use gpui::{Pixels, px};
 use rustyui::{prelude::*, testing};
 
 #[widget]
@@ -36,17 +36,6 @@ fn long_page() -> impl View {
     ))
 }
 
-fn wheel(app: &mut testing::TestApp, over: &str, down: f32) {
-    let position = app.bounds(over).center();
-    app.context().simulate_event(ScrollEvent {
-        position,
-        delta: ScrollDelta::Pixels(point(px(0.), px(-down))),
-        modifiers: Modifiers::none(),
-        touch_phase: TouchPhase::Moved,
-        source: Default::default(),
-    });
-}
-
 fn top(app: &mut testing::TestApp, name: &str) -> Pixels {
     app.bounds(name).origin.y
 }
@@ -55,7 +44,7 @@ fn top(app: &mut testing::TestApp, name: &str) -> Pixels {
 fn scroll_keeps_its_position_when_the_content_redraws() {
     let mut app = testing::open(long_page);
     let start = top(&mut app, "Item 3");
-    wheel(&mut app, "Item 1", 40.);
+    app.scroll("Item 1", 40.);
     app.change(|| {});
     assert_eq!(start - top(&mut app, "Item 3"), px(40.));
     app.click("Item 3");
@@ -167,7 +156,7 @@ fn wide_in_tall() -> impl View {
 fn the_wheel_scrolls_a_page_and_not_the_horizontal_scroll_in_it() {
     let mut app = testing::open(wide_in_tall);
     let start = app.bounds("Card 3").origin;
-    wheel(&mut app, "Card 3", 10.);
+    app.scroll("Card 3", 10.);
     let after = app.bounds("Card 3").origin;
     assert_eq!(after.x, start.x);
     assert_eq!(start.y - after.y, px(10.));

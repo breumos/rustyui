@@ -2,7 +2,7 @@
 
 use super::{
     cover::cover,
-    shared::{field, field_box, focus_ring, native, use_native, visual_text},
+    shared::{field, field_box, native, ring_if, use_native, visual_text},
 };
 use crate::{AnyView, Bind, Callback, IntoText, Read, THEME, View, raw};
 use gpui::{
@@ -16,7 +16,7 @@ use gpui_base::{
         OutdentInline, TextareaState,
     },
 };
-use std::{cell::RefCell, mem, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 
 /// A field for one line of text. The label is shown above it.
 pub fn text_field<Kind>(label: impl IntoText<Kind>, value: impl Into<Bind<String>>) -> TextField {
@@ -62,6 +62,7 @@ impl TextField {
         self
     }
 
+    /// A disabled control ignores mouse and keyboard and is skipped by Tab.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -83,17 +84,12 @@ impl View for TextField {
                     editor.set_masked(self.password, window, cx);
                 });
             }
-            let role = if self.password {
-                Role::PasswordInput
-            } else {
-                Role::TextInput
-            };
-            let field = Field {
-                role,
+            let field = InputBody {
                 label: self.label,
                 value: self.value,
                 placeholder: self.placeholder,
-                height: None,
+                lines: Lines::One,
+                password: self.password,
                 hide_label: self.hide_label,
                 disabled: self.disabled,
                 on_submit: self.on_submit,
@@ -145,6 +141,7 @@ impl TextArea {
         self
     }
 
+    /// A disabled control ignores mouse and keyboard and is skipped by Tab.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -156,12 +153,13 @@ impl View for TextArea {
         native(move |window, cx| {
             let editor = use_native(|| cx.new(|cx| TextareaState::new(window, cx)));
             let lines = window.line_height() * self.rows.max(1);
-            let field = Field {
-                role: Role::MultilineTextInput,
+            let height = lines + 2. * (AREA_PADDING + px(1.));
+            let field = InputBody {
                 label: self.label,
                 value: self.value,
                 placeholder: self.placeholder,
-                height: Some(lines + 2. * (AREA_PADDING + px(1.))),
+                lines: Lines::Many(height),
+                password: false,
                 hide_label: self.hide_label,
                 disabled: self.disabled,
                 on_submit: Callback::default(),
@@ -174,93 +172,68 @@ impl View for TextArea {
 /// Above and below the text of a `text_area`.
 const AREA_PADDING: Pixels = px(5.);
 
+/// Whether a field takes one line of text or several.
+#[derive(Clone, Copy)]
+enum Lines {
+    One,
+    /// Several, in a field with this outer height.
+    Many(Pixels),
+}
+
 /// What both fields have in common.
-struct Field {
-    role: Role,
+struct InputBody {
     label: String,
     value: Bind<String>,
     placeholder: String,
-    /// The outer height of a field with several lines.
-    height: Option<Pixels>,
+    lines: Lines,
+    password: bool,
     hide_label: bool,
     disabled: bool,
     on_submit: Callback,
 }
 
-impl Field {
+impl InputBody {
+    fn role(&self) -> Role {
+        match self.lines {
+            Lines::Many(_) => Role::MultilineTextInput,
+            Lines::One if self.password => Role::PasswordInput,
+            Lines::One => Role::TextInput,
+        }
+    }
+
     fn build<M: InputModeKind>(
         self,
         editor: &Entity<InputBaseState<M>>,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyView {
-        let sync = use_native(|| {
-            Rc::new(RefCell::new(Sync {
-                bind: self.value.clone(),
-                on_submit: Callback::default(),
-                bound: String::new(),
-                typed: String::new(),
-            }))
-        });
-        {
-            let mut sync = sync.borrow_mut();
-            sync.bind = self.value.clone();
-            sync.on_submit = self.on_submit.clone();
-        }
-        use_native(|| {
-            let sync = sync.clone();
-            let react = move |editor: Entity<_>, event: &_, window: &mut Window, cx: &mut App| {
-                match event {
-                    InputEvent::Change => typed(&sync, &editor, cx),
-                    InputEvent::PressEnter { .. } => {
-                        let on_submit = sync.borrow().on_submit.clone();
-                        on_submit.call(());
-                        // An input method can insert text before the next drawing, which must not
-                        // bring back what `on_submit` cleared. Drawing now shows the bound value
-                        // only if the field is still there: `on_submit` may have removed what the
-                        // field is bound to.
-                        window.draw(cx).clear(cx);
-                    }
-                    InputEvent::Focus | InputEvent::Blur => {}
-                }
-            };
-            Rc::new(window.subscribe(editor, cx, react))
-        });
-        show_bound(&sync, editor, window, cx);
-
+        sync_with_editor(&self.value, &self.on_submit, editor, window, cx);
         if self.disabled {
             return self.build_disabled(editor, cx);
         }
 
+        let role = self.role();
         editor.update(cx, |editor, cx| {
             if *editor.presentation().placeholder() != self.placeholder {
                 editor.set_placeholder(self.placeholder.clone(), window, cx);
             }
             editor.set_accessibility(
-                InputAccessibility::new(Some(self.role))
+                InputAccessibility::new(Some(role))
                     .with_label(Some(self.label.clone().into()))
                     .with_placeholder(Some(self.placeholder.clone().into()))
-                    .with_value_exposed(self.role != Role::PasswordInput),
+                    .with_value_exposed(!self.password),
             );
         });
 
         let mut frame = self.frame().cursor_text().child(editor.clone());
-        if editor
+        let focused = editor
             .read(cx)
             .presentation()
             .focus_handle()
-            .is_focused(window)
-        {
-            let style = frame.style();
-            *style = focus_ring(mem::take(style));
-        }
-        if self.height.is_some() {
-            // The editor would indent. Tab has to leave the field, or the keyboard is stuck in it.
-            frame = frame
-                .capture_action(|_: &IndentInline, window, cx| move_focus("root::Tab", window, cx))
-                .capture_action(|_: &OutdentInline, window, cx| {
-                    move_focus("root::TabPrev", window, cx);
-                });
+            .is_focused(window);
+        frame = ring_if(frame, focused);
+        if matches!(self.lines, Lines::Many(_)) {
+            frame = tab_leaves(frame);
         }
 
         let editor = editor.clone();
@@ -285,10 +258,9 @@ impl Field {
         cx: &App,
     ) -> AnyView {
         let value = editor.read(cx).value().to_string();
-        let is_password = self.role == Role::PasswordInput;
         let mut shown = if value.is_empty() {
             visual_text(&self.placeholder).text_color(THEME.get().muted_text.hsla())
-        } else if is_password {
+        } else if self.password {
             visual_text(&"•".repeat(value.chars().count()))
         } else {
             visual_text(&value)
@@ -296,13 +268,13 @@ impl Field {
         let mut frame = self
             .frame()
             .id("field")
-            .role(self.role)
+            .role(self.role())
             .aria_label(self.label.clone())
             .aria_placeholder(self.placeholder.clone());
-        if !is_password {
+        if !self.password {
             frame = frame.aria_value(value);
         }
-        if self.height.is_some() {
+        if matches!(self.lines, Lines::Many(_)) {
             shown = shown.w_full();
         } else {
             shown = shown.whitespace_nowrap();
@@ -318,13 +290,67 @@ impl Field {
             // Not faded as other disabled controls are: a faded value looks like a placeholder.
             frame = frame.bg(THEME.get().surface.hsla()).cursor_not_allowed();
         }
-        match self.height {
+        match self.lines {
             // It cannot be scrolled by keyboard, so it grows to show all of its text.
-            Some(height) if self.disabled => frame.items_start().min_h(height).py(AREA_PADDING),
-            Some(height) => frame.items_start().h(height).py(AREA_PADDING),
-            None => frame,
+            Lines::Many(height) if self.disabled => {
+                frame.items_start().min_h(height).py(AREA_PADDING)
+            }
+            Lines::Many(height) => frame.items_start().h(height).py(AREA_PADDING),
+            Lines::One => frame,
         }
     }
+}
+
+/// Connects the editor of a field with its bound value and with what runs on Enter.
+fn sync_with_editor<M: InputModeKind>(
+    value: &Bind<String>,
+    on_submit: &Callback,
+    editor: &Entity<InputBaseState<M>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let sync = use_native(|| {
+        Rc::new(RefCell::new(Mirror {
+            bind: value.clone(),
+            on_submit: Callback::default(),
+            bound: String::new(),
+            typed: String::new(),
+        }))
+    });
+    {
+        let mut sync = sync.borrow_mut();
+        sync.bind = value.clone();
+        sync.on_submit = on_submit.clone();
+    }
+    use_native(|| {
+        let sync = sync.clone();
+        let react = move |editor: Entity<_>, event: &_, window: &mut Window, cx: &mut App| {
+            match event {
+                InputEvent::Change => typed(&sync, &editor, cx),
+                InputEvent::PressEnter { .. } => {
+                    let on_submit = sync.borrow().on_submit.clone();
+                    on_submit.call(());
+                    // An input method can insert text before the next drawing, which must not
+                    // bring back what `on_submit` cleared. Drawing now shows the bound value
+                    // only if the field is still there: `on_submit` may have removed what the
+                    // field is bound to.
+                    window.draw(cx).clear(cx);
+                }
+                InputEvent::Focus | InputEvent::Blur => {}
+            }
+        };
+        Rc::new(window.subscribe(editor, cx, react))
+    });
+    show_bound(&sync, editor, window, cx);
+}
+
+/// Lets Tab leave a field of several lines, where the editor would indent and keep the keyboard.
+fn tab_leaves(frame: Div) -> Div {
+    frame
+        .capture_action(|_: &IndentInline, window, cx| move_focus("root::Tab", window, cx))
+        .capture_action(|_: &OutdentInline, window, cx| {
+            move_focus("root::TabPrev", window, cx);
+        })
 }
 
 fn move_focus(action: &str, window: &mut Window, cx: &mut App) {
@@ -340,7 +366,7 @@ fn move_focus(action: &str, window: &mut Window, cx: &mut App) {
 /// Each side is compared with what it was when they last agreed. So the bound value only replaces
 /// the text if someone else changed it, and never because a drawing came between two keys or
 /// during the composition of a letter, which the editor does not report until it is complete.
-struct Sync {
+struct Mirror {
     bind: Bind<String>,
     on_submit: Callback,
     bound: String,
@@ -349,7 +375,7 @@ struct Sync {
 }
 
 /// The editor changed: passes its text to the bound value.
-fn typed<M: InputModeKind>(sync: &RefCell<Sync>, editor: &Entity<InputBaseState<M>>, cx: &App) {
+fn typed<M: InputModeKind>(sync: &RefCell<Mirror>, editor: &Entity<InputBaseState<M>>, cx: &App) {
     let text = editor.read(cx).value().to_string();
     let bind = {
         let mut sync = sync.borrow_mut();
@@ -365,7 +391,7 @@ fn typed<M: InputModeKind>(sync: &RefCell<Sync>, editor: &Entity<InputBaseState<
 
 /// Passes the bound value to the editor, if it changed.
 fn show_bound<M: InputModeKind>(
-    sync: &RefCell<Sync>,
+    sync: &RefCell<Mirror>,
     editor: &Entity<InputBaseState<M>>,
     window: &mut Window,
     cx: &mut App,
@@ -456,12 +482,12 @@ mod tests {
             native(|window, cx| {
                 let editor = use_native(|| cx.new(|cx| InputState::new(window, cx)));
                 EDITOR.set(Some(editor.clone()));
-                let field = Field {
-                    role: Role::TextInput,
+                let field = InputBody {
                     label: "Name".into(),
                     value: (&NAME).into(),
                     placeholder: String::new(),
-                    height: None,
+                    lines: Lines::One,
+                    password: false,
                     hide_label: false,
                     disabled: false,
                     on_submit: Callback::new(|()| NAME.set(String::new())),
@@ -495,12 +521,12 @@ mod tests {
                 let _ = OTHER.get();
                 let editor = use_native(|| cx.new(|cx| InputState::new(window, cx)));
                 EDITOR.set(Some(editor.clone()));
-                let field = Field {
-                    role: Role::TextInput,
+                let field = InputBody {
                     label: "Name".into(),
                     value: (&NAME).into(),
                     placeholder: String::new(),
-                    height: None,
+                    lines: Lines::One,
+                    password: false,
                     hide_label: false,
                     disabled: false,
                     on_submit: Callback::default(),

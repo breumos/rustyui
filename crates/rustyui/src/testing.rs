@@ -196,6 +196,11 @@ impl TestApp {
         self.tree().into_iter().find(|entry| entry.focused)
     }
 
+    /// The name of the entry that has the keyboard.
+    pub fn focused_name(&mut self) -> Option<String> {
+        self.focused().map(|entry| entry.name)
+    }
+
     /// Everything a screen reader can find, in reading order.
     pub fn tree(&mut self) -> Vec<Entry> {
         let tree = self
@@ -298,8 +303,11 @@ pub struct Entry {
     pub role: String,
     /// The label, or the text itself for a plain text.
     pub name: String,
+    /// What is typed or chosen in it.
     pub value: Option<String>,
+    /// What says more than the name, such as a tooltip.
     pub description: Option<String>,
+    /// The example shown while a field is empty.
     pub placeholder: Option<String>,
     /// For checkboxes, switches and radio buttons.
     pub checked: Option<bool>,
@@ -309,7 +317,9 @@ pub struct Entry {
     pub expanded: Option<bool>,
     /// The level of a heading.
     pub level: Option<u64>,
+    /// Whether it is disabled.
     pub disabled: bool,
+    /// Whether it has the keyboard.
     pub focused: bool,
 }
 

@@ -4,10 +4,6 @@
 use gpui::{Pixels, px};
 use rustyui::{prelude::*, testing, testing::TestApp};
 
-fn focused(app: &mut TestApp) -> Option<String> {
-    app.focused().map(|entry| entry.name)
-}
-
 fn top(app: &mut TestApp, name: &str) -> Pixels {
     app.bounds(name).origin.y
 }
@@ -35,11 +31,11 @@ fn tab_goes_on_from_where_a_removed_or_disabled_control_was() {
         let mut app = testing::open(vanishing);
         app.press("tab tab enter");
         app.press(keys);
-        assert_eq!(focused(&mut app).as_deref(), Some(next), "removed, {keys}");
+        assert_eq!(app.focused_name().as_deref(), Some(next), "removed, {keys}");
     }
     let mut app = testing::open(vanishing);
     app.press("tab tab tab enter tab");
-    assert_eq!(focused(&mut app).as_deref(), Some("Last"), "disabled");
+    assert_eq!(app.focused_name().as_deref(), Some("Last"), "disabled");
 }
 
 #[widget]
@@ -63,7 +59,7 @@ fn removable_rows() -> impl View {
 fn tab_goes_on_from_where_a_removed_list_row_was() {
     let mut app = testing::open(removable_rows);
     app.press("tab tab tab tab enter tab");
-    assert_eq!(focused(&mut app).as_deref(), Some("Remove 3"));
+    assert_eq!(app.focused_name().as_deref(), Some("Remove 3"));
 }
 
 static NOTES: Atom<String> = atom(|| "1\n2\n3\n4\n5\n6\n7\n8".to_string());
@@ -128,7 +124,7 @@ fn tab_goes_to_the_next_row_of_a_list_that_does_not_show_yet() {
     }
     for name in &order {
         app.press("tab");
-        assert_eq!(focused(&mut app).as_ref(), Some(name));
+        assert_eq!(app.focused_name().as_ref(), Some(name));
         let button = app.bounds(name);
         assert!(
             button.origin.y >= px(0.) && button.bottom() <= px(100.),
@@ -136,10 +132,10 @@ fn tab_goes_to_the_next_row_of_a_list_that_does_not_show_yet() {
         );
     }
     app.press("tab");
-    assert_eq!(focused(&mut app).as_deref(), Some("After"));
+    assert_eq!(app.focused_name().as_deref(), Some("After"));
     app.press("shift-tab");
     for name in order.iter().rev() {
-        assert_eq!(focused(&mut app).as_ref(), Some(name));
+        assert_eq!(app.focused_name().as_ref(), Some(name));
         app.press("shift-tab");
     }
 }

@@ -91,7 +91,9 @@ pub fn on_cleanup(cleanup: impl FnOnce() + 'static) {
 /// Something that is loaded, made with [`use_resource`].
 #[derive(Clone, PartialEq, Debug)]
 pub enum Resource<T> {
+    /// Not there yet.
     Loading,
+    /// Loaded, with what was loaded.
     Ready(T),
     /// Loading failed, with a message for the user.
     Failed(String),

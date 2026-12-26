@@ -36,6 +36,9 @@ picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICEN
 `T` is `Clone + PartialEq + 'static`. "text" means `impl IntoText<K>`. "bind" means `impl Into<Bind<..>>`, so a
 `State`, an atom or a bound field works. Every control has `.disabled(bool)`.
 
+The type that each function returns, such as `Button` or `Select`, is exported from the crate root, so that rustdoc
+lists its methods. Apps do not need to name it, so it is not in the prelude.
+
 | File | Signature | Optional methods and behaviour |
 |---|---|---|
 | `layout.rs` | `column(children)`, `row(children)` | `Style` methods |
@@ -74,8 +77,8 @@ Built-in widgets read `THEME` when drawn. The runtime also passes it to `gpui-ba
 ## App
 
 `app(name).size(width, height).run(root)`. `root` is `fn() -> impl View`. Default size 900 by 640.
-`rustyui::testing` (feature `testing`) opens a root in a headless window for tests and offers click, key,
-type and find-by-name. Built-in widget tests use it.
+`rustyui::testing` (feature `testing`) opens a root in a headless window for tests and offers click, scroll,
+key, type and find-by-name. Built-in widget tests use it.
 
 ## Decisions
 
