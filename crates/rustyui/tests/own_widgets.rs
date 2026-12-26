@@ -361,3 +361,51 @@ fn an_input_can_be_made_while_its_value_is_read() {
     app.click("atom");
     assert!(app.sees("true true"));
 }
+
+fn render() -> &'static str {
+    "the app's own render"
+}
+
+#[widget]
+#[expect(unused_variables, reason = "the attribute has to reach the body")]
+fn unusual(#[prop(default = "Close")] label: String) -> impl View {
+    let unused = 0;
+    column((
+        render(),
+        label,
+        when(true, || each(["one", "two"], |s| *s, text)),
+    ))
+}
+
+// Bug: each line of this widget did not compile, or gave a warning.
+#[test]
+fn a_widget_can_use_the_names_and_defaults_it_likes() {
+    let mut app = testing::open(unusual);
+    for text in ["the app's own render", "Close", "one", "two"] {
+        assert!(app.sees(text), "{text}");
+    }
+}
+
+#[hook]
+fn use_boxed_toggle() -> (State<bool>, Box<dyn Fn()>) {
+    let on = use_state(false);
+    (on, Box::new(move || on.toggle()))
+}
+
+#[widget]
+fn boxed_toggle() -> impl View {
+    let (on, flip) = use_boxed_toggle();
+    column((text(on), button("flip").on_press(flip)))
+}
+
+// Bug: a hook whose return type needs a conversion did not compile.
+#[test]
+fn a_hook_can_return_a_boxed_function() {
+    let mut app = testing::open(boxed_toggle_page);
+    app.click("flip");
+    assert!(app.sees("true"));
+}
+
+fn boxed_toggle_page() -> impl View {
+    boxed_toggle()
+}

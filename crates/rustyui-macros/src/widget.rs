@@ -3,8 +3,8 @@
 use proc_macro2::TokenStream;
 use quote::{ToTokens, format_ident, quote};
 use syn::{
-    Attribute, Error, Expr, FnArg, GenericArgument, Ident, ItemFn, Meta, Pat, PatType,
-    PathArguments, Result, Token, Type,
+    Attribute, Error, Expr, ExprLit, FnArg, GenericArgument, Ident, ItemFn, Lit, Meta, Pat,
+    PatType, PathArguments, Result, Token, Type,
 };
 
 pub fn expand(function: &ItemFn) -> Result<TokenStream> {
@@ -30,6 +30,8 @@ pub fn expand(function: &ItemFn) -> Result<TokenStream> {
     let (visibility, name) = (&function.vis, &signature.ident);
     let (output, body, attributes) = (&signature.output, &function.block, &function.attrs);
     let struct_name = struct_name(name);
+    let (lints, allowed): (Vec<_>, Vec<_>) = attributes.iter().filter_map(lint).unzip();
+    let attributes = attributes.iter().filter(|attr| lint(attr).is_none());
 
     let names: Vec<_> = props.iter().map(|prop| &prop.name).collect();
     let fields = props.iter().map(Prop::field);
@@ -47,6 +49,7 @@ pub fn expand(function: &ItemFn) -> Result<TokenStream> {
 
     Ok(quote! {
         #(#attributes)*
+        #(#allowed)*
         #[allow(non_camel_case_types, clippy::redundant_field_names, clippy::too_many_arguments)]
         #visibility fn #name<#(#text_kinds),*>(#(#params),*) -> #struct_name {
             #struct_name { #(#initial_values),* }
@@ -66,10 +69,11 @@ pub fn expand(function: &ItemFn) -> Result<TokenStream> {
                 _: &mut ::rustyui::__private::App,
             ) -> ::rustyui::AnyView {
                 #[allow(clippy::too_many_arguments)]
-                fn render(#(#render_params),*) #output #body
+                #(#lints)*
+                fn __rustyui_render(#(#render_params),*) #output #body
                 let #struct_name { #(#names),* } = self;
                 #(#callback_bindings)*
-                ::rustyui::View::view(render(#(#names),*))
+                ::rustyui::View::view(__rustyui_render(#(#names),*))
             }
         }
 
@@ -77,6 +81,21 @@ pub fn expand(function: &ItemFn) -> Result<TokenStream> {
             fn view(self) -> ::rustyui::AnyView { ::rustyui::__private::mount(self) }
         }
     })
+}
+
+/// For an attribute that sets the level of a lint: the attribute, which goes on the body, and what
+/// the generated constructor gets. `expect` becomes `allow` there, as only one can meet it.
+fn lint(attribute: &Attribute) -> Option<(&Attribute, Attribute)> {
+    let levels = ["allow", "expect", "warn", "deny", "forbid"];
+    let level = attribute.path().get_ident()?;
+    if !levels.iter().any(|known| level == known) {
+        return None;
+    }
+    let mut constructor = attribute.clone();
+    if let (true, Meta::List(list)) = (level == "expect", &mut constructor.meta) {
+        list.path = syn::parse_quote!(allow);
+    }
+    Some((attribute, constructor))
 }
 
 /// `todo_row` becomes `TodoRowWidget`. The suffix leaves `TodoRow` free for the app's own data.
@@ -128,7 +147,7 @@ impl Prop {
 
         let mut default = None;
         for attribute in attrs.iter().filter(|attr| attr.path().is_ident("prop")) {
-            default = Some(prop_default(attribute)?);
+            default = Some(prop_default(attribute, ty)?);
         }
         Ok(Self {
             name: pattern.ident.clone(),
@@ -213,15 +232,25 @@ impl Prop {
     }
 }
 
-/// Reads `#[prop]` or `#[prop(default = value)]`.
-fn prop_default(attribute: &Attribute) -> Result<TokenStream> {
+/// Reads `#[prop]` or `#[prop(default = value)]`. A `String` prop takes a plain `"text"`.
+fn prop_default(attribute: &Attribute, ty: &Type) -> Result<TokenStream> {
+    let is_string = type_argument(ty, "String").is_some();
     let mut default = quote!(::core::default::Default::default());
     if !matches!(attribute.meta, Meta::Path(_)) {
         attribute.parse_nested_meta(|meta| {
             if !meta.path.is_ident("default") {
                 return Err(meta.error("write #[prop] or #[prop(default = value)]"));
             }
-            default = meta.value()?.parse::<Expr>()?.into_token_stream();
+            let value = meta.value()?.parse::<Expr>()?;
+            default = match &value {
+                Expr::Lit(ExprLit {
+                    lit: Lit::Str(text),
+                    ..
+                }) if is_string => {
+                    quote!(::std::string::String::from(#text))
+                }
+                _ => value.into_token_stream(),
+            };
             Ok(())
         })?;
     }

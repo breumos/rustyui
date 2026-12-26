@@ -7,7 +7,10 @@ mod widget;
 
 use proc_macro::TokenStream;
 use quote::quote;
-use syn::{ItemFn, parse_macro_input};
+use syn::{
+    ItemFn, Type, parse_macro_input, parse_quote,
+    visit_mut::{self, VisitMut},
+};
 
 /// Turns a function into a widget with its own state and optional props.
 ///
@@ -30,17 +33,33 @@ pub fn hook(_: TokenStream, item: TokenStream) -> TokenStream {
         sig,
         block,
     } = parse_macro_input!(item as ItemFn);
-    // The closure lets the body use `return` while the scope stays open until it is done.
+    // A closure cannot name an `impl Trait` that it returns. The compiler fills in the `_`.
+    let mut output = sig.output.clone();
+    InferImplTraits.visit_return_type_mut(&mut output);
     quote! {
         #(#attrs)*
         #[track_caller]
         #vis #sig {
             let _scope = ::rustyui::__private::hook_scope(::core::panic::Location::caller());
+            // Directly in a `#[track_caller]` function, every `use_*` call would seem to come from
+            // the caller's line, and they could not be told apart.
             #[allow(clippy::redundant_closure_call)]
-            (move || #block)()
+            (move || #output #block)()
         }
     }
     .into()
+}
+
+struct InferImplTraits;
+
+impl VisitMut for InferImplTraits {
+    fn visit_type_mut(&mut self, ty: &mut Type) {
+        if let Type::ImplTrait(_) = ty {
+            *ty = parse_quote!(_);
+        } else {
+            visit_mut::visit_type_mut(self, ty);
+        }
+    }
 }
 
 /// Text with values inside, like a TypeScript template literal: `f!("Hi {user.name}")`.
