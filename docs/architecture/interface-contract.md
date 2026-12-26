@@ -1,6 +1,6 @@
 # Interface contract
 
-Rev: 2 | Updated: 2026-12-26 | Serves: `rules/alpha.md`
+Rev: 3 | Updated: 2026-12-26 | Serves: `rules/alpha.md`
 
 `docs/api.md` is the source for state, hooks, `#[widget]`, `f!`, styling and `each`/`when`. This file adds
 exact widget signatures and the layout of the code.
@@ -56,8 +56,8 @@ picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICEN
 | `dialog.rs` | `dialog(bind bool, title text, children)` | Drawn over the window from wherever it is placed. Closes on Escape and on a press outside |
 | `feedback.rs` | `tooltip(text, child)` | Appears on hover and on keyboard focus |
 | | `toast(text)`, `toast_error(text)` | Called from an event. Leaves after 4 seconds. Announced to screen readers |
-| `list.rs` | `list(items, key, view)` | Same arguments as `each`. Rows may differ in height. Needs a bounded height |
-| `tabs.rs` | `tabs(name text, bind usize, (tab(text, \|\| view), ...))` | Arrow keys move between tabs. Only the open panel is built |
+| `list.rs` | `list(items, key, view)` | Same arguments as `each`. `Style` methods. Rows may differ in height. With no bounded height it is 120 pixels tall. A row's own `use_state` is dropped when it scrolls away: keep lasting state in the item or an atom |
+| `tabs.rs` | `tabs(name text, bind usize, (tab(text, \|\| view), ...))` | Arrow keys move between tabs. Only the open panel is built, so its own state resets when it is reopened. An index past the end shows the last tab |
 
 Icon names: check, x, plus, minus, search, menu, settings, trash, edit, info, warning, sun, moon,
 chevron_up, chevron_down, chevron_left, chevron_right. Drawn for this project, embedded in the binary.
