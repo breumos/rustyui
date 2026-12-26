@@ -2,8 +2,6 @@
 
 use rustyui::{prelude::*, testing};
 
-// Props
-
 /// A counter that leaves the counting to its parent.
 #[widget]
 fn stepper(
@@ -108,8 +106,6 @@ fn inputs_bind_to_one_field_of_a_struct() {
     assert!(app.sees("ann/true"));
 }
 
-// Hooks
-
 #[hook]
 fn use_counted_toggle(first: bool) -> (State<bool>, impl Fn() + Copy + 'static) {
     let on = use_state(first);
@@ -141,8 +137,6 @@ fn a_hook_has_its_own_state_each_time() {
     app.click("b");
     assert!(app.sees("true false"));
 }
-
-// Identity
 
 #[widget]
 fn counter(start: i32) -> impl View {
@@ -195,8 +189,6 @@ fn state_follows_a_widget_when_its_siblings_change() {
     assert!(app.sees("banner"));
     assert!(app.sees("a:1") && app.sees("b:0") && app.sees("tail:1"));
 }
-
-// Plain functions
 
 fn price_tag(name: &str, price: i32) -> impl View {
     row((text(name), text(("$", price))))
@@ -251,8 +243,6 @@ fn a_plain_function_with_state_used_twice_names_the_fix() {
     testing::open(plain_counter_twice);
 }
 
-// Other mistakes
-
 #[widget]
 fn state_in_a_loop() -> impl View {
     for _ in 0..2 {
@@ -291,4 +281,131 @@ fn writes_in_a_memo() -> impl View {
 #[should_panic(expected = "state changed while building the screen")]
 fn a_write_in_a_memo_names_the_fix() {
     testing::open(writes_in_a_memo);
+}
+
+#[widget]
+fn busy_child(busy: State<bool>) -> impl View {
+    use_effect(busy, |busy| {
+        busy.set(true);
+        on_cleanup(move || busy.set(false));
+    });
+    "child"
+}
+
+#[widget]
+fn busy_parent(_number: usize) -> impl View {
+    let busy = use_state(false);
+    column((busy_child(busy), text(busy)))
+}
+
+#[widget]
+fn busy_page() -> impl View {
+    let show = use_state(true);
+    column((
+        button("hide").on_press(move || show.set(false)),
+        // GPUI removes widgets in no fixed order, so several make the bad order certain.
+        when(show.get(), || column(each(0..20, |n| *n, busy_parent))),
+    ))
+}
+
+// Bug: the state of the parent was gone before the clean-up of the child ran.
+#[test]
+fn a_clean_up_can_change_the_state_of_a_parent_that_leaves_too() {
+    let mut app = testing::open(busy_page);
+    app.click("hide");
+    assert!(!app.sees("child"));
+    assert_eq!(app.values_kept_for_tasks(), 0, "nothing leaks");
+}
+
+static HIT: Atom<usize> = atom(|| 0);
+
+#[widget]
+fn target(n: usize, #[prop] on_hit: Callback) -> impl View {
+    button(("hit ", n)).on_press(on_hit)
+}
+
+#[widget]
+fn equal_keys_page() -> impl View {
+    column(each(
+        [1, 2],
+        |_| "same",
+        |n| target(n).on_hit(move || HIT.set(n)),
+    ))
+}
+
+// Bug: items with the same key shared their state, and the first ran the callback of the second.
+#[test]
+fn items_with_the_same_key_stay_apart() {
+    let mut app = testing::open(equal_keys_page);
+    for n in [1, 2] {
+        app.click(&f!("hit {n}"));
+        assert_eq!(HIT.get(), n);
+    }
+}
+
+static AGREED: Atom<bool> = atom(|| false);
+
+#[widget]
+fn nested_inputs() -> impl View {
+    let on = use_state(false);
+    let state = on.with(|_| column(checkbox("state", on)));
+    let atom = AGREED.with(|_| column(checkbox("atom", &AGREED)));
+    column((state, atom, text((on, " ", &AGREED))))
+}
+
+// Bug: an input that was made while its own value was being read stopped the app.
+#[test]
+fn an_input_can_be_made_while_its_value_is_read() {
+    let mut app = testing::open(nested_inputs);
+    app.click("state");
+    app.click("atom");
+    assert!(app.sees("true true"));
+}
+
+fn render() -> &'static str {
+    "the app's own render"
+}
+
+#[widget]
+#[expect(unused_variables, reason = "the attribute has to reach the body")]
+fn unusual(#[prop(default = "Close")] label: String) -> impl View {
+    let unused = 0;
+    column((
+        render(),
+        label,
+        when(true, || each(["one", "two"], |s| *s, text)),
+    ))
+}
+
+// Bug: each line of this widget did not compile, or gave a warning.
+#[test]
+fn a_widget_can_use_the_names_and_defaults_it_likes() {
+    let mut app = testing::open(unusual);
+    for text in ["the app's own render", "Close", "one", "two"] {
+        assert!(app.sees(text), "{text}");
+    }
+}
+
+#[hook]
+fn use_boxed_toggle() -> (State<bool>, Box<dyn Fn()>) {
+    let on = use_state(false);
+    (on, Box::new(move || on.toggle()))
+}
+
+#[widget]
+fn boxed_toggle() -> impl View {
+    let (on, flip) = use_boxed_toggle();
+    column((text(on), button("flip").on_press(flip)))
+}
+
+// Bug: a hook whose return type needs a conversion did not compile.
+#[test]
+fn a_hook_can_return_a_boxed_function() {
+    let mut app = testing::open(boxed_toggle_page);
+    app.click("flip");
+    assert!(app.sees("true"));
+}
+
+fn boxed_toggle_page() -> impl View {
+    boxed_toggle()
 }

@@ -2,6 +2,9 @@
 //!
 //! Things on the screen are found by their name: the text of a button, the label of a field.
 //!
+//! Each test thread has its own app and its own atoms. So unlike in a real app, using an atom from
+//! a thread that the test starts does not stop with a message: it changes a copy.
+//!
 //! ```
 //! use rustyui::{prelude::*, testing};
 //!
@@ -75,9 +78,7 @@ impl Drop for TestApp {
 }
 
 impl TestApp {
-    // Actions
-
-    /// Clicks the middle of a control or a text. Stops if it is not on the screen.
+    /// Clicks the middle of a control or a text. Panics if it is not on the screen.
     #[track_caller]
     pub fn click(&mut self, name: &str) {
         let position = self.bounds(name).center();
@@ -158,14 +159,12 @@ impl TestApp {
         }
     }
 
-    // What is there
-
     /// Whether this exact text can be seen on the screen.
     pub fn sees(&mut self, text: &str) -> bool {
         self.texts().iter().any(|(seen, _)| seen == text)
     }
 
-    /// The entry with this name for screen readers. Stops if there is none.
+    /// The entry with this name for screen readers. Panics if there is none.
     #[track_caller]
     pub fn get(&mut self, name: &str) -> Entry {
         self.find(name)
@@ -214,7 +213,7 @@ impl TestApp {
         entries
     }
 
-    /// Where a control or a text is. Stops if it is not on the screen.
+    /// Where a control or a text is. Panics if it is not on the screen.
     #[track_caller]
     pub fn bounds(&mut self, name: &str) -> Bounds<Pixels> {
         let mut elements = self.elements();
@@ -230,7 +229,7 @@ impl TestApp {
         }
     }
 
-    /// The address that a link opened last.
+    /// The address the most recently opened link pointed to.
     pub fn opened_url(&mut self) -> Option<String> {
         self.context.opened_url()
     }

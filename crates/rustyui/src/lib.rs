@@ -25,8 +25,10 @@
 extern crate self as rustyui;
 
 mod app;
+mod effects;
 mod hooks;
 mod icons;
+mod mount;
 mod runtime;
 mod state;
 mod style;
@@ -76,6 +78,9 @@ pub mod prelude {
 /// What the macros use. Not for apps.
 #[doc(hidden)]
 pub mod __private {
-    pub use crate::runtime::{Widget, hook_scope, latest, mount};
+    pub use crate::{
+        mount::{Widget, mount},
+        runtime::{hook_scope, latest},
+    };
     pub use gpui::{App, Window};
 }

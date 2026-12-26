@@ -163,7 +163,7 @@ An input accepts a whole `State<T>`, an atom or a bound field.
 static CART: Atom<Vec<Item>> = atom(|| vec![]);
 static TOTAL: Derived<u32> = derived(|| CART.with(|items| items.iter().map(|i| i.price).sum()));
 
-CART.update(|items| items.push(item));     // from any event
+CART.update(|items| items.push(item));     // from any event, or in main() before the app runs
 text(f!("Total: {TOTAL}"))    // in any widget
 ```
 
@@ -189,7 +189,7 @@ let user = use_resource(id, fetch_user);   // Loading, Ready(T) or Failed(String
 
 use_effect(room, |room| {                  // after drawing, when `room` changes
     let chat = connect(room);
-    on_cleanup(move || chat.close());      // before the next run, and on removal
+    on_cleanup(move || chat.close());      // before the next run, on removal, or when its `if` turns false
 });
 
 button("Save").on_press(move || spawn(async move {
@@ -200,7 +200,14 @@ button("Save").on_press(move || spawn(async move {
 ```
 
 `use_memo`, `use_effect` and `use_resource` take a function that cannot capture variables. Everything it
-needs goes through the first argument, so a missing dependency is a compile error rather than stale data.
+needs goes through the first argument, so a forgotten variable is a compile error rather than stale data.
+
+An atom needs no variable, so it can be read inside. `use_memo` follows the atoms and state it reads.
+`use_effect` and `use_resource` do not: pass a value as the first argument to run again when it changes.
+
+Atoms and state only work on the thread of the app. Do slow work in `std::thread::spawn`, and set the
+result from `spawn`. A task keeps the state of widgets that are removed while it runs, so repeat
+something with a new task each time instead of a loop that never ends.
 
 ## Custom hooks
 
@@ -325,7 +332,9 @@ fn main() {
 |---|---|
 | Missing required prop, or no name on an icon button | Does not compile |
 | Writing to a `derived` value | Does not compile |
-| Forgetting a dependency of `use_memo`, `use_effect` or `use_resource` | Does not compile |
+| Using a variable in `use_memo`, `use_effect` or `use_resource` without passing it | Does not compile |
+| Using `State` in another thread | Does not compile |
+| Using an atom in another thread | Stops, and says to set it from `spawn` |
 | An empty or unclosed `{` in `f!` | Does not compile, and says how to fix it |
 | Using a plain list as a child | Does not compile, and suggests `each` |
 | Changing state while drawing | Stops, and says to use an event or `use_effect` |
@@ -351,7 +360,7 @@ props change. That stays inside the framework, and app code does not change.
 | No context argument | `count.get(cx)` | Less to write and learn. The cost is that a write during drawing fails when run, not when compiled |
 | `f!("...")` for text with values | `format!`, or rewriting every string inside a widget | `format!` accepts only plain names between braces. Rewriting strings would hide the `f!`, but the same text would print its braces outside a widget |
 | State and atoms only | Also a provider | One idea less. It can be added later without breaking apps |
-| Dependencies as arguments | A dependency list | Forgetting one is impossible |
+| Dependencies as arguments | A dependency list | Forgetting a variable is impossible |
 
 ## Status
 

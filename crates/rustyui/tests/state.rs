@@ -16,8 +16,6 @@ fn logged() -> Vec<String> {
     LOG.take()
 }
 
-// Atoms and derived values
-
 static PRICE: Atom<u32> = atom(|| 10);
 static QUANTITY: Atom<u32> = atom(|| 1);
 static TOTAL: Derived<u32> = derived(|| {
@@ -82,8 +80,6 @@ fn a_derived_value_keeps_following_after_an_equal_result() {
     app.change(|| AGE.set(10));
     assert!(app.sees("sorry"));
 }
-
-// Memo, effect and resource
 
 async fn fetch_user(id: u32) -> Result<String, String> {
     sleep(Duration::from_millis(50)).await;
@@ -152,8 +148,6 @@ fn memo_effect_and_resource_follow_their_input() {
     assert_eq!(logged(), ["close 3"]);
 }
 
-// Tasks
-
 #[widget]
 fn saver() -> impl View {
     let saves = use_state(1);
@@ -192,4 +186,103 @@ fn a_task_can_use_state_after_its_widget_is_gone() {
 #[should_panic(expected = "add #[widget] above it")]
 fn a_hook_outside_a_widget_says_to_add_widget() {
     let _ = use_state(0);
+}
+
+static LOADED: Atom<i32> = atom(|| 0);
+
+#[widget]
+fn loaded_page() -> impl View {
+    text(&LOADED)
+}
+
+// Bug: an app that loads its data in `main` opened without it.
+#[test]
+fn an_atom_set_before_the_app_starts_is_kept() {
+    LOADED.set(5);
+    let mut app = testing::open(loaded_page);
+    assert!(app.sees("5"));
+}
+
+static CART: Atom<Vec<u32>> = atom(|| vec![1]);
+static VIEWS: Atom<u32> = atom(|| 0);
+
+#[widget]
+fn cart_size() -> impl View {
+    let size = use_memo((), |()| {
+        log("count");
+        CART.with(Vec::len)
+    });
+    text(f!("{size} items, {VIEWS} views"))
+}
+
+// Bug: an atom that `use_memo` read was not followed, so the result went stale.
+#[test]
+fn a_memo_follows_the_atoms_it_reads() {
+    logged();
+    let mut app = testing::open(cart_size);
+    app.change(|| VIEWS.set(1));
+    assert!(app.sees("1 items, 1 views"));
+    assert_eq!(logged(), ["count"], "nothing it reads changed");
+
+    for size in 2..4 {
+        app.change(|| CART.update(|cart| cart.push(0)));
+        assert!(app.sees(&f!("{size} items, 1 views")));
+    }
+    assert_eq!(logged(), ["count"; 2]);
+}
+
+static ONLINE: Atom<bool> = atom(|| true);
+
+#[widget]
+fn chat() -> impl View {
+    if ONLINE.get() {
+        use_effect((), |()| {
+            log("connect");
+            on_cleanup(|| log("disconnect"));
+        });
+    }
+    text(f!("online {ONLINE}"))
+}
+
+// Bug: an effect in an `if` went on after the `if` turned false, and did not start again.
+#[test]
+fn an_effect_in_an_if_stops_and_starts_with_it() {
+    logged();
+    let mut app = testing::open(chat);
+    app.change(|| ONLINE.set(false));
+    app.change(|| ONLINE.set(true));
+    assert_eq!(logged(), ["connect", "disconnect", "connect"]);
+}
+
+static SECONDS: Atom<u32> = atom(|| 0);
+
+fn tick() {
+    spawn(async {
+        sleep(Duration::from_secs(1)).await;
+        SECONDS.update(|n| *n += 1);
+        tick();
+    });
+}
+
+// Bug: state was kept until a moment without any task, which never comes with a clock.
+#[test]
+fn a_clock_does_not_keep_the_state_of_removed_widgets() {
+    let mut app = testing::open(saver_page);
+    app.change(tick);
+    app.click("leave");
+    assert_eq!(app.values_kept_for_tasks(), 1);
+    app.advance(Duration::from_secs(1));
+    assert_eq!(app.values_kept_for_tasks(), 0);
+}
+
+static LOOP: Atom<bool> = atom(|| false);
+static LEFT: Derived<u32> = derived(|| if LOOP.get() { RIGHT.get() } else { 1 });
+static RIGHT: Derived<u32> = derived(|| LEFT.get() + 1);
+
+// Bug: a cycle that was not there at first gave an old value, without a message.
+#[test]
+#[should_panic(expected = "a derived value cannot be calculated from itself")]
+fn a_cycle_that_appears_later_stops() {
+    let mut app = testing::open(|| text(&RIGHT));
+    app.change(|| LOOP.set(true));
 }

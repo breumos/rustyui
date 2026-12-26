@@ -17,7 +17,7 @@ icons! {
     "moon" "chevron_up" "chevron_down" "chevron_left" "chevron_right"
 }
 
-/// The asset path of an icon. Stops with the list of valid names if there is no such icon.
+/// The asset path of an icon. Panics, listing the valid names, if there is no such icon.
 #[track_caller]
 pub(crate) fn path(name: &str) -> SharedString {
     match ICONS.iter().find(|(known, _)| *known == name) {

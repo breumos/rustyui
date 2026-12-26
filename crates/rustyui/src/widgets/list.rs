@@ -4,14 +4,14 @@ use super::{
     cover::cover,
     shared::{RING, focus_ring, native, use_native},
 };
-use crate::{AnyView, Style, View, raw, runtime::mount_fn};
+use crate::{AnyView, Style, View, mount::mount_fn, raw, view::ItemNames};
 use gpui::{
     DefiniteLength, Div, ElementId, InteractiveElement, IntoElement, KeyDownEvent, ListAlignment,
-    ListOffset, ListState, ParentElement, Pixels, Role, SharedString, StatefulInteractiveElement,
-    Styled, canvas, div, prelude::FluentBuilder, px,
+    ListOffset, ListState, ParentElement, Pixels, Role, StatefulInteractiveElement, Styled, canvas,
+    div, prelude::FluentBuilder, px,
 };
 use gpui_base::{Scrollbar, TestSupportExt};
-use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
+use std::{cell::RefCell, fmt::Debug, rc::Rc};
 
 /// The height of a list whose parent gives it none.
 const MIN_HEIGHT: f32 = 120.;
@@ -53,15 +53,10 @@ where
     V: View + 'static,
 {
     let items: Vec<T> = items.into_iter().collect();
-    let mut seen = HashMap::<SharedString, u64>::new();
+    let mut names = ItemNames::default();
     let keys = items
         .iter()
-        .map(|item| {
-            let key = SharedString::from(format!("{:?}", key(item)));
-            let same = seen.entry(key.clone()).or_default();
-            *same += 1;
-            ElementId::NamedInteger(key, *same)
-        })
+        .map(|item| names.next(&key(item)).into())
         .collect();
     List {
         frame: div(),

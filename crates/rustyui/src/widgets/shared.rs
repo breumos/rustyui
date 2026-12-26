@@ -24,7 +24,7 @@ pub(super) const CONTROL_HEIGHT: f32 = 32.;
 /// `build` runs as a widget of its own: it may call hooks and [`use_native`], and it is run again
 /// when a value it reads changes.
 pub(super) fn native(build: impl FnOnce(&mut Window, &mut App) -> AnyView + 'static) -> AnyView {
-    runtime::mount_fn(build)
+    crate::mount::mount_fn(build)
 }
 
 /// Keeps a GPUI handle, such as an entity or a focus handle, for as long as the widget is on the

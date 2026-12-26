@@ -5,10 +5,20 @@ use std::{fmt, marker::PhantomData, rc::Rc};
 
 /// A value that belongs to a widget, made with [`use_state`](crate::use_state).
 ///
-/// It is a small handle: copy it into event handlers, or pass it to a child as a prop.
+/// It is a small handle: copy it into event handlers, or pass it to a child as a prop. It cannot go
+/// to another thread. [`spawn`](crate::spawn) shows how to bring a result back from one.
+///
+/// ```compile_fail,E0277
+/// # use rustyui::prelude::*;
+/// # fn page() {
+/// let count = use_state(0);
+/// std::thread::spawn(move || count.set(1));
+/// # }
+/// ```
 pub struct State<T: 'static> {
     id: ValueId,
-    kind: PhantomData<fn() -> T>,
+    /// A pointer, because values live on one thread and this makes the handle stay there too.
+    kind: PhantomData<*const T>,
 }
 
 impl<T> State<T> {
@@ -50,11 +60,15 @@ impl State<bool> {
 pub struct Atom<T: 'static>(fn() -> T);
 
 /// Declares a value for the whole app: `static CART: Atom<Vec<Item>> = atom(|| vec![]);`.
+///
+/// It can be set before the app runs, and then the app starts with that value. Use from another
+/// thread than the app's stops with a message.
 pub const fn atom<T>(first: fn() -> T) -> Atom<T> {
     Atom(first)
 }
 
 impl<T> Atom<T> {
+    #[track_caller]
     fn id(&self) -> ValueId {
         runtime::global(std::ptr::from_ref(self).addr(), || {
             runtime::add_plain(runtime::untracked(self.0))
@@ -79,7 +93,7 @@ impl<T: PartialEq> Derived<T> {
         runtime::read(id, |value: &Option<T>| {
             f(value
                 .as_ref()
-                .expect("a derived value cannot be calculated from itself"))
+                .expect("a derived value is calculated before it is read"))
         })
     }
 }
@@ -220,15 +234,23 @@ impl<T> Clone for Bind<T> {
     }
 }
 
+/// Unlike `bind(|value| value)`, it can be read while something else reads the value.
+fn whole<T: Clone + 'static>(value: impl Write<T>) -> Bind<T> {
+    Bind {
+        get: Rc::new(move || value.get()),
+        set: Rc::new(move |new| value.update(|old| *old = new)),
+    }
+}
+
 impl<T: Clone> From<State<T>> for Bind<T> {
     fn from(state: State<T>) -> Self {
-        state.bind(|value| value)
+        whole(state)
     }
 }
 
 impl<T: Clone> From<&'static Atom<T>> for Bind<T> {
     fn from(atom: &'static Atom<T>) -> Self {
-        atom.bind(|value| value)
+        whole(atom)
     }
 }
 
