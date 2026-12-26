@@ -141,3 +141,53 @@ fn a_list_without_a_bounded_height_still_shows_rows() {
     let mut app = testing::open(unbounded_page);
     assert!(app.sees("alone"));
 }
+
+#[widget]
+fn rows_with_buttons() -> impl View {
+    column(
+        list(
+            0..40,
+            |n| *n,
+            |n| row((text(("Row ", n)), spacer(), button(("Open ", n)))),
+        )
+        .gap(4)
+        .height(200),
+    )
+    .width(300)
+}
+
+// Bug: the scrollbar is drawn over the right end of the rows.
+#[test]
+fn rows_leave_room_for_the_scrollbar() {
+    let mut app = testing::open(rows_with_buttons);
+    let right = app.bounds("Open 0").right();
+    assert!(right <= px(292.), "the button ends at {right}");
+}
+
+// Bug: with the keyboard on a control in a row, the scroll keys do nothing.
+#[test]
+fn scroll_keys_work_from_a_control_in_a_row() {
+    let mut app = testing::open(rows_with_buttons);
+    app.press("tab tab");
+    assert_eq!(app.focused().unwrap().name, "Open 0");
+    // The first one takes the focused row out of view, and the second one still works.
+    app.press("pagedown pagedown");
+    assert!(app.sees("Row 11") && !app.sees("Row 0"), "{:?}", app.tree());
+}
+
+// Bug: a row that Tab reaches below the edge stays cut off, and Tab leaves the list after it.
+#[test]
+fn tab_scrolls_a_row_fully_into_view() {
+    let mut app = testing::open(rows_with_buttons);
+    app.press("tab");
+    for n in 0..20 {
+        app.press("tab");
+        let name = format!("Open {n}");
+        assert_eq!(app.focused().map(|entry| entry.name), Some(name.clone()));
+        let button = app.bounds(&name);
+        assert!(
+            button.origin.y >= px(0.) && button.bottom() <= px(200.),
+            "{name} is at {button:?}"
+        );
+    }
+}

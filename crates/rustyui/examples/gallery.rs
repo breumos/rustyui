@@ -45,6 +45,9 @@ const PLANS: [(Plan, &str); 3] = [
     (Plan::Team, "Team"),
 ];
 
+/// What the tabs need to keep their columns apart. It fills the window at its first size.
+const PAGE_WIDTH: i32 = 860;
+
 /// What the Inputs tab edits.
 #[derive(Clone, Default, PartialEq)]
 struct Form {
@@ -80,21 +83,30 @@ fn gallery() -> impl View {
             switch("Dark mode", dark),
         ))
         .center(),
-        tabs(
-            "Widget groups",
-            open_tab,
-            (
-                tab("Layout", layout_page),
-                tab("Text", text_page),
-                tab("Buttons", buttons_page),
-                tab("Inputs", move || inputs_page(form)),
-                tab("Overlays", overlays_page),
-                tab("Lists", lists_page),
-            ),
-        ),
+        // In a small window the page scrolls both ways, under the header.
+        scroll(
+            scroll(
+                column(tabs(
+                    "Widget groups",
+                    open_tab,
+                    (
+                        tab("Layout", layout_page),
+                        tab("Text", text_page),
+                        tab("Buttons", buttons_page),
+                        tab("Inputs", move || inputs_page(form)),
+                        tab("Overlays", overlays_page),
+                        tab("Lists", lists_page),
+                    ),
+                ))
+                .width(PAGE_WIDTH),
+            )
+            .horizontal(),
+        )
+        .grow(),
     ))
     .gap(12)
     .padding(16)
+    .grow()
 }
 
 /// A title with things below it.
@@ -277,7 +289,15 @@ fn buttons_page() -> impl View {
         ),
         divider(),
         row((
-            text(f!("Pressed {presses} times")),
+            text((
+                "Pressed ",
+                presses.get(),
+                if presses.get() == 1 {
+                    " time"
+                } else {
+                    " times"
+                },
+            )),
             when(presses.get() > 0, || {
                 button("Reset").on_press(move || presses.set(0))
             }),

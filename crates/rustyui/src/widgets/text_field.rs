@@ -215,9 +215,11 @@ impl Field {
                     InputEvent::PressEnter { .. } => {
                         let on_submit = sync.borrow().on_submit.clone();
                         on_submit.call(());
-                        // An input method can insert text before the next drawing. That must not
-                        // bring back what `on_submit` cleared.
-                        show_bound(&sync, &editor, window, cx);
+                        // An input method can insert text before the next drawing, which must not
+                        // bring back what `on_submit` cleared. Drawing now shows the bound value
+                        // only if the field is still there: `on_submit` may have removed what the
+                        // field is bound to.
+                        window.draw(cx).clear(cx);
                     }
                     InputEvent::Focus | InputEvent::Blur => {}
                 }
@@ -302,7 +304,6 @@ impl Field {
         }
         if self.height.is_some() {
             shown = shown.w_full();
-            frame = frame.overflow_y_scroll();
         } else {
             shown = shown.whitespace_nowrap();
             frame = frame.overflow_hidden();
@@ -312,8 +313,14 @@ impl Field {
     }
 
     fn frame(&self) -> Div {
-        let frame = field_box(self.disabled).flex_none();
+        let mut frame = field_box(false).flex_none();
+        if self.disabled {
+            // Not faded as other disabled controls are: a faded value looks like a placeholder.
+            frame = frame.bg(THEME.get().surface.hsla()).cursor_not_allowed();
+        }
         match self.height {
+            // It cannot be scrolled by keyboard, so it grows to show all of its text.
+            Some(height) if self.disabled => frame.items_start().min_h(height).py(AREA_PADDING),
             Some(height) => frame.items_start().h(height).py(AREA_PADDING),
             None => frame,
         }
@@ -433,13 +440,50 @@ fn moved_caret(old: &str, new: &str, caret: usize) -> usize {
 mod tests {
     use super::*;
     use crate::{Atom, Write, atom, testing};
-    use gpui::VisualContext;
+    use gpui::{Keystroke, VisualContext};
 
     static NAME: Atom<String> = atom(String::new);
     static OTHER: Atom<u32> = atom(|| 0);
 
     thread_local! {
         static EDITOR: RefCell<Option<Entity<InputState>>> = const { RefCell::new(None) };
+    }
+
+    // Bug: text that an input method inserts right after Enter brings back what was submitted.
+    #[test]
+    fn an_input_method_after_submit_does_not_bring_the_text_back() {
+        fn page() -> AnyView {
+            native(|window, cx| {
+                let editor = use_native(|| cx.new(|cx| InputState::new(window, cx)));
+                EDITOR.set(Some(editor.clone()));
+                let field = Field {
+                    role: Role::TextInput,
+                    label: "Name".into(),
+                    value: (&NAME).into(),
+                    placeholder: String::new(),
+                    height: None,
+                    hide_label: false,
+                    disabled: false,
+                    on_submit: Callback::new(|()| NAME.set(String::new())),
+                };
+                field.build(&editor, window, cx)
+            })
+        }
+        let mut app = testing::open(page);
+        app.click("Name");
+        app.type_text("a");
+        let editor = EDITOR.take().unwrap();
+        // Deferred from the same event, the insert comes before any drawing that the event alone
+        // would lead to.
+        app.context().update(|window, cx| {
+            window.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
+            window.defer(cx, move |window, cx| {
+                editor.update(cx, |editor, cx| {
+                    editor.replace_text_in_range(None, "x", window, cx);
+                });
+            });
+        });
+        app.change(|| assert_eq!(NAME.get(), "x"));
     }
 
     // In here because only the operating system can start a composition, not `testing`.

@@ -2,23 +2,24 @@
 
 use super::{
     cover::cover,
-    shared::{RING, focus_ring, native, use_native},
+    layout::LINE,
+    shared::{RING, ROOM, focus_ring, native, thin_scrollbar, use_native},
 };
 use crate::{AnyView, Style, View, mount::mount_fn, raw, view::ItemNames};
 use gpui::{
-    DefiniteLength, Div, ElementId, InteractiveElement, IntoElement, KeyDownEvent, ListAlignment,
-    ListOffset, ListState, ParentElement, Pixels, Role, StatefulInteractiveElement, Styled, canvas,
-    div, prelude::FluentBuilder, px,
+    Bounds, DefiniteLength, Div, ElementId, InteractiveElement, IntoElement, KeyDownEvent,
+    ListAlignment, ListOffset, ListState, ParentElement, Pixels, Point, Role, Size,
+    StatefulInteractiveElement, Styled, canvas, div, prelude::FluentBuilder, px,
 };
-use gpui_base::{Scrollbar, TestSupportExt};
+use gpui_base::{
+    A11yDisabledExt, Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, TestSupportExt,
+};
 use std::{cell::RefCell, fmt::Debug, rc::Rc};
 
 /// The height of a list whose parent gives it none.
 const MIN_HEIGHT: f32 = 120.;
 /// How far beyond the visible area rows are measured, so that scrolling does not show gaps.
 const OVERDRAW: f32 = 200.;
-/// How far one arrow key press scrolls.
-const LINE: f32 = 40.;
 
 /// Draws a long list, with the same arguments as [`each`](crate::each). `view` only runs for the
 /// rows near the visible area. Rows may differ in height.
@@ -26,9 +27,10 @@ const LINE: f32 = 40.;
 /// Give the list a `.height(..)`, or put it in a column that has a height. It takes the free space
 /// there, and is 120 pixels high where nothing bounds it. `.gap(..)` adds space between rows.
 ///
-/// The list scrolls with the wheel and, when it has the keyboard, with the arrow keys, Page Up,
-/// Page Down, Home and End. It stays where it is when items are added or removed elsewhere, and at
-/// the top it shows what is inserted there.
+/// The list scrolls with the wheel. It also scrolls with the arrow keys, Page Up, Page Down, Home
+/// and End when it, or a control in one of its rows, has the keyboard. A control keeps the keys
+/// that it uses. The list stays where it is when items are added or removed elsewhere, and at the
+/// top it shows what is inserted there.
 ///
 /// **State in a row:** a row's own `use_state` follows the item's `key` while the row is visible.
 /// **It is dropped when the row scrolls out of view**, and starts again when the row comes back.
@@ -87,6 +89,19 @@ impl View for List {
             let known = use_native(Rc::<RefCell<Rc<Vec<ElementId>>>>::default);
             let focus = use_native(|| cx.focus_handle().tab_stop(true));
             update_rows(&state, &known.replace(self.keys.clone()), &self.keys);
+            // A row that scrolls away takes its controls with it. The list then takes the
+            // keyboard, so that the scroll keys go on working.
+            use_native(|| {
+                let list = focus.clone();
+                Rc::new(window.on_focus_out(&focus, cx, move |_, window, cx| {
+                    let lost = window
+                        .focused(cx)
+                        .is_none_or(|focused| !focused.is_rendered(window));
+                    if lost && list.is_rendered(window) {
+                        window.focus(&list, cx);
+                    }
+                }))
+            });
 
             let mut frame = self.frame;
             let style = frame.style();
@@ -103,9 +118,12 @@ impl View for List {
             };
 
             let view = window.current_view();
-            let (scrolled, keyboard) = (state.clone(), focus.clone());
+            let scrolled = state.clone();
             let rows = rows(state.clone(), self.keys.clone(), self.row, gap);
             let measure = state.clone();
+
+            let revealing = Rc::new(Revealing(state.clone()));
+            let frame = Scrollbar::bind_scroll_parent(frame, revealing, ScrollbarAxis::Vertical);
 
             raw(cover(
                 frame
@@ -115,8 +133,9 @@ impl View for List {
                     .test_support()
                     .track_focus(&focus)
                     .focus_visible(focus_ring)
-                    .on_key_down(move |event, window, cx| {
-                        if keyboard.is_focused(window) && scroll_with_key(&scrolled, event) {
+                    // Also gets the keys that a control in a row does not use.
+                    .on_key_down(move |event, _, cx| {
+                        if scroll_with_key(&scrolled, event) {
                             cx.notify(view);
                             cx.stop_propagation();
                         }
@@ -127,7 +146,13 @@ impl View for List {
                         canvas(move |_, _, _| estimate_heights(&measure), |_, (), _, _| {})
                             .absolute(),
                     )
-                    .child(Scrollbar::vertical(&state)),
+                    .child(
+                        Scrollbar::vertical(&state)
+                            .mode(ScrollbarMode::Always)
+                            .styles(thin_scrollbar),
+                    )
+                    // Tells a scroll around the list where to look when the list gets the keyboard.
+                    .a11y_disabled(false),
             ))
         })
     }
@@ -158,10 +183,40 @@ fn rows(
     .min_h_0()
     .self_stretch()
     // Rows are cut off at the edge of this element, so the padding is what keeps the ring of a
-    // control in a row whole. Sideways the list reaches out by as much, so rows line up with
-    // what is around it. Not up and down, where rows would pass over the ring of the list.
-    .mx(px(-RING))
+    // control in a row whole. To the left the list reaches out by as much, so rows line up with
+    // what is around it. Not up and down, where rows would pass over the ring of the list. To the
+    // right the padding is the room for the scrollbar.
+    .ml(px(-RING))
     .p(px(RING))
+    .pr(px(ROOM))
+}
+
+/// A list position that goes further when it brings a control into view. The next row then shows
+/// in part: Tab only reaches rows that show, and it scrolls a row that shows in part.
+struct Revealing(ListState);
+
+impl ScrollbarHandle for Revealing {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        ScrollbarHandle::viewport_bounds(&self.0)
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        ScrollbarHandle::offset(&self.0)
+    }
+
+    fn set_offset(&self, mut offset: Point<Pixels>) {
+        let now = self.offset().y;
+        if offset.y != now {
+            // Less than a row of controls is high, and more than the usual gap between rows.
+            let further = LINE / 2.;
+            offset.y += px(if offset.y < now { -further } else { further });
+        }
+        ScrollbarHandle::set_offset(&self.0, offset);
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        ScrollbarHandle::content_size(&self.0)
+    }
 }
 
 /// Tells GPUI which rows are new or gone, and keeps the row at the top where it is.
