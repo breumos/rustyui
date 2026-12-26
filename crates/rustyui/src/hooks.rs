@@ -2,7 +2,7 @@
 
 use crate::{
     Read, State, Write,
-    runtime::{self, EffectCleanups},
+    runtime::{self, Effect, Seen},
 };
 use gpui::Task;
 use std::{cell::RefCell, fmt::Display, panic::Location, rc::Rc, time::Duration};
@@ -24,7 +24,7 @@ fn owned_state<T>(first: T) -> State<T> {
     State::from_id(runtime::owned(runtime::add_plain(first)))
 }
 
-/// Remembers the result of `calculate` until `input` changes.
+/// Remembers the result of `calculate` until `input` changes, or an atom or state that it read.
 ///
 /// `calculate` cannot capture variables, so a forgotten input does not compile.
 #[track_caller]
@@ -33,40 +33,55 @@ where
     D: PartialEq + 'static,
     T: Clone + 'static,
 {
-    let memo = runtime::slot(Location::caller(), || Rc::new(RefCell::new(None::<(D, T)>)));
-    let known = match &*memo.borrow() {
-        Some((old, result)) if *old == input => Some(result.clone()),
-        _ => None,
-    };
-    known.unwrap_or_else(|| {
-        let result = runtime::untracked(|| calculate(&input));
-        memo.replace(Some((input, result.clone())));
-        result
-    })
+    struct Known<D, T> {
+        input: D,
+        reads: Vec<Seen>,
+        result: T,
+    }
+
+    let memo = runtime::slot(Location::caller(), || {
+        Rc::new(RefCell::new(None::<Known<D, T>>))
+    });
+    if let Some(known) = &*memo.borrow()
+        && known.input == input
+        && runtime::still_the_same(&known.reads)
+    {
+        return known.result.clone();
+    }
+    let (result, reads) = runtime::note_reads(|| calculate(&input));
+    memo.replace(Some(Known {
+        input,
+        reads,
+        result: result.clone(),
+    }));
+    result
 }
 
 /// Runs `effect` after drawing, the first time and each time `input` changes.
 ///
-/// `effect` cannot capture variables, so a forgotten input does not compile. Undo its work with
+/// `effect` cannot capture variables, so a forgotten input does not compile. An atom or state that
+/// it reads does not make it run again. Pass the value as `input` for that. Undo its work with
 /// [`on_cleanup`].
+///
+/// In an `if`, the effect is cleaned up when the `if` turns false, and runs again when it turns true.
 #[track_caller]
 pub fn use_effect<D>(input: D, effect: fn(D))
 where
     D: PartialEq + Clone + 'static,
 {
-    let (last_input, cleanups) = runtime::slot(Location::caller(), || {
+    let (last_input, this) = runtime::slot(Location::caller(), || {
         let last_input = Rc::new(RefCell::new(None::<D>));
-        (last_input, EffectCleanups::for_widget())
+        (last_input, Effect::for_widget())
     });
-    if last_input.borrow().as_ref() == Some(&input) {
+    if this.keep() && last_input.borrow().as_ref() == Some(&input) {
         return;
     }
     last_input.replace(Some(input.clone()));
-    runtime::spawn(async move { cleanups.run(|| effect(input)) });
+    this.start(move || effect(input));
 }
 
-/// Inside [`use_effect`]: runs `cleanup` before the effect runs again, and when the widget is
-/// removed.
+/// Inside [`use_effect`]: runs `cleanup` before the effect runs again, when the widget is removed,
+/// and when the widget is drawn without the effect.
 #[track_caller]
 pub fn on_cleanup(cleanup: impl FnOnce() + 'static) {
     runtime::add_cleanup(Box::new(cleanup));
@@ -84,7 +99,8 @@ pub enum Resource<T> {
 /// Loads something, and loads it again when `input` changes. An older load that is still running
 /// is dropped.
 ///
-/// `load` cannot capture variables, so a forgotten input does not compile.
+/// `load` cannot capture variables, so a forgotten input does not compile. An atom or state that it
+/// reads does not make it load again. Pass the value as `input` for that.
 #[track_caller]
 pub fn use_resource<D, T, E, F>(input: D, load: fn(D) -> F) -> Resource<T>
 where
@@ -93,35 +109,81 @@ where
     E: Display + 'static,
     F: Future<Output = Result<T, E>> + 'static,
 {
-    type Running<D> = Rc<RefCell<Option<(D, Task<()>)>>>;
-
-    let (resource, running) = runtime::slot(Location::caller(), || {
-        let resource = owned_state(Resource::<T>::Loading);
-        (resource, Running::<D>::default())
-    });
-    let current = resource.get();
-    let up_to_date = matches!(&*running.borrow(), Some((old, _)) if *old == input);
-    if up_to_date {
-        return current;
+    struct Load<D> {
+        input: D,
+        number: u32,
+        _task: Task<()>,
     }
+
+    let (last_result, last_load) = runtime::slot(Location::caller(), || {
+        // With the number of its load, so that an old result is never shown for a new input.
+        let last_result = owned_state((0, Resource::<T>::Loading));
+        (last_result, Rc::new(RefCell::new(None::<Load<D>>)))
+    });
+    let (loaded, result) = last_result.get();
+    let mut last_load = last_load.borrow_mut();
+    let number = match &*last_load {
+        Some(load) if load.input == input && load.number == loaded => return result,
+        Some(load) if load.input == input => return Resource::Loading,
+        Some(load) => load.number + 1,
+        None => 1,
+    };
 
     let request = input.clone();
     let task = runtime::app().spawn(async move |_| {
-        // The old result must not come back if the widget is drawn before the new one is in.
-        if resource.with(|resource| !matches!(resource, Resource::Loading)) {
-            resource.update(|resource| *resource = Resource::Loading);
-        }
         let result = match load(request).await {
             Ok(value) => Resource::Ready(value),
             Err(error) => Resource::Failed(error.to_string()),
         };
-        resource.update(|resource| *resource = result);
+        last_result.update(|last| *last = (number, result));
     });
-    running.replace(Some((input, task)));
+    *last_load = Some(Load {
+        input,
+        number,
+        _task: task,
+    });
     Resource::Loading
 }
 
 /// Runs async work from an event. Setting state in it is safe even after the widget is gone.
+///
+/// For that, a task keeps the state of every widget that is removed while it runs. A task that never
+/// ends would keep it forever, so repeat something with a new task each time:
+///
+/// ```
+/// # use rustyui::prelude::*;
+/// # use std::time::Duration;
+/// static SECONDS: Atom<u32> = atom(|| 0);
+///
+/// fn tick() {
+///     spawn(async {
+///         sleep(Duration::from_secs(1)).await;
+///         SECONDS.update(|n| *n += 1);
+///         tick();
+///     });
+/// }
+/// ```
+///
+/// Atoms and state only work on the thread of the app. Do slow work in another thread, and wait for
+/// its result here:
+///
+/// ```
+/// # use rustyui::prelude::*;
+/// # use std::time::Duration;
+/// # static TOTAL: Atom<u64> = atom(|| 0);
+/// # fn add_up() -> u64 { 1 }
+/// # fn start() {
+/// let work = std::thread::spawn(add_up);
+/// spawn(async move {
+///     while !work.is_finished() {
+///         sleep(Duration::from_millis(50)).await;
+///     }
+///     if let Ok(total) = work.join() {
+///         TOTAL.set(total);
+///     }
+/// });
+/// # }
+/// ```
 pub fn spawn(work: impl Future<Output = ()> + 'static) {
     runtime::spawn(work);
 }

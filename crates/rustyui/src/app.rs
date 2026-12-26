@@ -35,6 +35,7 @@ impl DesktopApp {
 
     /// Opens the window and runs until it is closed. `root` draws what is in it.
     pub fn run<V: View + 'static>(self, root: fn() -> V) {
+        let _claim = runtime::claim_thread();
         gpui_platform::application()
             .with_assets(IconAssets)
             .run(move |cx| {

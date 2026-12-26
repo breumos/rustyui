@@ -1,11 +1,14 @@
 //! Turning values into something on the screen: views, children and text.
 
 use crate::{runtime::Slot, widgets::text::text};
-use gpui::{AnyElement, IntoElement};
-use std::fmt::{Debug, Display};
+use gpui::{AnyElement, IntoElement, SharedString};
+use std::{
+    collections::HashMap,
+    fmt::{Debug, Display},
+};
 
 /// Any view, with its type erased. [`View::view`] makes one.
-pub struct AnyView(#[doc(hidden)] pub AnyElement);
+pub struct AnyView(pub(crate) AnyElement);
 
 /// Something that can be drawn: a widget or a text.
 #[diagnostic::on_unimplemented(
@@ -35,7 +38,7 @@ impl View for String {
     }
 }
 
-/// A GPUI element, for anything `rustyui` does not cover.
+/// Wraps a GPUI element as a view, for anything `rustyui` does not cover.
 pub fn raw(element: impl IntoElement) -> AnyView {
     AnyView(element.into_any_element())
 }
@@ -49,7 +52,7 @@ pub struct Children {
 
 /// A child and what tells it from its siblings: its position, or its key in [`each`].
 struct KeyedChild {
-    key: String,
+    key: SharedString,
     element: AnyElement,
 }
 
@@ -57,7 +60,7 @@ impl Children {
     fn add(mut self, child: impl Child) -> Self {
         let position = self.added.to_string();
         self.added += 1;
-        child.add_to(position, &mut self.items);
+        child.add_to(position, &mut self);
         self
     }
 
@@ -65,7 +68,7 @@ impl Children {
     pub(crate) fn into_elements(self) -> impl Iterator<Item = AnyElement> {
         self.items
             .into_iter()
-            .map(|child| Slot::new(gpui::SharedString::from(child.key), child.element))
+            .map(|child| Slot::new(child.key, child.element))
             .map(IntoElement::into_any_element)
     }
 }
@@ -77,34 +80,31 @@ impl Children {
 )]
 pub trait Child {
     #[doc(hidden)]
-    #[expect(private_interfaces, reason = "only this crate adds children")]
-    fn add_to(self, position: String, items: &mut Vec<KeyedChild>);
+    fn add_to(self, position: String, children: &mut Children);
 }
 
-#[expect(private_interfaces, reason = "only this crate adds children")]
 impl<V: View> Child for V {
-    fn add_to(self, position: String, items: &mut Vec<KeyedChild>) {
-        items.push(KeyedChild {
-            key: position,
+    fn add_to(self, position: String, children: &mut Children) {
+        children.items.push(KeyedChild {
+            key: position.into(),
             element: self.view().0,
         });
     }
 }
 
-#[expect(private_interfaces, reason = "only this crate adds children")]
-impl<V: View> Child for Option<V> {
-    fn add_to(self, position: String, items: &mut Vec<KeyedChild>) {
-        if let Some(view) = self {
-            view.add_to(position, items);
+impl<C: Child> Child for Option<C> {
+    fn add_to(self, position: String, children: &mut Children) {
+        if let Some(child) = self {
+            child.add_to(position, children);
         }
     }
 }
 
-#[expect(private_interfaces, reason = "only this crate adds children")]
 impl Child for Children {
-    fn add_to(self, position: String, items: &mut Vec<KeyedChild>) {
-        items.extend(self.items.into_iter().map(|child| KeyedChild {
-            key: format!("{position}/{}", child.key),
+    fn add_to(self, position: String, children: &mut Children) {
+        let items = self.items.into_iter();
+        children.items.extend(items.map(|child| KeyedChild {
+            key: format!("{position}/{}", child.key).into(),
             element: child.element,
         }));
     }
@@ -126,7 +126,7 @@ impl<V: View> IntoChildren for V {
     }
 }
 
-impl<V: View> IntoChildren for Option<V> {
+impl<C: Child> IntoChildren for Option<C> {
     fn into_children(self) -> Children {
         Children::default().add(self)
     }
@@ -168,25 +168,40 @@ macro_rules! tuple_into_children {
 }
 for_tuples!(tuple_into_children: A B C D E F G H I J K L M N O P Q R S T);
 
+/// Makes the name of each item of a list from its key. Equal keys are told apart by their order.
+#[derive(Default)]
+pub(crate) struct ItemNames(HashMap<String, usize>);
+
+impl ItemNames {
+    pub(crate) fn next(&mut self, key: &impl Debug) -> SharedString {
+        let key = format!("{key:?}");
+        let same = self.0.entry(key.clone()).or_default();
+        *same += 1;
+        format!("{same}:{key}").into()
+    }
+}
+
 /// Draws every item. `key` tells items apart, so state follows an item when the order changes.
+/// Items with the same key are told apart by their order.
 pub fn each<T, K: Debug, V: View>(
     items: impl IntoIterator<Item = T>,
     key: impl Fn(&T) -> K,
     view: impl Fn(T) -> V,
 ) -> Children {
+    let mut names = ItemNames::default();
     let items = items
         .into_iter()
         .map(|item| KeyedChild {
-            key: format!("{:?}", key(&item)),
+            key: names.next(&key(&item)),
             element: view(item).view().0,
         })
         .collect();
     Children { items, added: 0 }
 }
 
-/// Draws something only while `condition` is true.
-pub fn when<V: View>(condition: bool, view: impl FnOnce() -> V) -> Option<V> {
-    condition.then(view)
+/// Draws something only while `condition` is true: a view, or several from [`each`].
+pub fn when<C: Child>(condition: bool, child: impl FnOnce() -> C) -> Option<C> {
+    condition.then(child)
 }
 
 /// A text: one value, or a group of up to 12 values that are joined, such as `("Count: ", count)`.

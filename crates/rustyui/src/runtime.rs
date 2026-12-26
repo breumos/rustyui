@@ -15,17 +15,28 @@ use gpui::{
 use std::{
     any::Any,
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     panic::Location,
     rc::Rc,
+    sync::{Mutex, PoisonError},
+    thread::{self, ThreadId},
 };
 
 const BUSY: &str = "this value is already in use: leave the closure of with() or update() before \
                     you change the same value again";
+const BUSY_PART: &str = "a field made with bind() cannot be read inside with() or update() of the \
+                         same value: make the input after that closure";
 const GONE: &str = "this state belonged to a widget that is no longer on screen";
 const NO_APP: &str = "no app is running on this thread";
+const OTHER_THREAD: &str = "atoms and state only work on the thread of the app: let the other \
+                            thread return its result, and set the state from spawn(..)";
+const CYCLE: &str = "a derived value cannot be calculated from itself";
+
+/// The thread of the app that [`claim_thread`] was called for.
+static APP_THREAD: Mutex<Option<ThreadId>> = Mutex::new(None);
 
 pub(crate) type ValueId = u64;
+type TaskId = u64;
 type Place = &'static Location<'static>;
 
 thread_local! {
@@ -38,6 +49,8 @@ thread_local! {
     static HOOKS: RefCell<Vec<Place>> = const { RefCell::new(Vec::new()) };
     /// Collects `on_cleanup` calls while an effect runs.
     static CLEANUPS: RefCell<Option<Vec<Cleanup>>> = const { RefCell::new(None) };
+    /// The derived values that are being brought up to date, innermost last.
+    static REFRESHING: RefCell<Vec<ValueId>> = const { RefCell::new(Vec::new()) };
 }
 
 #[derive(Default)]
@@ -52,9 +65,12 @@ struct Runtime {
     /// Widgets that read something that changed since the last flush.
     pending: HashSet<EntityId>,
     flush_scheduled: bool,
-    running_tasks: usize,
-    /// Values of removed widgets, kept because a running task may still use them.
-    retained: Vec<ValueId>,
+    last_task: TaskId,
+    running_tasks: BTreeSet<TaskId>,
+    /// Values of widgets removed since the last [`free_values`]. Clean-ups may still use them.
+    removed: Vec<ValueId>,
+    /// Values of removed widgets, and the last task that had started when they were removed.
+    retained: Vec<(TaskId, ValueId)>,
 }
 
 /// The data of a value. Only the code that made it knows the type.
@@ -88,7 +104,7 @@ struct Tracker {
 
 /// A value that was read, and its version at that moment.
 #[derive(Clone, Copy)]
-struct Seen {
+pub(crate) struct Seen {
     id: ValueId,
     version: u64,
 }
@@ -97,20 +113,53 @@ fn with_runtime<R>(f: impl FnOnce(&mut Runtime) -> R) -> R {
     RUNTIME.with(|runtime| f(&mut runtime.borrow_mut()))
 }
 
-/// Starts the runtime for an app. Atoms begin at their first value again.
+/// Makes atoms and state stop with a message on every other thread that has no app of its own.
+///
+/// Tests do not do this. They run in parallel, and one may set an atom before it opens its app.
+#[must_use = "it lasts until the guard is dropped"]
+pub(crate) fn claim_thread() -> ThreadClaim {
+    *app_thread() = Some(thread::current().id());
+    ThreadClaim
+}
+
+pub(crate) struct ThreadClaim;
+
+impl Drop for ThreadClaim {
+    fn drop(&mut self) {
+        *app_thread() = None;
+    }
+}
+
+fn app_thread() -> std::sync::MutexGuard<'static, Option<ThreadId>> {
+    APP_THREAD.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Without this, a write from another thread would change a copy that nobody sees.
+#[track_caller]
+fn expect_app_thread() {
+    if with_runtime(|runtime| runtime.app.is_none()) {
+        let other = app_thread().is_some_and(|app| app != thread::current().id());
+        assert!(!other, "{OTHER_THREAD}");
+    }
+}
+
+/// Starts the runtime for an app. Atoms keep what was set before the first app of a thread, and
+/// begin at their first value again in the next.
 pub(crate) fn install(cx: &mut App) {
     let app = cx.to_async();
     let old = with_runtime(|runtime| {
+        if runtime.app.is_none() {
+            runtime.app = Some(app);
+            return None;
+        }
         // Ids are never reused, so leftovers of an earlier app cannot touch this one's values.
-        let next_id = runtime.next_id;
-        std::mem::replace(
-            runtime,
-            Runtime {
-                app: Some(app),
-                next_id,
-                ..Runtime::default()
-            },
-        )
+        let next = Runtime {
+            app: Some(app),
+            next_id: runtime.next_id,
+            last_task: runtime.last_task,
+            ..Runtime::default()
+        };
+        Some(std::mem::replace(runtime, next))
     });
     drop(old);
 }
@@ -163,7 +212,9 @@ pub(crate) fn add_derived<T: PartialEq + 'static>(calculate: fn() -> T) -> Value
 }
 
 /// The value behind the `static` at `address`, made on first use.
+#[track_caller]
 pub(crate) fn global(address: usize, make: impl FnOnce() -> ValueId) -> ValueId {
+    expect_app_thread();
     if let Some(id) = with_runtime(|runtime| runtime.globals.get(&address).copied()) {
         return id;
     }
@@ -199,7 +250,7 @@ pub(crate) fn read<T: 'static, R>(id: ValueId, f: impl FnOnce(&T) -> R) -> R {
 pub(crate) fn read_part<T: 'static, R>(id: ValueId, f: impl FnOnce(&mut T) -> R) -> R {
     let value = expect_value(id);
     subscribe(id, &value);
-    let mut data = value.data.try_borrow_mut().expect(BUSY);
+    let mut data = value.data.try_borrow_mut().expect(BUSY_PART);
     f(data.downcast_mut().expect("a value keeps its type"))
 }
 
@@ -273,6 +324,33 @@ pub(crate) fn track_view<R>(view: EntityId, f: impl FnOnce() -> R) -> R {
     result
 }
 
+/// Runs `f`, and also returns what the current reader read in it.
+pub(crate) fn note_reads<R>(f: impl FnOnce() -> R) -> (R, Vec<Seen>) {
+    fn seen<R: Default>(look: impl FnOnce(&[Seen]) -> R) -> R {
+        READERS.with_borrow(|readers| match readers.last() {
+            Some(Some(tracker)) => look(&tracker.seen),
+            _ => R::default(),
+        })
+    }
+    let start = seen(<[Seen]>::len);
+    let result = f();
+    (result, seen(|seen| seen[start..].to_vec()))
+}
+
+/// Whether reading these values again gives the same. The current reader is then subscribed to
+/// them, as if it had read them.
+pub(crate) fn still_the_same(seen: &[Seen]) -> bool {
+    if any_changed(seen) {
+        return false;
+    }
+    for seen in seen {
+        if let Some(value) = find(seen.id) {
+            subscribe(seen.id, &value);
+        }
+    }
+    true
+}
+
 fn subscribe(id: ValueId, value: &Value) {
     let version = refresh(value, id);
     READERS.with(|readers| {
@@ -304,9 +382,13 @@ fn any_changed(seen: &[Seen]) -> bool {
 /// Brings a derived value up to date and returns its version. It is only calculated again if
 /// something it read really changed.
 fn refresh(value: &Value, id: ValueId) -> u64 {
-    if let Some(derivation) = &value.derived
-        && derivation.stale.replace(false)
-    {
+    let Some(derivation) = &value.derived else {
+        return value.version.get();
+    };
+    let cycle = REFRESHING.with_borrow(|refreshing| refreshing.contains(&id));
+    assert!(!cycle, "{CYCLE}");
+    if derivation.stale.replace(false) {
+        let _guard = Refreshing::new(id);
         let reader = Reader::Derived(id);
         let inputs = derivation.inputs.borrow().clone();
         if inputs.is_empty() || any_changed(&inputs) {
@@ -321,6 +403,22 @@ fn refresh(value: &Value, id: ValueId) -> u64 {
         }
     }
     value.version.get()
+}
+
+/// Keeps `REFRESHING` right while a derived value is brought up to date.
+struct Refreshing;
+
+impl Refreshing {
+    fn new(id: ValueId) -> Self {
+        REFRESHING.with_borrow_mut(|refreshing| refreshing.push(id));
+        Self
+    }
+}
+
+impl Drop for Refreshing {
+    fn drop(&mut self) {
+        REFRESHING.with_borrow_mut(|refreshing| refreshing.pop());
+    }
 }
 
 /// Marks everything that depends on this value. The subscriptions end here and are renewed when the
@@ -390,13 +488,13 @@ struct Memory {
     /// The newest version of each callback prop.
     callbacks: HashMap<&'static str, ValueId>,
     values: Vec<ValueId>,
-    effects: Vec<EffectCleanups>,
+    effects: Vec<Effect>,
 }
 
 impl Drop for Memory {
     fn drop(&mut self) {
         for effect in &self.effects {
-            effect.close();
+            effect.stop();
         }
         // The thread may be ending, and then there is nothing left to tidy up.
         let _ = RUNTIME.try_with(|runtime| {
@@ -405,15 +503,17 @@ impl Drop for Memory {
             if let (Some(entity), Some(seen)) = (entity, seen) {
                 unsubscribe(Reader::Widget(entity), &seen);
             }
-            let removed: Vec<_> = {
+            // Not freed yet: a child that is removed with this widget may clean up later than it,
+            // and use what it got from here.
+            let app = {
                 let mut runtime = runtime.borrow_mut();
-                if runtime.running_tasks > 0 {
-                    runtime.retained.append(&mut self.values);
-                }
-                let values = self.values.iter();
-                values.filter_map(|id| runtime.values.remove(id)).collect()
+                let first = runtime.removed.is_empty() && !self.values.is_empty();
+                runtime.removed.append(&mut self.values);
+                runtime.app.clone().filter(|_| first)
             };
-            drop(removed);
+            if let Some(app) = app {
+                app.spawn(async |_| free_values()).detach();
+            }
         });
     }
 }
@@ -519,34 +619,65 @@ pub fn latest<A: 'static>(name: &'static str, callback: Callback<A>) -> Latest<A
 
 type Cleanup = Box<dyn FnOnce()>;
 
-/// The clean-up work of one effect. It is `None` once the widget is gone.
-#[derive(Clone)]
-pub(crate) struct EffectCleanups(Rc<RefCell<Option<Vec<Cleanup>>>>);
+/// One effect of a widget. It is stopped when the widget is removed or built without it.
+#[derive(Clone, Default)]
+pub(crate) struct Effect(Rc<EffectState>);
 
-impl EffectCleanups {
-    /// Clean-up work that also runs when the current widget is removed.
+#[derive(Default)]
+struct EffectState {
+    cleanups: RefCell<Vec<Cleanup>>,
+    /// Whether the build that is going on has come across it.
+    used: Cell<bool>,
+    /// Whether the effect has run, or is about to, and was not stopped since.
+    active: Cell<bool>,
+}
+
+impl Effect {
     pub(crate) fn for_widget() -> Self {
-        let cleanups = Self(Rc::new(RefCell::new(Some(Vec::new()))));
-        memory().borrow_mut().effects.push(cleanups.clone());
-        cleanups
+        let effect = Self::default();
+        memory().borrow_mut().effects.push(effect.clone());
+        effect
     }
 
-    /// Cleans up after the previous run, then runs `effect`. Does nothing if the widget is gone.
-    pub(crate) fn run(&self, effect: impl FnOnce()) {
-        let Some(previous) = self.0.replace(Some(Vec::new())) else {
-            self.0.replace(None);
-            return;
-        };
-        previous.into_iter().for_each(|cleanup| cleanup());
-
-        CLEANUPS.set(Some(Vec::new()));
-        effect();
-        let new = CLEANUPS.take().unwrap_or_default();
-        self.0.replace(Some(new));
+    /// Notes that this build uses the effect. Returns whether it is still active.
+    pub(crate) fn keep(&self) -> bool {
+        self.0.used.set(true);
+        self.0.active.get()
     }
 
-    fn close(&self) {
-        let cleanups = self.0.take().unwrap_or_default();
+    /// Runs `effect` after drawing, and before that the clean-up of the previous run.
+    pub(crate) fn start(&self, effect: impl FnOnce() + 'static) {
+        self.0.active.set(true);
+        let this = self.clone();
+        spawn(async move {
+            if this.0.active.get() {
+                this.clean_up();
+                CLEANUPS.set(Some(Vec::new()));
+                effect();
+                this.0.cleanups.replace(CLEANUPS.take().unwrap_or_default());
+            }
+        });
+    }
+
+    fn stop(&self) {
+        self.0.active.set(false);
+        self.clean_up();
+    }
+
+    /// Stops the effect after drawing if this build did not use it.
+    fn stop_if_unused(&self) {
+        if !self.0.used.take() && self.0.active.replace(false) {
+            let this = self.clone();
+            spawn(async move {
+                if !this.0.active.get() {
+                    this.clean_up();
+                }
+            });
+        }
+    }
+
+    fn clean_up(&self) {
+        let cleanups = self.0.cleanups.take();
         cleanups.into_iter().for_each(|cleanup| cleanup());
     }
 }
@@ -561,31 +692,54 @@ pub(crate) fn add_cleanup(cleanup: Cleanup) {
     });
 }
 
-/// Keeps the values of removed widgets alive until the last task is done.
-struct TaskGuard;
+/// Frees the values of removed widgets, except those that a running task may still use. Those are
+/// the values of widgets that were removed after the task started.
+fn free_values() {
+    // The thread may be ending, and then there is nothing left to free.
+    let _ = RUNTIME.try_with(|runtime| {
+        let mut freed = Vec::new();
+        {
+            let mut runtime = runtime.borrow_mut();
+            let Runtime {
+                values,
+                last_task,
+                running_tasks,
+                removed,
+                retained,
+                ..
+            } = &mut *runtime;
+            retained.extend(removed.drain(..).map(|id| (*last_task, id)));
+            let oldest = running_tasks.first().copied().unwrap_or(TaskId::MAX);
+            retained.retain(|(last_task, id)| {
+                let used = oldest <= *last_task;
+                if !used {
+                    freed.extend(values.remove(id));
+                }
+                used
+            });
+        }
+        // Outside the borrow, because dropping a value can run code of the app.
+        drop(freed);
+    });
+}
+
+/// Keeps the values of widgets that are removed while a task runs.
+struct TaskGuard(TaskId);
 
 impl TaskGuard {
     fn new() -> Self {
-        with_runtime(|runtime| runtime.running_tasks += 1);
-        Self
+        with_runtime(|runtime| {
+            runtime.last_task += 1;
+            runtime.running_tasks.insert(runtime.last_task);
+            Self(runtime.last_task)
+        })
     }
 }
 
 impl Drop for TaskGuard {
     fn drop(&mut self) {
-        let _ = RUNTIME.try_with(|runtime| {
-            let removed: Vec<_> = {
-                let mut runtime = runtime.borrow_mut();
-                runtime.running_tasks = runtime.running_tasks.saturating_sub(1);
-                if runtime.running_tasks > 0 {
-                    return;
-                }
-                let retained = std::mem::take(&mut runtime.retained);
-                let ids = retained.iter();
-                ids.filter_map(|id| runtime.values.remove(id)).collect()
-            };
-            drop(removed);
-        });
+        let _ = RUNTIME.try_with(|runtime| runtime.borrow_mut().running_tasks.remove(&self.0));
+        free_values();
     }
 }
 
@@ -665,7 +819,11 @@ impl<W: Widget> Render for Host<W> {
             .expect("the parent passes props on every build");
         BUILDING.with(|building| building.borrow_mut().push(self.memory.clone()));
         let _guard = BuildGuard;
-        track_view(entity, || props.build(window, cx)).0
+        let view = track_view(entity, || props.build(window, cx));
+        for effect in &self.memory.borrow().effects {
+            effect.stop_if_unused();
+        }
+        view.0
     }
 }
 
@@ -792,5 +950,23 @@ impl Element for Slot {
         cx: &mut App,
     ) {
         self.child.paint(window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Atom, Write, atom};
+
+    static PROGRESS: Atom<u32> = atom(|| 0);
+
+    // In here because `testing` does not claim the thread, and a test cannot open a real window.
+    // Bug: an atom set from another thread changed a copy, and the screen stayed the same.
+    #[test]
+    fn an_atom_used_in_another_thread_names_the_fix() {
+        let _claim = claim_thread();
+        let result = thread::spawn(|| PROGRESS.set(50)).join();
+        let message = result.expect_err("it stops");
+        assert_eq!(message.downcast_ref::<String>().unwrap(), OTHER_THREAD);
     }
 }
