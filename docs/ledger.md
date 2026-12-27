@@ -35,3 +35,4 @@ the project uses them), constraint (scope, limits).
 | U-26 | "Merge docs to main" | working | done 2026-12-27 | main |
 | U-27 | "Publish docs on Vercel" | working | active | Vercel, root directory website |
 | U-28 | "connect github repo there" | working | active | Vercel project rustyui, linked to breumos/rustyui |
+| U-29 | "i currently do not care about api changes in alpha." | constraint | active, relaxes U-05 (the API may change freely during alpha, even heavily, for speed and higher abstractions) | docs/session/state.md |
