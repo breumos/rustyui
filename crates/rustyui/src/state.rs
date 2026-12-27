@@ -77,7 +77,7 @@ impl NotConst {
 ///
 /// A `const` does not compile, because each use of a `const` would be a value of its own:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0716
 /// use rustyui::prelude::*;
 ///
 /// const COUNT: Atom<i32> = atom(|| 0);
@@ -115,7 +115,7 @@ impl<T> Atom<T> {
 ///
 /// A `const` does not compile here either:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0716
 /// use rustyui::prelude::*;
 ///
 /// static PRICE: Atom<i32> = atom(|| 10);

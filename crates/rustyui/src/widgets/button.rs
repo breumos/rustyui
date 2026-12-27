@@ -137,18 +137,51 @@ impl Link {
     }
 }
 
+/// Whether a `mailto` query names a file to attach, which some mail clients do.
+fn attaches_a_file(address: &str) -> bool {
+    let query = address.split_once('?').map_or("", |(_, query)| query);
+    query.split('&').any(|field| {
+        let name = field.split_once('=').map_or(field, |(name, _)| name);
+        let mut bytes = Vec::new();
+        let mut rest = name.bytes();
+        while let Some(byte) = rest.next() {
+            let hex = |digits: &[u8]| {
+                std::str::from_utf8(digits)
+                    .ok()
+                    .and_then(|digits| u8::from_str_radix(digits, 16).ok())
+            };
+            let decoded = if byte == b'%' {
+                let digits = [rest.next(), rest.next()];
+                match digits {
+                    [Some(high), Some(low)] => hex(&[high, low]),
+                    _ => None,
+                }
+            } else {
+                Some(byte)
+            };
+            bytes.push(decoded.unwrap_or(b'%'));
+        }
+        bytes.eq_ignore_ascii_case(b"attach") || bytes.eq_ignore_ascii_case(b"attachment")
+    })
+}
+
 /// Opens `address` if it is a web or mail address, and logs and does nothing for anything else.
 fn open(address: &str, cx: &mut App) {
     let address = address.trim();
     let scheme = address.split_once(':').map(|(scheme, _)| scheme);
-    if scheme.is_some_and(|scheme| {
+    let allowed = scheme.is_some_and(|scheme| {
         ["http", "https", "mailto"]
             .iter()
             .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
-    }) {
+    });
+    let attaches = scheme.is_some_and(|scheme| scheme.eq_ignore_ascii_case("mailto"))
+        && attaches_a_file(address);
+    if allowed && !attaches {
         cx.open_url(address);
     } else {
-        eprintln!("a link to \"{address}\" was not opened: only http, https and mailto open");
+        eprintln!(
+            "a link to {address:?} was not opened: only http, https and mailto without an attachment open"
+        );
     }
 }
 

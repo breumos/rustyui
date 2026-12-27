@@ -170,8 +170,9 @@ text(f!("Total: {TOTAL}"))    // in any widget
 `derived` finds its own dependencies. It recalculates once per event, however many inputs changed, and
 redraws nothing if the result is the same. It has no `set`.
 
-Declare both as `static`. Each use of a `const` would be a value of its own, so reading or writing one
-does not compile.
+Always declare both as `static`. Each use of a `const` would be a value of its own, so calling `get`
+or `set` on one does not compile. Printing one with `f!("{COUNT}")` still compiles, but the result is
+unreliable.
 
 ### Which one?
 
@@ -265,7 +266,8 @@ choose the number by the page outline and change the look with `.size()`: `headi
 
 A `link` opens only `http`, `https` and `mailto` addresses, whatever the case or the spaces around them. Any
 other address is logged and does nothing, because it is often data from someone else and could start a file or a
-program. `.on_press(f)` replaces the opening, so the app decides what to do with any other address.
+program. A `mailto` address with an `attach` or `attachment` key in its query is refused too, because some mail
+clients attach the file it names. `.on_press(f)` replaces the opening, so the app decides what to do with any other address.
 
 `each` draws every item. `list` is for long data. `scroll` and `list` take `.label("Log")`, which names the area for
 screen readers.
@@ -343,7 +345,7 @@ fn main() {
 | Writing to a `derived` value | Does not compile |
 | Using a variable in `use_memo`, `use_effect` or `use_resource` without passing it | Does not compile |
 | Using `State` in another thread | Does not compile |
-| Declaring an atom or `derived` value as `const` instead of `static`, then reading or writing it | Does not compile |
+| Declaring an atom or `derived` value as `const` instead of `static`, then calling `get` or `set` on it | Does not compile. Printing it with `f!` still compiles and is unreliable, so always use `static` |
 | Using an atom in another thread | Stops, and says to set it from `spawn` |
 | An empty or unclosed `{` in `f!` | Does not compile, and says how to fix it |
 | Using a plain list as a child | Does not compile, and suggests `each` |

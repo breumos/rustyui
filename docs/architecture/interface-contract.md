@@ -52,7 +52,7 @@ lists its methods. Apps do not need to name it, so it is not in the prelude.
 | | `spinner()` | `.label(text)`, default "Loading" |
 | `button.rs` | `button(text)` | `.on_press(f)`, `.primary()`, `.danger()`. Secondary by default |
 | | `icon_button(icon name, name text)` | `.on_press(f)`, `.primary()`, `.danger()` |
-| | `link(text, address)` | Opens the address if it is `http`, `https` or `mailto` (case and surrounding spaces ignored). Any other address is logged and does nothing. `.on_press(f)` replaces opening |
+| | `link(text, address)` | Opens the address if it is `http`, `https` or `mailto` (case and surrounding spaces ignored). A `mailto` address whose query has an `attach` or `attachment` key (any case, percent-encoded names too) is refused. A refused address is logged with `{:?}` and does nothing. `.on_press(f)` replaces opening |
 | `text_field.rs` | `text_field(label text, bind String)` | `.placeholder(text)`, `.password()`, `.hide_label()`, `.on_submit(f)`. The arrow keys, Page Up, Page Down, Home and End never scroll what is around a field |
 | | `text_area(label text, bind String)` | `.placeholder(text)`, `.rows(n)`, `.hide_label()` |
 | `toggle.rs` | `checkbox(label text, bind bool)`, `switch(label text, bind bool)` | |

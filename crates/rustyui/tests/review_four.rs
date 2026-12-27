@@ -26,6 +26,19 @@ fn links() -> impl View {
     ))
 }
 
+#[widget]
+fn mail_links() -> impl View {
+    column((
+        link("Plain", "mailto:ann@example.com?subject=Hi&body=Bye"),
+        link(
+            "Attach",
+            "mailto:ann@example.com?subject=Hi&attach=/home/me/key",
+        ),
+        link("Upper", "mailto:ann@example.com?ATTACHMENT=/home/me/key"),
+        link("Encoded", "mailto:ann@example.com?%61ttach=/home/me/key"),
+    ))
+}
+
 /// Sends keys one after the other without letting the screen draw in between, as a busy app
 /// gets them.
 fn send_together(app: &mut testing::TestApp, keys: &[&'static str]) {
@@ -89,6 +102,21 @@ fn link_opens_only_web_and_mail_addresses() {
     ] {
         // A fresh app each time, because the app remembers the last address it opened.
         let mut app = testing::open(links);
+        app.click(name);
+        assert_eq!(app.opened_url().as_deref(), opened, "{name}");
+    }
+}
+
+// Review 5: a mail client may attach the file that a `mailto` address names.
+#[test]
+fn a_mail_link_that_attaches_a_file_is_refused() {
+    for (name, opened) in [
+        ("Plain", Some("mailto:ann@example.com?subject=Hi&body=Bye")),
+        ("Attach", None),
+        ("Upper", None),
+        ("Encoded", None),
+    ] {
+        let mut app = testing::open(mail_links);
         app.click(name);
         assert_eq!(app.opened_url().as_deref(), opened, "{name}");
     }
