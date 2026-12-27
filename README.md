@@ -145,7 +145,7 @@ the value changes.
 
 ## Learn more
 
-- [The docs site](website/README.md): guides and a page for each widget. Run it with Node and pnpm from `website/`.
+- [The docs site](https://rustyui.vercel.app): guides and a page for each widget. Its source is in [`website/`](website/README.md).
 - [The API guide](docs/api.md): widgets, state, hooks, and styling.
 - [Exact widget signatures](docs/architecture/interface-contract.md)
 - [What changed in each version](CHANGELOG.md)

@@ -13,4 +13,5 @@ pnpm start       # serves the build
 the `meta.json` of its folder. In Rust blocks, `# ` lines are hidden. `<Shot name="buttons" alt="..." />` shows
 `public/images/shots/buttons-{light,dark}.png`, taken at 2x. A missing picture stops the build.
 
-**Deploy:** import the repository in Vercel and set the root directory to `website`.
+**Deploy:** the Vercel project `rustyui` builds this folder. A push to `main` publishes to
+https://rustyui.vercel.app, and a push to another branch makes a preview.

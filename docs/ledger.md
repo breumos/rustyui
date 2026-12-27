@@ -33,3 +33,5 @@ the project uses them), constraint (scope, limits).
 | U-24 | "Merge alpha.3" | working | done 2026-12-27 | main |
 | U-25 | "our docs will be published in nextjs app. build that docs in repo." | business | active | website/ |
 | U-26 | "Merge docs to main" | working | done 2026-12-27 | main |
+| U-27 | "Publish docs on Vercel" | working | active | Vercel, root directory website |
+| U-28 | "connect github repo there" | working | active | Vercel project rustyui, linked to breumos/rustyui |
