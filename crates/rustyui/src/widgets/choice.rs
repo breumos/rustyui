@@ -8,7 +8,9 @@ use super::{
         marked, native, panel, ring_if, scroll_bar, tints, use_native, visual_text,
     },
 };
-use crate::{AnyView, Bind, IntoText, Read, State, THEME, View, Write, icons, raw, use_state};
+use crate::{
+    AnyView, Bind, IntoText, Read, State, THEME, View, Write, icons, raw, runtime, use_state,
+};
 use gpui::{
     Anchor, App, Bounds, Div, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
     MouseMoveEvent, ParentElement, Pixels, ScrollHandle, Stateful, StatefulInteractiveElement,
@@ -114,8 +116,46 @@ impl Opener {
 /// The options of a select with their texts, shared by the handlers of the list.
 type Options<T> = Rc<Vec<(T, String)>>;
 
-/// Gives the bound value the option at a position, and closes the list.
+/// Picks the option at a position, and closes the list.
 type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// A pick that arrived while the screen was out of date. It waits for the next drawing, to be checked
+/// against the options of then. The widget keeps it, so if the widget is removed before that
+/// drawing, the pick is dropped with it.
+type Waiting<T> = Rc<RefCell<Option<T>>>;
+
+/// Writes a pick at once, unless the screen is out of date and what was picked may be gone.
+fn pick<T: Clone + 'static>(
+    option: &T,
+    value: &Bind<T>,
+    waiting: &Waiting<T>,
+    window: &mut Window,
+) {
+    if runtime::out_of_date() {
+        *waiting.borrow_mut() = Some(option.clone());
+        // The change may be to nothing that this widget reads.
+        window.refresh();
+    } else {
+        value.set(option.clone());
+    }
+}
+
+/// The bound value, or the pick that waited if its option is still listed. That is then written.
+fn take_pick<T: Clone + PartialEq + 'static>(
+    value: &Bind<T>,
+    waiting: &Waiting<T>,
+    options: &[(T, String)],
+    cx: &mut App,
+) -> T {
+    let current = value.get();
+    let listed = |pick: &T| options.iter().any(|(option, _)| option == pick);
+    let Some(pick) = waiting.borrow_mut().take().filter(listed) else {
+        return current;
+    };
+    let (value, written) = (value.clone(), pick.clone());
+    cx.defer(move |_| value.set(written));
+    pick
+}
 
 /// What was typed to find an option.
 struct TypeAhead {
@@ -150,7 +190,8 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
             hide_label,
             disabled,
         } = self.choice;
-        let current = value.get();
+        let waiting = use_native(Waiting::<T>::default);
+        let current = take_pick(&value, &waiting, &options, cx);
         let chosen = options.iter().position(|(option, _)| *option == current);
         let shown = chosen.map_or(self.placeholder, |index| options[index].1.clone());
 
@@ -212,7 +253,8 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
                 let (opener, options) = (opener.clone(), options.clone());
                 Rc::new(move |index, window, cx| {
                     if let Some((option, _)) = options.get(index) {
-                        value.set(option.clone());
+                        // Before closing, which is itself a change that the screen does not show.
+                        pick(option, &value, &waiting, window);
                     }
                     opener.close(window, cx);
                 })
@@ -468,7 +510,7 @@ impl<T> RadioGroup<T> {
 impl<T: Clone + PartialEq + 'static> View for RadioGroup<T> {
     fn view(self) -> AnyView {
         // The bind is read when drawn: a group may be made inside `with` of its own value.
-        native(move |_, _| self.0.view())
+        native(move |_, cx| self.0.view(cx))
     }
 }
 
@@ -500,12 +542,14 @@ impl<T: Clone + PartialEq + 'static> Choice<T> {
     }
 
     /// The options as a plain list of radio buttons.
-    fn view(self) -> AnyView {
-        let current = self.value.get();
+    fn view(self, cx: &mut App) -> AnyView {
+        let waiting = use_native(Waiting::<T>::default);
+        let current = take_pick(&self.value, &waiting, &self.options, cx);
         let (disabled, count) = (self.disabled, self.options.len());
         let options = self.options.into_iter().enumerate();
         let buttons = options.map(|(index, (option, text))| {
-            let (value, chosen) = (self.value.clone(), option == current);
+            let (value, waiting) = (self.value.clone(), waiting.clone());
+            let chosen = option == current;
             let dot = chosen.then(|| {
                 let color = THEME.get().on_primary;
                 div().size(px(6.)).rounded_full().bg(color.hsla())
@@ -515,7 +559,7 @@ impl<T: Clone + PartialEq + 'static> Choice<T> {
                 .disabled(disabled)
                 .set_position(index + 1, count)
                 .accessibility_label(text.clone())
-                .on_change(move |_, _, _, _| value.set(option.clone()))
+                .on_change(move |_, _, window, _| pick(&option, &value, &waiting, window))
                 .focus_visible(focus_ring);
             fit(marked(radio, disabled)
                 .child(mark(chosen).justify_center().rounded_full().children(dot))

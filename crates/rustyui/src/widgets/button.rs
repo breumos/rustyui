@@ -2,13 +2,14 @@
 
 use super::{
     media,
-    shared::{CONTROL_HEIGHT, Tone, fit, pressable, visual_text},
+    shared::{CONTROL_HEIGHT, Tone, fit, pressable_in, visual_text},
 };
 use crate::{AnyView, Callback, IntoText, Read, THEME, View, icons, raw};
 use gpui::{
     App, InteractiveElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, phi,
     px, transparent_black,
 };
+use gpui_base::TestTextExt;
 
 /// A button with a text. Give it an action with `.on_press(f)`.
 pub fn button<Kind>(text: impl IntoText<Kind>) -> Button {
@@ -76,7 +77,7 @@ impl View for Button {
     fn view(self) -> AnyView {
         let on_press = self.on_press;
         let (theme, plain) = (THEME.get(), self.tone == Tone::Plain);
-        let button = pressable("button", self.tone, self.disabled)
+        let button = pressable_in(theme, "button", self.tone, self.disabled)
             // Faded, as `pressable` leaves it, the label of a coloured button cannot be read.
             .styles(|styles| {
                 styles.disabled(|style| {
@@ -97,7 +98,11 @@ impl View for Button {
                 .w(px(CONTROL_HEIGHT))
                 .px_0()
                 .child(media::svg_icon(icon, None, 16.)),
-            None => button.child(visual_text(&self.name)),
+            // The button keeps its size, so its text needs no box to wrap in.
+            None => {
+                let name = SharedString::from(self.name);
+                button.child(name.clone().test_text(name))
+            }
         }))
     }
 }
@@ -193,7 +198,8 @@ impl View for Link {
             disabled,
             on_press,
         } = self;
-        let color = THEME.get().primary.hsla();
+        let theme = THEME.get();
+        let color = theme.primary.hsla();
         // A line under the text rather than an underline: GPUI cannot add an underline on hover.
         let mut label = visual_text(&text)
             .border_b_1()
@@ -201,7 +207,7 @@ impl View for Link {
         if !disabled {
             label = label.group_hover("link", move |style| style.border_color(color));
         }
-        raw(fit(pressable("link", Tone::Plain, disabled)
+        raw(fit(pressable_in(theme, "link", Tone::Plain, disabled)
             .role(gpui::Role::Link)
             .accessibility_label(text)
             // A link is as big as its text, and has no button look.

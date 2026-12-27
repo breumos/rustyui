@@ -1,11 +1,11 @@
 //! Parts that several built-in widgets use.
 
 use super::cover::cover;
-use crate::{AnyView, Color, Read, THEME, runtime};
+use crate::{AnyView, Color, Read, THEME, Theme, runtime};
 use gpui::{
     App, AsyncApp, Bounds, BoxShadow, Div, ElementId, FontWeight, Hsla, InteractiveElement,
-    IntoElement, MouseDownEvent, ParentElement, Pixels, Point, Size, StatefulInteractiveElement,
-    StyleRefinement, Styled, Window, div, point, px,
+    IntoElement, MouseDownEvent, ParentElement, Pixels, Point, SharedString, Size,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, point, px,
 };
 use gpui_base::{
     Button, Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarStyles, TestTextExt,
@@ -54,7 +54,16 @@ pub(super) enum Tone {
 /// `.child()`. It handles Enter and Space, shows a ring on keyboard focus, and looks and acts
 /// disabled when asked to.
 pub(super) fn pressable(id: impl Into<ElementId>, tone: Tone, disabled: bool) -> Button {
-    let theme = THEME.get();
+    pressable_in(THEME.get(), id, tone, disabled)
+}
+
+/// [`pressable`] for a caller that has read the theme already.
+pub(super) fn pressable_in(
+    theme: Theme,
+    id: impl Into<ElementId>,
+    tone: Tone,
+    disabled: bool,
+) -> Button {
     let (background, text) = match tone {
         Tone::Secondary => (Some(theme.surface), theme.text),
         Tone::Primary => (Some(theme.primary), theme.on_primary),
@@ -79,12 +88,12 @@ pub(super) fn pressable(id: impl Into<ElementId>, tone: Tone, disabled: bool) ->
         .border_1()
         .border_color(gpui::transparent_black())
         .text_color(text.hsla())
-        .focus_visible(focus_ring);
+        .focus_visible(|style| ring(theme, style));
     if let Some(background) = background {
         button = button.bg(background.hsla());
     }
     if tone == Tone::Secondary {
-        button = button.border_color(control_border());
+        button = button.border_color(control_border(theme));
     }
     if !disabled {
         button = button
@@ -98,7 +107,10 @@ pub(super) fn pressable(id: impl Into<ElementId>, tone: Tone, disabled: bool) ->
 /// The look of the control that has the keyboard. Use it as `.focus_visible(focus_ring)`, or as
 /// `.focus(focus_ring)` for a control that takes typing.
 pub(super) fn focus_ring(style: StyleRefinement) -> StyleRefinement {
-    let theme = THEME.get();
+    ring(THEME.get(), style)
+}
+
+fn ring(theme: Theme, style: StyleRefinement) -> StyleRefinement {
     // Shadows take no room, so nothing moves when the focus does. The last one is on top.
     let ring = |color: Color, width: f32| {
         let mut ring = BoxShadow::new(px(0.), px(0.), color.hsla());
@@ -129,8 +141,7 @@ pub(super) fn field(label: &str, hide_label: bool, control: impl IntoElement) ->
 
 /// The line around a control, at least 3 to 1 against the background, where `border` alone is for
 /// lines that only separate.
-fn control_border() -> Hsla {
-    let theme = THEME.get();
+fn control_border(theme: Theme) -> Hsla {
     theme
         .border
         .hsla()
@@ -154,7 +165,7 @@ pub(super) fn field_box(disabled: bool) -> Div {
         .px(px(8.))
         .rounded(px(theme.radius))
         .border_1()
-        .border_color(control_border())
+        .border_color(control_border(theme))
         .bg(theme.background.hsla());
     if disabled {
         field.opacity(0.5).cursor_not_allowed()
@@ -370,8 +381,6 @@ pub(super) fn click_away(
 /// Text that tests can find and screen readers skip, for a control that carries the text itself.
 /// It wraps when its parent is narrower than the text, where the text alone would not give way.
 pub(super) fn visual_text(text: &str) -> Div {
-    let text = text.to_string();
-    div()
-        .min_w_0()
-        .child(div().child(text.clone()).test_text(text))
+    let text = SharedString::from(text.to_string());
+    div().min_w_0().child(text.clone().test_text(text))
 }

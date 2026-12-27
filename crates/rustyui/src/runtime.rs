@@ -14,6 +14,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::{BTreeSet, HashMap, HashSet},
     future::poll_fn,
+    hash::{BuildHasherDefault, Hasher},
     panic::Location,
     pin::pin,
     rc::Rc,
@@ -38,6 +39,46 @@ pub(crate) type ValueId = u64;
 pub(crate) type TaskId = u64;
 pub(crate) type Place = &'static Location<'static>;
 
+type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<FastHasher>>;
+type FastSet<K> = HashSet<K, BuildHasherDefault<FastHasher>>;
+
+/// The hash of `rustc-hash`, for keys that the runtime makes itself. It is much cheaper than the
+/// default, which guards against keys that are chosen to collide.
+#[derive(Default)]
+struct FastHasher(u64);
+
+impl Hasher for FastHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        let (words, rest) = bytes.as_chunks();
+        for &word in words {
+            self.write_u64(u64::from_le_bytes(word));
+        }
+        for &byte in rest {
+            self.write_u64(u64::from(byte));
+        }
+    }
+
+    fn write_u64(&mut self, word: u64) {
+        self.0 = self
+            .0
+            .wrapping_add(word)
+            .wrapping_mul(0xf135_7aea_2e62_a9c5);
+    }
+
+    fn write_u32(&mut self, word: u32) {
+        self.write_u64(u64::from(word));
+    }
+
+    fn write_usize(&mut self, word: usize) {
+        self.write_u64(word as u64);
+    }
+
+    fn finish(&self) -> u64 {
+        // The high bits are the best mixed, and a map picks a bucket by the low ones.
+        self.0.rotate_left(26)
+    }
+}
+
 thread_local! {
     static RUNTIME: RefCell<Runtime> = RefCell::default();
     /// Who is reading right now, innermost last. `None` is a reader that is not tracked.
@@ -56,14 +97,16 @@ thread_local! {
 struct Runtime {
     app: Option<AsyncApp>,
     next_id: ValueId,
-    values: HashMap<ValueId, Rc<Value>>,
+    values: FastMap<ValueId, Rc<Value>>,
     /// Atoms and derived values, by the address of their `static`.
-    globals: HashMap<usize, ValueId>,
+    globals: FastMap<usize, ValueId>,
     /// What each widget read when it was last built.
-    widgets: HashMap<EntityId, Vec<Seen>>,
+    widgets: FastMap<EntityId, Vec<Seen>>,
     /// Widgets that read something that changed since the last flush.
-    pending: HashSet<EntityId>,
+    pending: FastSet<EntityId>,
     flush_scheduled: bool,
+    /// [`flush`] told GPUI to draw again, and no widget has been built since.
+    undrawn: bool,
     last_task: TaskId,
     running_tasks: BTreeSet<TaskId>,
     /// The values of each [`Scope`] that ended since the last [`free_values`]. Clean-ups may still
@@ -79,7 +122,7 @@ type Data = RefCell<Box<dyn Any>>;
 struct Value {
     data: Data,
     version: Cell<u64>,
-    readers: RefCell<HashSet<Reader>>,
+    readers: RefCell<FastSet<Reader>>,
     derived: Option<Derivation>,
 }
 
@@ -312,10 +355,31 @@ pub(crate) fn untracked<R>(f: impl FnOnce() -> R) -> R {
 pub(crate) fn track_view<R>(view: EntityId, f: impl FnOnce() -> R) -> R {
     let reader = Reader::Widget(view);
     let (result, seen) = track(reader, f);
-    let kept: HashSet<_> = seen.iter().map(|seen| seen.id).collect();
-    let mut before = with_runtime(|runtime| runtime.widgets.insert(view, seen)).unwrap_or_default();
-    before.retain(|seen| !kept.contains(&seen.id));
-    unsubscribe(reader, &before);
+    let dropped = with_runtime(|runtime| {
+        // A drawing builds every widget, and no event arrives in the middle of one.
+        runtime.undrawn = false;
+        // A widget that reads nothing needs no entry.
+        let mut before = if seen.is_empty() {
+            runtime.widgets.remove(&view)?
+        } else {
+            runtime.widgets.insert(view, seen)?
+        };
+        let now = runtime.widgets.get(&view).map_or(&[][..], Vec::as_slice);
+        // Most builds read what the last one read, and then there is nothing to compare.
+        if before
+            .iter()
+            .map(|seen| seen.id)
+            .eq(now.iter().map(|seen| seen.id))
+        {
+            return None;
+        }
+        let kept: FastSet<_> = now.iter().map(|seen| seen.id).collect();
+        before.retain(|seen| !kept.contains(&seen.id));
+        Some(before)
+    });
+    if let Some(dropped) = dropped {
+        unsubscribe(reader, &dropped);
+    }
     result
 }
 
@@ -446,11 +510,18 @@ fn flush(cx: &mut App) {
             continue;
         };
         if any_changed(&seen) {
+            with_runtime(|runtime| runtime.undrawn = true);
             cx.notify(widget);
         } else {
             resubscribe(Reader::Widget(widget), &seen);
         }
     }
+}
+
+/// Whether something changed that the screen may not show yet. An event that arrives then comes from
+/// what was drawn before the change.
+pub(crate) fn out_of_date() -> bool {
+    with_runtime(|runtime| runtime.undrawn || !runtime.pending.is_empty())
 }
 
 /// The state of a widget and of the widgets around it. The widget holds it while it is on the
@@ -510,12 +581,21 @@ pub(crate) fn in_scope<F: Future>(work: F) -> impl Future<Output = F::Output> {
 pub(crate) struct Memory {
     entity: Option<EntityId>,
     /// One entry per `use_*` call, found by where the call stands in the source code.
-    slots: HashMap<Vec<Place>, Box<dyn Any>>,
-    used: HashSet<Vec<Place>>,
+    slots: FastMap<Vec<Place>, Kept>,
+    /// How many times the widget was built.
+    builds: u64,
     /// The newest version of each callback prop.
-    callbacks: HashMap<&'static str, ValueId>,
+    callbacks: FastMap<&'static str, ValueId>,
     effects: Vec<Effect>,
     scope: Rc<Scope>,
+}
+
+/// What one `use_*` call keeps.
+struct Kept {
+    /// Empty until the first value is made.
+    value: Option<Box<dyn Any>>,
+    /// The last build that made the call.
+    used: Cell<u64>,
 }
 
 impl Memory {
@@ -527,9 +607,9 @@ impl Memory {
         };
         Self {
             entity: None,
-            slots: HashMap::new(),
-            used: HashSet::new(),
-            callbacks: HashMap::new(),
+            slots: FastMap::default(),
+            builds: 0,
+            callbacks: FastMap::default(),
             effects: Vec::new(),
             scope: Rc::new(scope),
         }
@@ -565,7 +645,7 @@ pub(crate) fn build_widget<R>(
 ) -> R {
     {
         let mut memory = memory.borrow_mut();
-        memory.used.clear();
+        memory.builds += 1;
         memory.entity = Some(entity);
     }
     let _guard = Pushed::new(&BUILDING, memory.clone());
@@ -596,24 +676,34 @@ pub fn hook_scope(place: Place) -> impl Sized {
 #[track_caller]
 pub(crate) fn slot<V: Clone + 'static>(place: Place, init: impl FnOnce() -> V) -> V {
     let memory = memory();
-    let mut key = HOOKS.with(|hooks| hooks.borrow().clone());
-    key.push(place);
-    let first_use = memory.borrow_mut().used.insert(key.clone());
-    assert!(
-        first_use,
-        "the use_* call at {place} ran twice in one widget, so its two states cannot be told apart. \
-         If it is in a function you use more than once, add #[widget] above that function. If it is \
-         in a loop, make each item its own #[widget]. If the function only helps with state, add \
-         #[hook] above it"
-    );
-    if let Some(value) = memory.borrow().slots.get(&key) {
-        return downcast::<V>(&**value).clone();
+    // Outside a `#[hook]` the place alone is the key, and looking it up allocates nothing.
+    let in_hooks = HOOKS
+        .with_borrow(|hooks| (!hooks.is_empty()).then(|| [hooks.as_slice(), &[place]].concat()));
+    let key = in_hooks.as_deref().unwrap_or(std::slice::from_ref(&place));
+    let build = memory.borrow().builds;
+    if let Some(kept) = memory.borrow().slots.get(key) {
+        assert!(
+            kept.used.replace(build) != build,
+            "the use_* call at {place} ran twice in one widget, so its two states cannot be told \
+             apart. If it is in a function you use more than once, add #[widget] above that \
+             function. If it is in a loop, make each item its own #[widget]. If the function only \
+             helps with state, add #[hook] above it"
+        );
+        if let Some(value) = &kept.value {
+            return downcast::<V>(&**value).clone();
+        }
     }
+    // Noted before `init` runs, so that a call to the same place from inside it is found.
+    let kept = Kept {
+        value: None,
+        used: Cell::new(build),
+    };
+    memory.borrow_mut().slots.insert(key.to_vec(), kept);
     let value = init();
-    memory
-        .borrow_mut()
-        .slots
-        .insert(key, Box::new(value.clone()));
+    let stored: Box<dyn Any> = Box::new(value.clone());
+    if let Some(kept) = memory.borrow_mut().slots.get_mut(key) {
+        kept.value = Some(stored);
+    }
     value
 }
 
@@ -655,7 +745,13 @@ pub fn latest<A: 'static>(name: &'static str, callback: Callback<A>) -> Latest<A
     let id = match known {
         Some(id) => {
             // Not a write: nobody draws a callback, so nothing has to be drawn again.
-            drop(expect_value(id).data.replace(Box::new(callback)));
+            let value = expect_value(id);
+            let mut data = value.data.borrow_mut();
+            let kept = data.downcast_mut().expect("a value keeps its type");
+            let old: Callback<A> = std::mem::replace(kept, callback);
+            drop(data);
+            // Outside the borrow, because dropping it can run code of the app.
+            drop(old);
             id
         }
         None => {

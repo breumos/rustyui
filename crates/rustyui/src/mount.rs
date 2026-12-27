@@ -6,7 +6,7 @@ use crate::{
 };
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, Element, ElementId, Entity, GlobalElementId,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Render, Window,
+    InspectorElementId, IntoElement, LayoutId, Pixels, Render, SharedString, Window,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -61,7 +61,8 @@ impl<W: Widget> Element for MountedWidget<W> {
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
-        Some(ElementId::Name(std::any::type_name::<W>().into()))
+        let name = SharedString::new_static(std::any::type_name::<W>());
+        Some(ElementId::Name(name))
     }
 
     fn source_location(&self) -> Option<Place> {

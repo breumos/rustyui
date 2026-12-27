@@ -5,7 +5,7 @@ use std::{
     fmt,
     marker::PhantomData,
     rc::{Rc, Weak},
-    sync::atomic::AtomicBool,
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 /// A value that belongs to a widget, made with [`use_state`](crate::use_state).
@@ -61,21 +61,45 @@ impl State<bool> {
     }
 }
 
-/// Has no use except interior mutability. Rust turns `&CONST` into a `&'static` of a fresh copy
-/// for each use, which makes a `const` atom several values. A type with interior mutability is
-/// not promoted, so `&CONST` ends before it is needed and the `const` does not compile.
-#[expect(dead_code, reason = "only its type matters")]
-struct NotConst(AtomicBool);
+/// Keeps atoms and derived values out of a `const`, where each use would be a value of its own.
+///
+/// Rust turns `&CONST` into a `&'static` of a fresh copy for each use. A type with interior
+/// mutability is not promoted, so `&CONST` ends before `get` or `set` can take it, and they do not
+/// compile. Text only borrows for a moment, which does compile: that copy is dropped right after,
+/// and a `static` never is, so the drop of a used value stops with a message.
+struct NotConst {
+    used: AtomicBool,
+}
 
 impl NotConst {
     const fn new() -> Self {
-        Self(AtomicBool::new(false))
+        Self {
+            used: AtomicBool::new(false),
+        }
+    }
+
+    /// The address of this value, which stands for it for as long as the app runs.
+    fn address_of<T>(&self, value: &T) -> usize {
+        self.used.store(true, Ordering::Relaxed);
+        std::ptr::from_ref(value).addr()
+    }
+}
+
+impl Drop for NotConst {
+    fn drop(&mut self) {
+        // A second panic while the first one unwinds would abort.
+        assert!(
+            std::thread::panicking() || !*self.used.get_mut(),
+            "an atom or derived value was used and then dropped, so it is not one value: declare \
+             it with `static`, not with `const` or `let`"
+        );
     }
 }
 
 /// A value for the whole app, declared as a `static` with [`atom`].
 ///
-/// A `const` does not compile, because each use of a `const` would be a value of its own:
+/// A `const` does not work, because each use of a `const` would be a value of its own. Showing one
+/// in text stops with a message, and `get` or `set` on one does not compile:
 ///
 /// ```compile_fail,E0716
 /// use rustyui::prelude::*;
@@ -88,7 +112,7 @@ impl NotConst {
 /// ```
 pub struct Atom<T: 'static> {
     first: fn() -> T,
-    _not_const: NotConst,
+    not_const: NotConst,
 }
 
 /// Declares a value for the whole app: `static CART: Atom<Vec<Item>> = atom(|| vec![]);`.
@@ -98,14 +122,14 @@ pub struct Atom<T: 'static> {
 pub const fn atom<T>(first: fn() -> T) -> Atom<T> {
     Atom {
         first,
-        _not_const: NotConst::new(),
+        not_const: NotConst::new(),
     }
 }
 
 impl<T> Atom<T> {
     #[track_caller]
     fn id(&self) -> ValueId {
-        runtime::global(std::ptr::from_ref(self).addr(), || {
+        runtime::global(self.not_const.address_of(self), || {
             runtime::add_plain(runtime::untracked(self.first))
         })
     }
@@ -113,7 +137,7 @@ impl<T> Atom<T> {
 
 /// A value calculated from atoms, declared as a `static` with [`derived`].
 ///
-/// A `const` does not compile here either:
+/// A `const` does not work here either:
 ///
 /// ```compile_fail,E0716
 /// use rustyui::prelude::*;
@@ -127,21 +151,21 @@ impl<T> Atom<T> {
 /// ```
 pub struct Derived<T: 'static> {
     calculate: fn() -> T,
-    _not_const: NotConst,
+    not_const: NotConst,
 }
 
 /// Declares a value that follows the atoms it reads. It cannot be set.
 pub const fn derived<T>(calculate: fn() -> T) -> Derived<T> {
     Derived {
         calculate,
-        _not_const: NotConst::new(),
+        not_const: NotConst::new(),
     }
 }
 
 impl<T: PartialEq> Derived<T> {
     #[track_caller]
     fn peek<R>(&self, f: impl FnOnce(&T) -> R) -> R {
-        let id = runtime::global(std::ptr::from_ref(self).addr(), || {
+        let id = runtime::global(self.not_const.address_of(self), || {
             runtime::add_derived(self.calculate)
         });
         runtime::read(id, |value: &Option<T>| {

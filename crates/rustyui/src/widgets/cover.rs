@@ -46,6 +46,21 @@ pub(super) fn covered_if(filled: bool, element: impl IntoElement) -> AnyView {
     }
 }
 
+/// Tells what is around that `bounds` show something: what [`cover`] does, for an element that
+/// draws that itself. Call it in prepaint.
+pub(super) fn covers(bounds: Bounds<Pixels>, window: &mut Window) {
+    AROUND.with_borrow(|around| {
+        if around.upper_layer {
+            window.insert_hitbox(bounds, HitboxBehavior::BlockMouseExceptScroll);
+        }
+        if let Some(covered) = &around.measured {
+            covered.set(Some(
+                covered.get().map_or(bounds, |seen| seen.union(&bounds)),
+            ));
+        }
+    });
+}
+
 /// Writes to `covered` where the covers inside are, each time the screen is drawn.
 pub(super) fn measured(child: impl IntoElement, covered: Covered) -> Region {
     Region::new(child, Kind::Measured(covered))
@@ -112,15 +127,8 @@ impl Element for Region {
                 inside.measured = Some(covered.clone());
             }
             Kind::Cover => {
-                // Inserted before the child's own hitboxes, so it only blocks what is under it.
-                if inside.upper_layer {
-                    window.insert_hitbox(bounds, HitboxBehavior::BlockMouseExceptScroll);
-                }
-                if let Some(covered) = &inside.measured {
-                    covered.set(Some(
-                        covered.get().map_or(bounds, |seen| seen.union(&bounds)),
-                    ));
-                }
+                // Before the child's own hitboxes, so it only blocks what is under it.
+                covers(bounds, window);
                 inside = Around::default();
             }
         }

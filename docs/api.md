@@ -171,8 +171,8 @@ text(f!("Total: {TOTAL}"))    // in any widget
 redraws nothing if the result is the same. It has no `set`.
 
 Always declare both as `static`. Each use of a `const` would be a value of its own, so calling `get`
-or `set` on one does not compile. Printing one with `f!("{COUNT}")` still compiles, but the result is
-unreliable.
+or `set` on one does not compile. Printing one with `f!("{COUNT}")` compiles, but stops with a message
+that says to use `static`.
 
 ### Which one?
 
@@ -345,7 +345,7 @@ fn main() {
 | Writing to a `derived` value | Does not compile |
 | Using a variable in `use_memo`, `use_effect` or `use_resource` without passing it | Does not compile |
 | Using `State` in another thread | Does not compile |
-| Declaring an atom or `derived` value as `const` instead of `static`, then calling `get` or `set` on it | Does not compile. Printing it with `f!` still compiles and is unreliable, so always use `static` |
+| Declaring an atom or `derived` value as `const` instead of `static`, then calling `get` or `set` on it | Does not compile. Printing it with `f!` stops, and says to use `static` |
 | Using an atom in another thread | Stops, and says to set it from `spawn` |
 | An empty or unclosed `{` in `f!` | Does not compile, and says how to fix it |
 | Using a plain list as a child | Does not compile, and suggests `each` |
