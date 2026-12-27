@@ -1,6 +1,7 @@
 # RustyUI API
 
-Status: final design, built in `0.1.0-alpha.2`. Exact widget signatures: `docs/architecture/interface-contract.md`.
+Status: final design, built in `0.1.0-alpha.2`. The [styling](#styling) on this page, with control sizes and the
+full theme, comes with `0.1.0-alpha.3`. Exact widget signatures: `docs/architecture/interface-contract.md`.
 
 For developers who know TypeScript and a component library such as React, and who are new to Rust or GPUI.
 
@@ -47,6 +48,7 @@ fn counter(start: i32) -> impl View {
 | `useQuery(id, fetchUser)` | `use_resource(id, fetch_user)` |
 | `atom(0)`, derived atom | `atom(\|\| 0)`, `derived(\|\| ...)` |
 | Context provider | None. Pass `State<T>`, or use an atom |
+| `style={{ padding: 16 }}`, `className` | `.padding(16)`. See [Styling](#styling) |
 
 Two bits of Rust to learn: event handlers start with `move ||`, and `*n` means "the value inside `n`".
 
@@ -231,21 +233,227 @@ Hooks may be called inside an `if`. In a loop, make each item its own widget ins
 
 ## Styling
 
-Methods on `column`, `row` and `text`. Numbers are pixels and colours are `0xRRGGBB`.
+A style is a method call. It works on `column`, `row`, `stack`, `scroll`, `list`, `text`, headings and images.
+Numbers are pixels and colours are `0xRRGGBB`. A colour method also takes a `Color`, such as one from the theme.
+An `icon` is the exception: it has only `.size()` and `.color()`.
 
 ```rust
-column(...).gap(8).padding(16).width(240).grow().center().background(0xffffff).radius(8)
-text("Hi").size(20).bold().color(0x333333)
+fn invoice(paid: bool) -> impl View {
+    column((
+        row((heading3("Invoice 42"), text("$90.00").bold()))
+            .justify(Justify::Between)
+            .align(Align::Center),
+        text("Due in 14 days").color(0x71717a),
+    ))
+    .gap(8)
+    .padding(16)
+    .width(320)
+    .border(1, 0xe4e4e7)
+    .radius(8)
+    .shadow(Shadow::Small)
+    .style_if(paid, |it| it.opacity(0.6))
+}
 ```
 
-Built-in widgets take their look from the `THEME` atom, so changing the theme is one `set`:
+### CSS to RustyUI
+
+| CSS | RustyUI |
+|---|---|
+| `display: flex; flex-direction: column` or `row` | `column(...)`, `row(...)` |
+| `gap: 8px` | `.gap(8)` |
+| `padding: 16px` | `.padding(16)` |
+| `padding: 8px 16px` | `.padding_y(8).padding_x(16)` |
+| `padding-top`, `-bottom`, `-left`, `-right` | `.padding_top(8)`, `.padding_bottom(8)`, `.padding_left(8)`, `.padding_right(8)` |
+| `margin` | None. Use `.gap()` on the parent |
+| `width`, `height` | `.width(240)`, `.height(120)`. The parent does not shrink them |
+| `min-width`, `max-width` | `.min_width(200)`, `.max_width(600)` |
+| `min-height`, `max-height` | `.min_height(100)`, `.max_height(400)` |
+| `flex: 1` | `.grow()` |
+| `border: 1px solid #e4e4e7` | `.border(1, 0xe4e4e7)` |
+| `border-top`, `-bottom`, `-left`, `-right` | `.border_top(1, color)`, `.border_bottom(1, color)`, `.border_left(1, color)`, `.border_right(1, color)` |
+| `border-radius: 8px` | `.radius(8)` |
+| `box-shadow` | `.shadow(Shadow::Small)`, `Shadow::Medium` or `Shadow::Large` |
+| `opacity: 0.5` | `.opacity(0.5)` |
+| `background` | `.background(0xffffff)` |
+| `color` | `.color(0x333333)` |
+| `align-items` | `.align(Align::Start)`, `Center`, `End`, `Stretch`. `.center()` is short for `Center` |
+| `justify-content` | `.justify(Justify::Start)`, `Center`, `End`, `Between` |
+| `flex-wrap: wrap` | `.wrap()` |
+| `font-size: 20px` | `.size(20)` |
+| `font-weight: 600` | `.weight(600)`. `.bold()` is 700 |
+| `font-style: italic` | `.italic()` |
+| `text-decoration: underline`, `line-through` | `.underline()`, `.strikethrough()` |
+| `line-clamp: 2` | `.max_lines(2)`, on text and headings |
+| `text-align: center` | `.text_align(Align::Center)` |
+| `font-family: Menlo` | `.font("Menlo")` |
+| `clsx({ done: isDone })` | `.style_if(is_done, \|it\| it.strikethrough())` |
+
+### Align and justify
+
+`align`, `justify` and `wrap` are on `column` and `row`. `justify` places children along the layout: top to
+bottom in a column, left to right in a row. `align` places them across it.
+
+| Value | `align`, across | `justify`, along |
+|---|---|---|
+| `Start` | Left of a column, top of a row | Together at the start. This is the default |
+| `Center` | In the middle | Together in the middle |
+| `End` | Right of a column, bottom of a row | Together at the end |
+| `Stretch` | From side to side. This is the default | Not a `Justify` value |
+| `Between` | Not an `Align` value | First and last at the ends, free space shared between |
+
+`justify` shows only where the layout is larger than its children.
 
 ```rust
-THEME.set(Theme::dark());
-text("Hi").color(THEME.get().primary)
+fn toolbar() -> impl View {
+    row((text("Files"), button("New"), button("Delete").danger()))
+        .gap(8)
+        .align(Align::Center)
+        .justify(Justify::End)
+}
+
+fn tags(names: Vec<String>) -> impl View {
+    row(each(names, |name| name.clone(), |name| text(name).padding_x(8)))
+        .gap(8)
+        .wrap()
+}
 ```
 
-Controls such as `button` have no size methods. Put one in a `column` with a `.width(...)` to size it.
+### Text styles
+
+```rust
+fn release_note(summary: String) -> impl View {
+    column((
+        heading2("Release notes").weight(600),
+        text("Beta").italic().underline(),
+        text(summary).max_lines(2),
+        text("$120.00").strikethrough(),
+        text("cargo run").font("Menlo").text_align(Align::Center),
+    ))
+    .gap(4)
+    .color(0x333333)
+}
+```
+
+A text style on a layout applies to the text inside it. A style on the text itself wins. A text that is longer
+than `max_lines` ends in an ellipsis, and screen readers still get all of it.
+
+### A style on a condition
+
+`style_if` applies a style only when the condition holds.
+
+```rust
+fn task_title(title: String, done: bool) -> impl View {
+    text(title).style_if(done, |it| it.strikethrough().opacity(0.6))
+}
+```
+
+### A reusable look
+
+A look used in several places is a plain function. It replaces a CSS class or a styled component.
+
+```rust
+fn panel<S: Style>(it: S) -> S {
+    let theme = THEME.get();
+    it.padding(16)
+        .radius(theme.radius)
+        .border(1, theme.border)
+        .shadow(Shadow::Small)
+}
+
+fn plan() -> impl View {
+    panel(column((text("Team plan"), button("Change"))))
+        .gap(8)
+        .padding(24) // the later call wins
+}
+```
+
+`max_lines`, `align`, `justify` and `wrap` are not `Style` methods, so set them outside such a function.
+
+### Limits
+
+- A later call wins. `.padding(16).padding_left(4)` leaves 4 on the left. `.padding_left(4).padding(16)` leaves 16,
+  because `padding` sets the left side again.
+- A box has one border colour. The last border call sets it for every side.
+- There is no margin. Use `gap`.
+- `align`, `justify` and `wrap` do nothing on `stack`, and neither does `center`. `scroll` and `list` do not have
+  `align`, `justify` or `wrap`.
+- `max_height` does not clip. What does not fit still shows. Use `scroll` to scroll it.
+- `min_width` and `min_height` have no effect on `list`. Use `width` and `height`.
+- There is no justified text. `text_align(Align::Stretch)` is the same as `Align::Start`.
+- A `font` that is not installed is replaced by another font.
+
+## Theme
+
+Built-in widgets take their look from the `THEME` atom, so changing the theme is one `set`, such as
+`THEME.set(Theme::dark())`. Change some fields and keep the rest with `..`:
+
+```rust
+fn apply_brand() {
+    THEME.set(Theme {
+        primary: Color::new(0x0f766e),
+        font: "Inter",
+        text_size: 15.,
+        radius: 10.,
+        ..Theme::light()
+    });
+}
+
+fn saved() -> impl View {
+    text("Saved").color(THEME.get().success)
+}
+```
+
+Call `apply_brand` from an event, or in `main` before the app runs.
+
+| Field | Type | Used for |
+|---|---|---|
+| `background` | `Color` | Behind everything |
+| `surface` | `Color` | Behind controls and panels |
+| `surface_hover` | `Color` | Behind a plain button or an option under the pointer |
+| `text` | `Color` | The usual text |
+| `muted_text` | `Color` | Less important text, such as a placeholder |
+| `border` | `Color` | Lines around and between things |
+| `primary` | `Color` | The main action, links and what is switched on |
+| `on_primary` | `Color` | Text on `primary` |
+| `danger` | `Color` | Actions that destroy something, and errors |
+| `on_danger` | `Color` | Text on `danger` |
+| `success` | `Color` | What went well. For your widgets; no built-in widget uses it yet |
+| `on_success` | `Color` | Text on `success` |
+| `warning` | `Color` | What needs care. For your widgets; no built-in widget uses it yet |
+| `on_warning` | `Color` | Text on `warning` |
+| `focus` | `Color` | The ring around the control that has the keyboard |
+| `radius` | `f32` | How round corners are, in pixels |
+| `font` | `&'static str` | The font of the app. An empty name means the system font |
+| `text_size` | `f32` | The size of the usual text, in pixels. Headings keep their own sizes |
+
+## Control sizes
+
+| Control | Size methods |
+|---|---|
+| `button`, `icon_button` | `.small()` is 24 pixels high, the default is 32, `.large()` is 40. `.width(120)`, `.grow()` |
+| `text_field`, `select` | `.width(240)`, `.grow()` |
+| `text_area` | `.width(240)`, `.grow()`, `.rows(5)` for the height |
+| `checkbox`, `switch`, `radio_group`, `link` | None |
+
+`.grow()` takes the free space of a row. `.hide_label()` on a field, `select`, `checkbox`, `switch` or
+`radio_group` hides the label and keeps it for screen readers.
+
+```rust
+static QUERY: Atom<String> = atom(String::new);
+
+fn search_bar() -> impl View {
+    row((
+        text_field("Search", &QUERY).hide_label().grow(),
+        button("Go").primary().small(),
+        button("Clear").large().width(120),
+    ))
+    .gap(8)
+}
+```
+
+Controls have no `Style` methods. For padding or a background around one, put it in a `column` and style that.
+
+<!-- pressable -->
 
 ## Widgets
 

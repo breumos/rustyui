@@ -1,6 +1,6 @@
 # Interface contract
 
-Rev: 3 | Updated: 2026-12-26 | Serves: `rules/alpha.md`
+Rev: 4 | Updated: 2026-12-27 | Serves: `rules/alpha.md`
 
 `docs/api.md` is the source for state, hooks, `#[widget]`, `f!`, styling and `each`/`when`. This file adds
 exact widget signatures and the layout of the code.
@@ -26,7 +26,7 @@ picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICEN
 | `state.rs` | `State`, `Atom`, `Derived`, `Bind`, `Callback`, `Read`, `Write` |
 | `hooks.rs` | `use_*`, `on_cleanup`, `spawn`, `sleep`, `Resource` |
 | `view.rs` | `View`, `AnyView`, `Children`, `IntoChildren`, `IntoText`, `each`, `when`, `raw` |
-| `style.rs` | `Style`, `Length`, `Color` |
+| `style.rs` | `Style`, `Length`, `Color`, `Align`, `Justify`, `Shadow` |
 | `theme.rs` | `Theme`, `THEME` |
 | `app.rs` | `app(name)`, window root |
 | `widgets/<file>.rs` | One file per group, listed below |
@@ -41,22 +41,22 @@ lists its methods. Apps do not need to name it, so it is not in the prelude.
 
 | File | Signature | Optional methods and behaviour |
 |---|---|---|
-| `layout.rs` | `column(children)`, `row(children)` | `Style` methods |
-| | `stack(children)` | Layers on top of each other. The last child is on top |
-| | `scroll(children)` | Vertical. `.horizontal()`, `.label(text)` for screen readers. Needs a bounded size from its parent or `Style`. The wheel moves only the innermost scroll area until that reaches its end. In something that scrolls up and down (`scroll`, `list`, `dialog`), the plain wheel passes over a horizontal one and Shift turns it sideways |
+| `layout.rs` | `column(children)`, `row(children)` | `Style` methods, `.align(Align)`, `.justify(Justify)`, `.wrap()` |
+| | `stack(children)` | Layers on top of each other. The last child is on top, and the first one sets the size. `Style` methods; `.align`, `.justify`, `.wrap` and `.center` do nothing |
+| | `scroll(children)` | Vertical. `Style` methods, no `.align`, `.justify` or `.wrap`. `.horizontal()`, `.label(text)` for screen readers. Needs a bounded size from its parent or `Style`. The wheel moves only the innermost scroll area until that reaches its end. In something that scrolls up and down (`scroll`, `list`, `dialog`), the plain wheel passes over a horizontal one and Shift turns it sideways |
 | | `spacer()` | Takes the free space |
 | | `divider()` | `.vertical()` |
-| `text.rs` | `text(text)`, `heading1..6(text)` | `Style` methods |
+| `text.rs` | `text(text)`, `heading1..6(text)` | `Style` methods, `.max_lines(usize)`: at least 1, ends in an ellipsis, screen readers get all of it |
 | `media.rs` | `image(src, description text)`, `decorative_image(src)` | `Style` methods. `src` is a file path. A web address stops with a message: not in the alpha |
-| | `icon(name)` | `.size()`, `.color()`. Hidden from screen readers. An unknown name stops and lists the valid ones |
+| | `icon(name)` | `.size(Length)`, `.color(Color)`. No other `Style` methods. Hidden from screen readers. An unknown name stops and lists the valid ones |
 | | `spinner()` | `.label(text)`, default "Loading" |
-| `button.rs` | `button(text)` | `.on_press(f)`, `.primary()`, `.danger()`. Secondary by default |
-| | `icon_button(icon name, name text)` | `.on_press(f)`, `.primary()`, `.danger()` |
+| `button.rs` | `button(text)` | `.on_press(f)`, `.primary()`, `.danger()`, `.small()`, `.large()`, `.width(Length)`, `.grow()`. Secondary by default. Heights 24, 32 (default) and 40 pixels |
+| | `icon_button(icon name, name text)` | `.on_press(f)`, `.primary()`, `.danger()`, `.small()`, `.large()`, `.width(Length)`, `.grow()` |
 | | `link(text, address)` | Opens the address if it is `http`, `https` or `mailto` (case and surrounding spaces ignored). A `mailto` address whose query has an `attach` or `attachment` key (any case, percent-encoded names too) is refused. A refused address is logged with `{:?}` and does nothing. `.on_press(f)` replaces opening |
-| `text_field.rs` | `text_field(label text, bind String)` | `.placeholder(text)`, `.password()`, `.hide_label()`, `.on_submit(f)`. The arrow keys, Page Up, Page Down, Home and End never scroll what is around a field |
-| | `text_area(label text, bind String)` | `.placeholder(text)`, `.rows(n)`, `.hide_label()` |
-| `toggle.rs` | `checkbox(label text, bind bool)`, `switch(label text, bind bool)` | |
-| `choice.rs` | `select(label text, bind T, options)` | `options` is `IntoIterator<Item = (T, text)>`. `.placeholder(text)`, `.hide_label()`. Nothing behind the open options scrolls |
+| `text_field.rs` | `text_field(label text, bind String)` | `.placeholder(text)`, `.password()`, `.hide_label()`, `.on_submit(f)`, `.width(Length)`, `.grow()`. The arrow keys, Page Up, Page Down, Home and End never scroll what is around a field |
+| | `text_area(label text, bind String)` | `.placeholder(text)`, `.rows(n)`, `.hide_label()`, `.width(Length)`, `.grow()` |
+| `toggle.rs` | `checkbox(label text, bind bool)`, `switch(label text, bind bool)` | `.hide_label()` |
+| `choice.rs` | `select(label text, bind T, options)` | `options` is `IntoIterator<Item = (T, text)>`. `.placeholder(text)`, `.hide_label()`, `.width(Length)`, `.grow()`. Nothing behind the open options scrolls |
 | | `radio_group(label text, bind T, options)` | `.hide_label()` |
 | `dialog.rs` | `dialog(bind bool, title text, children)` | Drawn over the window from wherever it is placed. Closes on Escape and on a press outside. Scrolls with the wheel and the keys, with a thin scrollbar, when it does not fit the window. Nothing behind it scrolls |
 | `feedback.rs` | `tooltip(text, child)` | Appears on hover and on keyboard focus |
@@ -67,12 +67,44 @@ lists its methods. Apps do not need to name it, so it is not in the prelude.
 Icon names: check, x, plus, minus, search, menu, settings, trash, edit, info, warning, sun, moon,
 chevron_up, chevron_down, chevron_left, chevron_right. Drawn for this project, embedded in the binary.
 
+## Style methods
+
+`Style` is implemented by `Layout` (`column`, `row`, `stack`), `Scroll`, `List`, `Text` and `Image`. Controls do not
+implement it. `Length` comes from `i32`, `f32` or `f64` pixels. `Color` comes from a `u32` as `0xRRGGBB`, or
+`Color::new(0xRRGGBB)`. Below, `n`, `width` and the like are `impl Into<Length>`, and `color` is
+`impl Into<Color>`.
+
+| Group | Methods |
+|---|---|
+| Space | `.gap(n)`, `.padding(n)`, `.padding_x(n)`, `.padding_y(n)`, `.padding_top(n)`, `.padding_bottom(n)`, `.padding_left(n)`, `.padding_right(n)` |
+| Size | `.width(n)`, `.height(n)`, `.min_width(n)`, `.max_width(n)`, `.min_height(n)`, `.max_height(n)`, `.grow()` |
+| Box | `.background(color)`, `.border(width, color)`, `.border_top(width, color)`, `.border_bottom(width, color)`, `.border_left(width, color)`, `.border_right(width, color)`, `.radius(n)`, `.shadow(Shadow)`, `.opacity(f32)` |
+| Children | `.center()` |
+| Text | `.color(color)`, `.size(n)`, `.bold()`, `.weight(u16)`, `.italic()`, `.underline()`, `.strikethrough()`, `.text_align(Align)`, `.font(name)` |
+| Condition | `.style_if(bool, \|it\| ...)` |
+
+`Align` is `Start`, `Center`, `End` or `Stretch`. `Justify` is `Start`, `Center`, `End` or `Between`. `Shadow` is
+`Small`, `Medium` or `Large`.
+
+- A later call wins over an earlier one, also `padding` over `padding_left`.
+- A box has one border colour: the last border call sets it for every side.
+- There is no margin. `gap` does that.
+- `max_height` does not clip. `opacity` is kept between 0 and 1.
+- `list` does not use `min_width` or `min_height`.
+- A look used in several places is a function `fn name<S: Style>(it: S) -> S`.
+
 ## Theme
 
-`THEME: Atom<Theme>`. `Theme::light()` (default) and `Theme::dark()`. Public `Color` fields: `background`,
-`surface`, `text`, `muted_text`, `border`, `primary`, `on_primary`, `danger`, `on_danger`, `focus`; plus
-`radius` in pixels. Colour methods accept `0xRRGGBB` or a `Color`, so `.color(THEME.get().primary)` works.
-Built-in widgets read `THEME` when drawn. The runtime also passes it to `gpui-base`.
+`THEME: Atom<Theme>`. `Theme::light()` (default) and `Theme::dark()`. `Theme` is `Copy`, and all its fields are public.
+
+| Type | Fields |
+|---|---|
+| `Color` | `background`, `surface`, `surface_hover`, `text`, `muted_text`, `border`, `primary`, `on_primary`, `danger`, `on_danger`, `success`, `on_success`, `warning`, `on_warning`, `focus` |
+| `f32`, pixels | `radius`, `text_size` |
+| `&'static str` | `font`. Empty means the system font |
+
+No built-in widget uses `success`, `on_success`, `warning` or `on_warning`. Headings keep their own sizes, whatever
+`text_size` is. Built-in widgets read `THEME` when drawn. The runtime also passes it to `gpui-base`.
 
 ## App
 

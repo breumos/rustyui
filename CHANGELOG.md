@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Layouts, text, lists and images have new styling methods: `padding_x`, `padding_y`, padding on each side, `min_width`, `max_width`, `min_height`, `max_height`, `border` and one for each side, `shadow`, `opacity`, `weight`, `italic`, `underline`, `strikethrough`, `text_align`, `font` and `style_if`.
+- `column` and `row` have `align`, `justify` and `wrap`. Text and headings have `max_lines`.
+- Buttons have `small`, `large`, `width` and `grow`. `text_field`, `text_area` and `select` have `width` and `grow`. `checkbox` and `switch` have `hide_label`.
+- `Theme` has new fields: `surface_hover`, `success`, `on_success`, `warning`, `on_warning`, `font` and `text_size`. A `Theme` written with every field must add them. One that ends in `..Theme::light()` needs no change.
+- Faster: about 30% less time when one of 1,000 items changes (76.5 ms to 53.4 ms in our benchmark).
+- A `const` atom or derived value shown in text now stops with a message that says to use `static` (issue 7).
+- `select` and `radio_group` no longer pick an option that was removed before the next drawing (issue 8).
+
 ## 0.1.0-alpha.2 (2026-12-27)
 
 - `f!` reads every escaped character in a char literal as one character, so `'\u{7d}'` works.
