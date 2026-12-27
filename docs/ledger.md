@@ -36,3 +36,4 @@ the project uses them), constraint (scope, limits).
 | U-27 | "Publish docs on Vercel" | working | active | Vercel, root directory website |
 | U-28 | "connect github repo there" | working | active | Vercel project rustyui, linked to breumos/rustyui |
 | U-29 | "i currently do not care about api changes in alpha." | constraint | active, relaxes U-05 (the API may change freely during alpha, even heavily, for speed and higher abstractions) | docs/session/state.md |
+| U-30 | "no, u do not worry about upstream. just focus here on rusty ui and no layer of workarounds." | constraint | active (work only in RustyUI; no own layout or skipping layer; GPUI work is the owner's) | docs/session/state.md |
