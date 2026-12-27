@@ -63,7 +63,7 @@ fn profile_form() -> impl View {
 | `.placeholder(text)` | An example, shown while the field is empty |
 | `.password()` | Hides what is typed |
 | `.on_submit(f)` | Runs `f` on Enter |
-| `.hide_label()` | Keeps the label for screen readers only |
+| `.hide_label()` | Hides the label. It stays the name of the control |
 | `.width(n)` | Sets the width, which a parent then does not shrink |
 | `.grow()` | Takes the free room of a row, or the width of a column. The height stays |
 | `.disabled(bool)` | Ignores the mouse and the keyboard, and Tab skips it |
@@ -74,18 +74,19 @@ fn profile_form() -> impl View {
 |---|---|
 | `.placeholder(text)` | An example, shown while the field is empty |
 | `.rows(n)` | The height in lines of text. The default is 3 |
-| `.hide_label()` | Keeps the label for screen readers only |
+| `.hide_label()` | Hides the label. It stays the name of the control |
 | `.width(n)` | Sets the width, which a parent then does not shrink |
 | `.grow()` | Takes the free room of a row, or the width of a column. The height stays |
 | `.disabled(bool)` | Ignores the mouse and the keyboard, and Tab skips it |
 
-Without `.width()`, a field is at least 200 pixels wide.
+Without `.width()` or `.grow()`, a field is at least 200 pixels wide. A growing field shrinks in a tight row.
 
-## Keyboard and screen readers
+## Keyboard and accessibility
 
 - Tab reaches the field and leaves it. In a `text_area`, Enter starts a new line and Tab moves on instead of indenting.
 - The arrow keys, Page Up, Page Down, Home and End never scroll what is around a field.
-- The label names the field, also when it is hidden. The text of a password field is not given to screen readers.
+- A field has the role of a text input, multiline or password, with the label as its name, also when the label is hidden.
+- The value and the placeholder go with it. The value of a password field does not.
 
 ## Limits
 

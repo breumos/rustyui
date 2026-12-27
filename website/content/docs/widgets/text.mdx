@@ -47,10 +47,10 @@ Headings are bold. Choose the level by the outline of the page, and change the l
 | `.max_lines(n)` | Shows at most `n` lines, and at least one. A longer text ends in an ellipsis |
 | Style methods | `.size()`, `.bold()`, `.color()`, `.padding()` and the rest of [Styling](/docs/styling) |
 
-## Screen readers
+## Accessibility
 
-- A heading is announced with its level.
-- A text cut by `.max_lines()` is still read in full.
+- A heading has the role heading, its level, and its text as its name.
+- A text cut by `.max_lines()` keeps its full text as its name.
 
 ## Limits
 

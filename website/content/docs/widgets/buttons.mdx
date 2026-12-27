@@ -48,11 +48,11 @@ The default height is 32 pixels. A theme `text_size` above 14 makes all three he
 | `.on_press(f)` | Runs `f` instead of opening the address |
 | `.disabled(bool)` | Ignores the mouse and the keyboard, and Tab skips it |
 
-## Keyboard and screen readers
+## Keyboard and accessibility
 
 - Tab reaches each one. Enter or Space presses it.
-- A button is announced by its text, and an icon button by its name.
-- A link is announced as a link.
+- A `button` has the role button, with its text as the name. An `icon_button` has the role button and the name you gave.
+- A `link` has the role link, with its text as the name.
 
 An icon button shows no text on screen. To explain it, wrap it in a [`tooltip`](/docs/widgets/overlays).
 

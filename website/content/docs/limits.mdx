@@ -33,8 +33,8 @@ data, use [`list`](/docs/widgets/lists), which draws only the visible rows.
 
 - A later call wins. `.padding(16).padding_left(4)` leaves 4 on the left. The other order leaves 16.
 - A box has one border color. The last border call sets it for every side.
-- `align`, `justify`, `wrap` and `center` do nothing on `stack`. `scroll` and `list` have no `align`, `justify`
-  or `wrap`.
+- `align`, `justify`, `wrap`, `center` and `gap` do nothing on `stack`. `scroll` and `list` have no `align`,
+  `justify` or `wrap`.
 - `max_height` does not clip. What does not fit still shows. Use `scroll`.
 - In a row without enough room, a text can break inside a word. Give the row more room, or use `wrap`.
 - Inside `tooltip`, `grow` reaches the row only from a control written directly in it.
@@ -51,6 +51,7 @@ data, use [`list`](/docs/widgets/lists), which draws only the visible rows.
 - A `link` opens only `http`, `https` and `mailto` addresses, and refuses a `mailto` address that attaches a
   file.
 - Do not put a control inside `pressable`.
+- A tooltip's text is not the description of its control. It is on an unnamed group around the control.
 
 ### Code
 
@@ -80,3 +81,15 @@ data, use [`list`](/docs/widgets/lists), which draws only the visible rows.
 | Leaving `#[widget]` off a function with state and using it twice | Add `#[widget]` |
 | Using an atom in another thread | Set it from `spawn` |
 | Showing a `const` atom with `f!` | Use `static` |
+
+### Not caught
+
+These compile and give no message.
+
+| Mistake | What happens |
+|---|---|
+| `use_effect` or `use_resource` reads an atom or state whose value is not in its input | It does not run again when the value changes |
+| Passing a state handle, not its value, as the input of `use_effect` or `use_resource` | It runs once, or loads once |
+| `.gap()`, `.align()`, `.justify()`, `.wrap()` or `.center()` on a `stack` | Nothing changes |
+| A `list` or `scroll` without `.label()` | Tab can stop at it, and it has no name |
+| Using an atom from a thread that your test starts | It changes a copy |

@@ -48,15 +48,15 @@ The icon names are `check`, `x`, `plus`, `minus`, `search`, `menu`, `settings`, 
 
 | Method | What it does |
 |---|---|
-| `.label(text)` | What is loading, for screen readers. The default is "Loading" |
+| `.label(text)` | The name of the spinner: what is loading. The default is "Loading" |
 
 The spinner has the colour of the text around it. When the system asks for reduced motion, it stands still.
 
-## Screen readers
+## Accessibility
 
-- An `image` is announced with its description.
-- A `decorative_image` and an `icon` are skipped. Put a text next to an icon that means something, or use [`icon_button`](/docs/widgets/buttons).
-- A `spinner` is announced as progress, with its label.
+- An `image` has the role image, with the description as its name.
+- A `decorative_image` and an `icon` add nothing to the accessibility tree. Put a text next to an icon that means something, or use [`icon_button`](/docs/widgets/buttons).
+- A `spinner` has the role progress indicator, with its label as the name.
 
 ## Limits
 

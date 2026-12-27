@@ -25,8 +25,7 @@ fn room(name: String) -> impl View {
 The clean-up runs before the next run, when the widget is removed, and when the `if` around the effect turns
 false.
 
-The effect cannot capture variables. Everything it needs comes through `input`, so a forgotten dependency is a
-compile error:
+The effect cannot capture variables, so a forgotten variable does not compile:
 
 ```rust,ignore
 use_effect((), |()| println!("{name}")); // does not compile: `name` is captured
@@ -36,7 +35,8 @@ Keep these rules in mind:
 
 - Pass values, not handles. `use_effect(count.get(), ...)` runs again when the number changes.
   `use_effect(count, ...)` passes the handle, which stays the same, so it runs once.
-- A state or atom that the effect reads does not make it run again. Only `input` does.
+- A state or atom that the effect reads does not make it run again. Only `input` does. Nothing warns you: an atom
+  is a `static`, so `use_effect((), |()| println!("{USER}"))` compiles and does not run again when `USER` changes.
 - To run once, pass `()`.
 - To depend on several values, pass a tuple such as `(a, b)`.
 
@@ -139,8 +139,18 @@ fn tick() {
         tick();
     });
 }
+
+#[widget]
+fn clock() -> impl View {
+    use_effect((), |()| tick());
+    text(f!("{SECONDS} seconds"))
+}
 # fn main() {}
 ```
+
+Start such a chain once, from an effect in a widget that stays on screen, as `clock` does. A call in the body of a
+widget starts one more chain each time the widget is drawn, and a call before `app(...).run` stops with "no app is
+running".
 
 `sleep` waits inside async work.
 

@@ -4,7 +4,7 @@ description: RustyUI is a way to build desktop apps in Rust with a widget API th
 ---
 
 RustyUI builds desktop apps in Rust. You write widgets as functions, keep state in handles and atoms, and style
-with method calls. It is built on [GPUI](https://crates.io/crates/gpui), and your app code never touches GPUI.
+with method calls. It is built on [GPUI](https://crates.io/crates/gpui), and your app code does not touch GPUI unless you use `raw`.
 
 These pages are for developers who know TypeScript and React and are new to Rust or GPUI.
 
@@ -50,7 +50,8 @@ If you know React, you can read it already:
 - `use_state` holds the state of a widget and its children. An `atom` holds state for the whole app.
 - A widget that reads a value is drawn again when the value changes.
 - There is no provider, no context argument, no element ID and no dependency list.
-- Many mistakes do not compile. The others stop with a message that says what to do.
+- Many mistakes do not compile, and many others stop with a message that says what to do. Some are
+  [not caught](/docs/limits#not-caught).
 
 ## Start here
 

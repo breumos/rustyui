@@ -5,7 +5,7 @@ description: Reference for column, row, stack, scroll, spacer, divider and raw.
 
 These widgets place other widgets. [Layout](/docs/layout) explains how they decide positions and sizes.
 
-<Shot name="layout" alt="A row with gaps, a spacer, dividers, a stack and scrolling lists" />
+<Shot name="layout" alt="A header with two buttons over a divider, three cards in a row, and a list that scrolls" />
 
 ```rust,no_run
 # use rustyui::prelude::*;
@@ -41,7 +41,7 @@ In a `stack`, the first child sets the size and the last one is on top. A press 
 | Method | What it does |
 |---|---|
 | `.horizontal()` | Places the children side by side and scrolls sideways |
-| `.label(text)` | Names the area for screen readers |
+| `.label(text)` | The name of the area in the accessibility tree |
 | Style methods | See [Styling](/docs/styling). The padding and the gap scroll with the content |
 
 ```rust,no_run
@@ -56,7 +56,7 @@ fn cards() -> impl View {
 ```
 
 - When the content does not fit, the arrow keys, Page Up, Page Down, Home and End scroll it, except while a text field in it has the keyboard.
-- Tab stops at a `scroll` only if nothing inside takes the keyboard.
+- Tab stops at a `scroll` only if nothing inside takes the keyboard. Name it with `.label()`, or that stop has no name.
 - The wheel moves the innermost scroll area until that reaches its end.
 - A horizontal scroll inside something that scrolls up and down ignores the plain wheel. Hold Shift to move it sideways.
 
@@ -84,6 +84,6 @@ It has no methods.
 
 ## Limits
 
-- `.align()`, `.justify()`, `.wrap()` and `.center()` do nothing on a `stack`.
+- `.align()`, `.justify()`, `.wrap()`, `.center()` and `.gap()` do nothing on a `stack`.
 - `scroll` and [`list`](/docs/widgets/lists) have no `.align()`, `.justify()` or `.wrap()`.
 - `spacer` and `divider` have no style methods.

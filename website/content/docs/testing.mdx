@@ -69,7 +69,7 @@ Each action waits until the screen has settled.
 | Call | What it gives |
 |---|---|
 | `sees(text)` | Whether this exact text shows |
-| `get(name)` | The entry that screen readers find. Fails the test if there is none |
+| `get(name)` | The entry with this name in the accessibility tree. Fails the test if there is none |
 | `find(name)` | The same, as an `Option` |
 | `tree()` | Every entry, in reading order |
 | `focused_name()` | The name of what has the keyboard |

@@ -69,13 +69,13 @@ on a `const` atom does not compile. Showing one with `f!` compiles, but stops wi
 
 ## Which one
 
-| The value is used by | Use | Closest in React and Jotai |
+| The value is used by | Use | Closest in React, Jotai and TanStack Query |
 |---|---|---|
 | One widget | `use_state` | `useState` |
 | A widget and its children | `use_state`, passed as a prop | Lifting state up |
 | Distant parts of the app: theme, user, cart | `atom` | `atom` |
 | Something calculated from atoms | `derived` | A derived atom |
-| Something loaded | [`use_resource`](/docs/effects-and-data) | `useQuery` |
+| Something loaded | [`use_resource`](/docs/effects-and-data) | `useQuery` from TanStack Query |
 
 The [theme](/docs/theme) is an atom too. It is called `THEME`.
 

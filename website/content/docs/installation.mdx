@@ -3,20 +3,26 @@ title: Installation
 description: Set up Rust and the system packages, then add RustyUI to your project as a path dependency.
 ---
 
-## Install Rust
+## Install the tools
 
-Install Rust with [rustup](https://rustup.rs). RustyUI is built with Rust 1.100.0.
-
-## Install the system packages
+You need Git, Rust and the system packages. RustyUI is built with Rust 1.100.0.
 
 <Tabs items={['Ubuntu', 'macOS', 'Windows']}>
 <Tab value="Ubuntu">
 
-Install the packages that the build needs:
+Install Git, curl and the packages that the build needs:
 
 ```bash
-sudo apt-get install build-essential pkg-config libfontconfig-dev \
+sudo apt-get update
+sudo apt-get install git curl build-essential pkg-config libfontconfig-dev \
     libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+```
+
+Install Rust with [rustup](https://rustup.rs), then load it into this terminal:
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
 ```
 
 A window also needs a graphics driver. Most desktops have one. If no window opens, install the Vulkan driver:
@@ -28,13 +34,25 @@ sudo apt-get install libvulkan1 mesa-vulkan-drivers
 </Tab>
 <Tab value="macOS">
 
-Install Xcode from the App Store. Open Xcode once so that it finishes its setup.
+Install Xcode from the App Store. Open it once so that it finishes its setup. Xcode brings Git with it.
+
+Install Rust with [rustup](https://rustup.rs), then load it into this terminal:
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
+```
 
 </Tab>
 <Tab value="Windows">
 
-Install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with
-"Desktop development with C++".
+Install these three:
+
+1. [Git](https://git-scm.com/downloads/win).
+2. The [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with "Desktop development with C++".
+3. Rust, with the installer from [rustup.rs](https://rustup.rs).
+
+Then open a new terminal.
 
 </Tab>
 </Tabs>

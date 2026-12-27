@@ -5,7 +5,7 @@ description: Show long data with list, and switch between panels with tabs.
 
 `list` draws long data. `tabs` shows one of several panels.
 
-<Shot name="lists" alt="A long list with a button in each row, next to tabs" />
+<Shot name="lists" alt="Tabs, with a long list in the open one and a button in each row" />
 
 ```rust,no_run
 # use rustyui::prelude::*;
@@ -36,8 +36,10 @@ The key tells items apart, as `key` does in React. Items with the same key are a
 
 | Method | What it does |
 |---|---|
-| `.label(text)` | Names the list for screen readers |
+| `.label(text)` | The name of the list |
 | Style methods | See [Styling](/docs/styling). `.gap()` adds space between rows |
+
+Name the list with `.label()`. Without it, Tab stops at a list with no name.
 
 Give a list a `.height()`, or put it in a column that has a height, where it takes the free space. Where nothing bounds it, it is 120 pixels high, or its `.max_height()` if that is less. `.min_height()` replaces the 120 pixels.
 
@@ -47,7 +49,7 @@ A row's own `use_state` is dropped when the row scrolls out of view, and starts 
 
 ## tabs
 
-`tabs(name, selected, tabs)` takes a name for screen readers and the position of the open tab. `tab(text, panel)` makes one tab. Pass up to 12 tabs in parentheses, or a `Vec` of them.
+`tabs(name, selected, tabs)` takes a name for the set of tabs and the position of the open tab. `tab(text, panel)` makes one tab. Pass up to 12 tabs in parentheses, or a `Vec` of them.
 
 ```rust,no_run
 # use rustyui::prelude::*;
@@ -76,14 +78,14 @@ fn preferences() -> impl View {
 
 Only the open panel is built, and it starts again each time you open it. In the example above, `name` lives outside the panel, so the typed text stays. A position past the end shows the last tab and leaves the value as it is.
 
-## Keyboard and screen readers
+## Keyboard and accessibility
 
 | Widget | Keys |
 |---|---|
 | `list` | The arrow keys, Page Up, Page Down, Home and End scroll it, when it or a control in a row has the keyboard. A control keeps the keys it uses. Tab goes on to the next row, also one that is out of view |
 | `tabs` | Tab reaches the open tab. Left, Right, Home and End open another one |
 
-Screen readers hear the name of a list from `.label()`, and the name of the tabs and which tab is open.
+A `list` has the role list and the name from `.label()`. `tabs` is a tab list with your name. The open tab is selected, and its panel has the text of the tab as its name.
 
 ## Limits
 

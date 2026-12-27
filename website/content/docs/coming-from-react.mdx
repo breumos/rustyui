@@ -5,7 +5,7 @@ description: The React ideas you know, shown in TSX and in Rust, and what RustyU
 
 ## At a glance
 
-| React and Jotai | RustyUI |
+| React, Jotai and TanStack Query | RustyUI |
 |---|---|
 | `function Card({ title })` | `#[widget] fn card(title: String)` |
 | `<Card title="Hi" />` | `card("Hi")` |
@@ -18,7 +18,7 @@ description: The React ideas you know, shown in TSX and in Rust, and what RustyU
 | `items.map(i => <Row key={i.id} />)` | `each(items, \|i\| i.id, \|i\| row_view(i))` |
 | `useMemo(() => f(x), [x])` | `use_memo(x, \|x\| f(x))` |
 | `useEffect(() => { ...; return stop }, [x])` | `use_effect(x, \|x\| { ...; on_cleanup(stop) })` |
-| `useQuery(id, fetchUser)` | `use_resource(id, fetch_user)` |
+| `useQuery({ queryKey: ['user', id], queryFn: () => fetchUser(id) })` | `use_resource(id, fetch_user)` |
 | `atom(0)`, derived atom | `atom(\|\| 0)`, `derived(\|\| ...)` |
 | Context provider | None. Pass `State<T>`, or use an atom |
 | `style={{ padding: 16 }}`, `className` | `.padding(16)` |
@@ -121,8 +121,9 @@ fn chat_room(room: String) -> impl View {
 # fn main() {}
 ```
 
-The first argument takes the place of the dependency list. The function after it cannot capture variables, so
-you cannot forget a dependency. See [Effects and data](/docs/effects-and-data).
+The first argument takes the place of the dependency list. The function after it cannot capture variables, so a
+forgotten variable does not compile. An atom that it reads does not make it run again: pass its value in the first
+argument. See [Effects and data](/docs/effects-and-data).
 
 ## State for the whole app
 

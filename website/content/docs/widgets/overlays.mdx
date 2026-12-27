@@ -55,15 +55,17 @@ A dialog has no methods. It is 400 pixels wide, or less in a small window. When 
 
 At most three messages show at once, and a new one pushes out the oldest. Messages show above dialogs.
 
-## Keyboard and screen readers
+## Keyboard and accessibility
 
 | Widget | Behaviour |
 |---|---|
 | `dialog` | The keyboard moves to its first control and stays inside. Escape, or a press outside, sets `open` to false. Enter goes to the focused control and does not close the dialog. On close, the keyboard goes back to where it was |
 | `tooltip` | Shows on keyboard focus. Escape hides it, and in a dialog a second Escape closes the dialog. Pressing the control hides it too |
-| `toast`, `toast_error` | Screen readers announce the message. An error interrupts what is being read |
+| `toast`, `toast_error` | A message is marked as a live region, and an error as an assertive one |
 
-A dialog is announced by its title, and a tooltip's text is the description of its control. A tooltip does not replace the name of a control.
+A tooltip's text is the description of a group around the control, not of the control itself. The control has no description, so do not put anything in a tooltip that a person must know, and give the control a name of its own.
+
+A `dialog` has the role dialog, with the title as its name. How a screen reader treats any of this is [not tested](/docs/limits).
 
 ## Limits
 

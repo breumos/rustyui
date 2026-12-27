@@ -207,7 +207,7 @@ button("Save").on_press(move || spawn(async move {
 ```
 
 `use_memo`, `use_effect` and `use_resource` take a function that cannot capture variables. Everything it
-needs goes through the first argument, so a forgotten variable is a compile error rather than stale data.
+needs goes through the first argument, so a forgotten variable is a compile error.
 
 An atom needs no variable, so it can be read inside. `use_memo` follows the atoms and state it reads.
 `use_effect` and `use_resource` do not: pass a value as the first argument to run again when it changes.
@@ -337,7 +337,7 @@ fn release_note(summary: String) -> impl View {
 ```
 
 A text style on a layout applies to the text inside it. A style on the text itself wins. A text that is longer
-than `max_lines` ends in an ellipsis, and screen readers still get all of it.
+than `max_lines` ends in an ellipsis, and the accessibility tree keeps all of it.
 
 ### A style on a condition
 
@@ -377,7 +377,7 @@ fn plan() -> impl View {
   because `padding` sets the left side again.
 - A box has one border colour. The last border call sets it for every side.
 - There is no margin. Use `gap`.
-- `align`, `justify` and `wrap` do nothing on `stack`, and neither does `center`. `scroll` and `list` do not have
+- `align`, `justify`, `wrap`, `center` and `gap` do nothing on `stack`. `scroll` and `list` do not have
   `align`, `justify` or `wrap`.
 - `max_height` does not clip. What does not fit still shows. Use `scroll` to scroll it.
 - In a row without enough room, a text can break inside a word. Give the row more room, or use `wrap`.
@@ -411,9 +411,9 @@ Call `apply_brand` from an event, or in `main` before the app runs.
 
 | Field | Type | Used for |
 |---|---|---|
-| `background` | `Color` | Behind everything |
-| `surface` | `Color` | Behind controls and panels |
-| `surface_hover` | `Color` | Behind a secondary button, an icon button or a tab under the pointer. Where `text` on it has a contrast under 4.5 to 1, a tint of `text` takes its place |
+| `background` | `Color` | Behind the page, fields, selects, dialogs, tooltips and messages |
+| `surface` | `Color` | Behind secondary buttons and disabled buttons and fields, and under the pointer on checkboxes, switches, radio buttons and selects |
+| `surface_hover` | `Color` | Behind a secondary button, an icon button or a tab under the pointer. Where `text` on it has a contrast under 4.5 to 1, a tint of `text` takes its place. A dark theme built from `Theme::light()` must also set a dark `surface`, or a secondary button shows light text on light |
 | `text` | `Color` | The usual text |
 | `muted_text` | `Color` | Less important text, such as a placeholder |
 | `border` | `Color` | Lines around and between things |
@@ -446,8 +446,8 @@ a wrapped label grows to show every line.
 
 Those heights are for a `text_size` of 14 or less. A larger `text_size` in the theme makes controls taller in step.
 
-`.hide_label()` on a field, `select`, `checkbox`, `switch` or `radio_group` hides the label and keeps it for screen
-readers.
+`.hide_label()` on a field, `select`, `checkbox`, `switch` or `radio_group` hides the label and keeps it as the name of
+the control.
 
 ```rust
 static QUERY: Atom<String> = atom(String::new);
@@ -497,7 +497,7 @@ fn invoice_card(number: u32, due: String, #[prop] on_open: Callback) -> impl Vie
 ```
 
 - Tab reaches it. Enter or Space presses it.
-- Screen readers say the name. The content is not announced separately, so put what matters in the name.
+- It has the role button and the name you gave. The content is marked as hidden, so put what matters in the name.
 - Do not put a control inside, such as a button or a field.
 - `hover` and `pressed` change only `background`, `color`, `border_color`, `shadow` and `opacity`, so nothing moves.
   Any other method there does not compile.
@@ -509,7 +509,8 @@ fn invoice_card(number: u32, due: String, #[prop] on_open: Callback) -> impl Vie
 
 ## Widgets
 
-A widget that a user can operate requires a name for screen readers.
+A widget that a user can operate takes a name, and leaving it out does not compile. `list` and `scroll` are the
+exception: name them with `.label()`.
 
 | Group | Widgets |
 |---|---|
@@ -521,7 +522,7 @@ A widget that a user can operate requires a name for screen readers.
 | Data | `list(items, key, view)`, which draws only visible rows; `tabs` |
 | Escape hatch | `raw(gpui_element)` |
 
-`heading1` to `heading6` are bold, at 32, 28, 24, 20, 18 and 16 pixels. Screen readers announce the level, so
+`heading1` to `heading6` are bold, at 32, 28, 24, 20, 18 and 16 pixels. The level goes into the accessibility tree, so
 choose the number by the page outline and change the look with `.size()`: `heading2("Billing").size(20)`.
 
 A `link` opens only `http`, `https` and `mailto` addresses, whatever the case or the spaces around them. Any
@@ -529,8 +530,8 @@ other address is logged and does nothing, because it is often data from someone 
 program. A `mailto` address with an `attach` or `attachment` key in its query is refused too, because some mail
 clients attach the file it names. `.on_press(f)` replaces the opening, so the app decides what to do with any other address.
 
-`each` draws every item. `list` is for long data. `scroll` and `list` take `.label("Log")`, which names the area for
-screen readers.
+`each` draws every item. `list` is for long data. `scroll` and `list` take `.label("Log")`, which names the area in
+the accessibility tree.
 
 ## A whole app
 
@@ -632,7 +633,7 @@ props change. That stays inside the framework, and app code does not change.
 | No context argument | `count.get(cx)` | Less to write and learn. The cost is that a write during drawing fails when run, not when compiled |
 | `f!("...")` for text with values | `format!`, or rewriting every string inside a widget | `format!` accepts only plain names between braces. Rewriting strings would hide the `f!`, but the same text would print its braces outside a widget |
 | State and atoms only | Also a provider | One idea less. It can be added later without breaking apps |
-| Dependencies as arguments | A dependency list | Forgetting a variable is impossible |
+| Dependencies as arguments | A dependency list | A captured variable does not compile. An atom that is read inside is not checked |
 
 ## Status
 

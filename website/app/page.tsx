@@ -10,7 +10,7 @@ import { atoms, counter, reactLike } from '@/lib/examples';
 import { site } from '@/lib/site';
 
 const plannerAlt =
-  'A week planner built with RustyUI: projects on the left, five days and their tasks in the middle, the open task on the right.';
+  'A week planner built with RustyUI: projects on the left, five days above the tasks of Tuesday in the middle, the open task on the right.';
 
 const button = 'rounded-md px-4 py-2 text-sm font-semibold transition-colors';
 
@@ -69,13 +69,14 @@ export default function Home() {
           <Feature title="Accessible widgets">
             <p>
               Buttons, inputs, dialogs, tabs and long lists are ready to use. A widget that a user can operate takes a
-              name for screen readers, and works with the keyboard. Tests check the accessibility tree that GPUI
+              name for screen readers (on a list or a scroll area you add it with <Mono>.label()</Mono>), and works with
+              the keyboard. Tests check the accessibility tree that GPUI
               produces. Real screen readers are not tested yet.
             </p>
           </Feature>
           <Feature title="One codebase for Linux, macOS and Windows">
             <p>
-              Your app code does not need GPUI, which draws the window. So far it is tested on Linux only. CI compiles
+              Your app code does not need GPUI, which draws the window, unless you use <Mono>raw</Mono>. So far it is tested on Linux only. CI compiles
               and tests it on macOS and Windows, but nobody has opened a window there yet.
             </p>
           </Feature>

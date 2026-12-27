@@ -1,7 +1,7 @@
 # RustyUI
 
 Desktop apps in Rust, with a widget API that feels familiar after React. It is built on
-[GPUI](https://crates.io/crates/gpui), but your app code only uses RustyUI.
+[GPUI](https://crates.io/crates/gpui), but your app code does not touch GPUI unless you use `raw`.
 
 ![A week planner built with RustyUI. Projects are on the left. In the middle, five days show how full they are above the tasks of Tuesday, grouped into in progress, to do and done. On the right is the open task, with its day, time, steps and notes.](docs/images/planner-light.png)
 
@@ -26,13 +26,19 @@ with `cargo run --example planner`.
 
 ## Set up Ubuntu
 
-Install Rust with [rustup](https://rustup.rs). RustyUI is built with Rust 1.100.0.
-
-Install the packages that the build needs:
+Install Git, curl and the packages that the build needs:
 
 ```sh
-sudo apt-get install build-essential pkg-config libfontconfig-dev \
+sudo apt-get update
+sudo apt-get install git curl build-essential pkg-config libfontconfig-dev \
 	libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+```
+
+Install Rust with [rustup](https://rustup.rs), then load it into this terminal. RustyUI is built with Rust 1.100.0.
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
 ```
 
 A window also needs a graphics driver. Most desktops have one. If no window opens, install the
@@ -46,10 +52,11 @@ sudo apt-get install libvulkan1 mesa-vulkan-drivers
 
 CI builds and tests RustyUI on both, but nobody has followed these steps by hand yet.
 
-- **macOS:** install Rust with [rustup](https://rustup.rs), and Xcode from the App Store. Open Xcode once so that it
-  finishes its setup.
-- **Windows:** install Rust with [rustup](https://rustup.rs), and the
-  [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with "Desktop development with C++".
+- **macOS:** install Xcode from the App Store, and open it once so that it finishes its setup. It brings Git with it.
+  Then install Rust with the `curl` command above.
+- **Windows:** install [Git](https://git-scm.com/downloads/win), the
+  [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with "Desktop development with C++", and
+  Rust with the installer from [rustup.rs](https://rustup.rs).
 
 ## Run the examples
 

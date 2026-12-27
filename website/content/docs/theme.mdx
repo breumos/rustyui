@@ -5,7 +5,7 @@ description: Change the colours, font, text size and corner size of the whole ap
 
 The built-in widgets take their look from `THEME`, an [atom](/docs/atoms) that holds a `Theme`. Set it, and every built-in widget follows. There is no provider to wrap around your app.
 
-<Shot name="theme" alt="Built-in widgets drawn with the theme" />
+<Shot name="theme" alt="Built-in widgets drawn with an app's own green theme" />
 
 ## Light and dark
 
@@ -79,8 +79,8 @@ To reuse a look that reads the theme, write a [style function](/docs/styling).
 
 | Field | Light | Dark | Used for |
 |---|---|---|---|
-| `background` | `0xffffff` | `0x18181b` | Behind everything |
-| `surface` | `0xf4f4f5` | `0x27272a` | Behind controls and panels |
+| `background` | `0xffffff` | `0x18181b` | Behind the page, fields, selects, dialogs, tooltips and messages |
+| `surface` | `0xf4f4f5` | `0x27272a` | Behind secondary buttons and disabled buttons and fields, and under the pointer on checkboxes, switches, radio buttons and selects |
 | `surface_hover` | `0xe2e2e4` | `0x37373a` | Behind a secondary button, an icon button or a tab under the pointer |
 | `text` | `0x18181b` | `0xf4f4f5` | The usual text |
 | `muted_text` | `0x5b5b66` | `0xb4b4bd` | Less important text, such as a placeholder |
@@ -104,5 +104,6 @@ To reuse a look that reads the theme, write a [style function](/docs/styling).
 - A `text_size` above 14 makes controls taller in step. A smaller one does not make them shorter.
 - Headings keep their own sizes, whatever `text_size` is.
 - No built-in widget uses `success`, `on_success`, `warning` or `on_warning`. They are for your widgets.
-- Where `text` on `surface_hover` has a contrast under 4.5 to 1, buttons and tabs use a light tint of `text` under the pointer instead. A dark theme built from `Theme::light()` therefore stays readable there.
+- Where `text` on `surface_hover` has a contrast under 4.5 to 1, buttons and tabs use a light tint of `text` under the pointer instead.
+- A dark theme built from `Theme::light()` must also set a dark `surface`. Otherwise a secondary button shows light text on a light background.
 - The lines around controls are drawn darker or lighter than `border`, as a mix of `border` and `muted_text`.

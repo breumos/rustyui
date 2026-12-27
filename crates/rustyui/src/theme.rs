@@ -15,7 +15,7 @@ pub static THEME: Atom<Theme> = atom(Theme::light);
 pub struct Theme {
     /// Behind everything.
     pub background: Color,
-    /// Behind controls and panels.
+    /// Behind secondary buttons and disabled controls.
     pub surface: Color,
     /// Behind a secondary or plain button under the pointer. Where `text` on it has a contrast
     /// under 4.5 to 1, a tint of `text` takes its place.
