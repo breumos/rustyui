@@ -4,7 +4,7 @@ use super::{
     cover::cover,
     media::svg_icon,
     shared::{
-        CONTROL_HEIGHT, click_away, field, field_box, fit, focus_ring, keep_scroll_keys, mark,
+        click_away, control_height, field, field_box, fit, focus_ring, keep_scroll_keys, mark,
         marked, native, panel, ring_if, scroll_bar, tints, use_native, visual_text,
     },
     text_field::Extent,
@@ -81,7 +81,7 @@ impl<T> Select<T> {
         self
     }
 
-    /// Takes the free space of the parent.
+    /// Takes the free room of a row, or the width of a column. The height stays.
     pub fn grow(mut self) -> Self {
         self.extent.grow = true;
         self
@@ -257,7 +257,8 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
         let button = opening(button, disabled, &opener, show.clone(), window);
 
         // The list goes below the button, or above it where only that side has room for it.
-        let wanted = (options.len() as f32 * CONTROL_HEIGHT + 2. * GAP + 2.).min(LIST_HEIGHT);
+        let wanted =
+            (options.len() as f32 * control_height(THEME.get()) + 2. * GAP + 2.).min(LIST_HEIGHT);
         let below = f32::from(window.viewport_size().height - bounds.bottom()) - GAP - EDGE;
         let above = f32::from(bounds.top()) - GAP - EDGE;
         let upwards = below < wanted && above > below;
@@ -277,7 +278,7 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
             };
             let rows = option_rows(&options, chosen, &opener, &choose);
             let list = keyed_list(label.clone(), options, &opener, typed, choose)
-                .max_h(px((room - 2. * GAP - 2.).max(CONTROL_HEIGHT)))
+                .max_h(px((room - 2. * GAP - 2.).max(control_height(THEME.get()))))
                 .children(rows);
             drop_down(list, &opener, bounds.size.width, window)
         });
@@ -388,7 +389,7 @@ fn option_rows<T>(
             .flex_none()
             .items_center()
             .gap(px(8.))
-            .h(px(CONTROL_HEIGHT))
+            .h(px(control_height(theme)))
             .px(px(8.))
             .rounded(px(theme.radius))
             .cursor_pointer()

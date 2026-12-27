@@ -9,8 +9,8 @@ use crate::{
 };
 use gpui::{
     AnyElement, App, Bounds, DefiniteLength, Div, Element, ElementId, EntityId, FocusHandle,
-    GlobalElementId, InspectorElementId, InteractiveElement, KeyDownEvent, Keystroke, LayoutId,
-    ParentElement, Pixels, Role, ScrollHandle, Stateful, StatefulInteractiveElement,
+    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, KeyDownEvent, Keystroke,
+    LayoutId, ParentElement, Pixels, Role, ScrollHandle, Stateful, StatefulInteractiveElement,
     StyleRefinement, Styled, Window, canvas, div, point, px,
 };
 use gpui_base::{A11yDisabledExt, ScrollbarAxis};
@@ -25,6 +25,8 @@ pub(super) const LINE: f32 = 40.;
 thread_local! {
     /// Whether what is being laid out is in a scroll that goes up and down.
     static IN_VERTICAL: Cell<bool> = const { Cell::new(false) };
+    /// Whether what is being laid out stands side by side with its siblings.
+    static IN_ROW: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Places children below each other.
@@ -117,6 +119,7 @@ impl View for Layout {
         // A background shows the whole box.
         let filled = self.frame.style().background.is_some();
         let children = self.children.into_elements();
+        let in_row = matches!(self.arrangement, Arrangement::Row);
         let element = match self.arrangement {
             Arrangement::Column | Arrangement::Row => self.frame.children(children),
             Arrangement::Stack => {
@@ -133,7 +136,7 @@ impl View for Layout {
                     .child(div().relative().size_full().children(layers))
             }
         };
-        covered_if(filled, element)
+        covered_if(filled, along(in_row, element))
     }
 }
 
@@ -276,7 +279,7 @@ fn scrolling(
     let frame = frame.a11y_disabled(false);
     let frame = covered_if(filled, frame);
     if horizontal {
-        frame
+        raw(along(true, frame.0))
     } else {
         raw(Vertical(frame.0))
     }
@@ -450,8 +453,10 @@ impl Element for Vertical {
         cx: &mut App,
     ) -> (LayoutId, ()) {
         let outer = IN_VERTICAL.replace(true);
+        let outer_row = IN_ROW.replace(false);
         let layout = self.0.request_layout(window, cx);
         IN_VERTICAL.set(outer);
+        IN_ROW.set(outer_row);
         (layout, ())
     }
 
@@ -478,6 +483,86 @@ impl Element for Vertical {
         cx: &mut App,
     ) {
         self.0.paint(window, cx);
+    }
+}
+
+/// Lays out `child` as standing in a row, or not.
+pub(super) fn along(row: bool, child: impl IntoElement + 'static) -> Along {
+    Along(Some(Box::new(move |_| (row, child.into_any_element()))))
+}
+
+/// A control with `.grow()`. In a row it takes the free room. Elsewhere it takes only the width, if
+/// it has none of its own, so that it keeps its height.
+pub(super) fn grown(control: impl Styled + IntoElement + 'static, own_width: bool) -> Along {
+    Along(Some(Box::new(move |in_row| {
+        let control = if in_row {
+            control.flex_1()
+        } else if own_width {
+            control
+        } else {
+            control.w_full()
+        };
+        (in_row, control.into_any_element())
+    })))
+}
+
+/// Told whether it stands in a row, gives whether its child does, and the child.
+type Arrange = Box<dyn FnOnce(bool) -> (bool, AnyElement)>;
+
+/// An element that is made while it is laid out, when it is known what it stands in.
+pub(super) struct Along(Option<Arrange>);
+
+impl Element for Along {
+    type RequestLayoutState = AnyElement;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, AnyElement) {
+        let outer = IN_ROW.get();
+        let make = self.0.take().expect("an element is laid out once");
+        let (row, mut child) = make(outer);
+        IN_ROW.set(row);
+        let layout = child.request_layout(window, cx);
+        IN_ROW.set(outer);
+        (layout, child)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        child: &mut AnyElement,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        child: &mut AnyElement,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        child.paint(window, cx);
     }
 }
 

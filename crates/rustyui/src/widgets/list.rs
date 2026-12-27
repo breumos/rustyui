@@ -31,7 +31,8 @@ const PASSED_ROWS: usize = 20;
 /// rows near the visible area. Rows may differ in height.
 ///
 /// Give the list a `.height(..)`, or put it in a column that has a height. It takes the free space
-/// there, and is 120 pixels high where nothing bounds it. `.gap(..)` adds space between rows.
+/// there, and is 120 pixels high where nothing bounds it, or its `.max_height(..)` if that is less.
+/// `.min_height(..)` raises that. `.gap(..)` adds space between rows.
 ///
 /// The list scrolls with the wheel. It also scrolls with the arrow keys, Page Up, Page Down, Home
 /// and End when it, or a control in one of its rows, has the keyboard. A control keeps the keys
@@ -166,19 +167,33 @@ impl View for List {
     }
 }
 
+/// A size that was set in pixels, or none.
+fn set(length: Option<gpui::Length>) -> Option<Pixels> {
+    match length {
+        Some(gpui::Length::Definite(length)) => Some(length.to_pixels(px(0.).into(), px(0.))),
+        _ => None,
+    }
+}
+
 /// Gives the frame of a list its size, and returns the space between its rows.
 fn sized(mut frame: Div) -> (Div, Option<DefiniteLength>) {
     let style = frame.style();
     let (width, height, gap) = (style.size.width, style.size.height, style.gap.height);
+    let (least, most) = (set(style.min_size.height), set(style.max_size.height));
 
     // Growing and then limiting works in a column and in a row alike.
     let mut frame = frame.relative().flex().flex_col().flex_1().min_w_0();
     if let Some(width) = width {
         frame = frame.min_w(width).max_w(width);
     }
-    frame = match height {
-        Some(height) => frame.min_h(height).max_h(height),
-        None => frame.min_h(px(MIN_HEIGHT)),
+    // As in CSS, the least height wins over the most.
+    let most = most.unwrap_or(Pixels::MAX);
+    frame = match set(height) {
+        Some(height) => {
+            let height = height.min(most).max(least.unwrap_or_default());
+            frame.min_h(height).max_h(height)
+        }
+        None => frame.min_h(least.unwrap_or_else(|| px(MIN_HEIGHT).min(most))),
     };
     (frame, gap)
 }

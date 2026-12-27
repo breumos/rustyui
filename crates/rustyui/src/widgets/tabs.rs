@@ -2,6 +2,7 @@
 
 use super::{
     cover::cover,
+    layout::along,
     shared::{Tone, native, pressable, use_native, visual_text},
 };
 use crate::{AnyView, Bind, IntoText, Read, THEME, View, mount::mount_fn, raw, view::for_tuples};
@@ -212,7 +213,7 @@ impl View for Tabs {
                     .id(("panel", open))
                     .role(Role::TabPanel)
                     .aria_label(text)
-                    .child(mount_fn(move |_, _| panel()).0)
+                    .child(along(false, mount_fn(move |_, _| panel()).0))
             });
             raw(div()
                 .flex()

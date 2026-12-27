@@ -17,7 +17,7 @@ pub struct Theme {
     pub background: Color,
     /// Behind controls and panels.
     pub surface: Color,
-    /// Behind a plain button or an option under the pointer.
+    /// Behind a secondary or plain button under the pointer.
     pub surface_hover: Color,
     /// The usual text.
     pub text: Color,

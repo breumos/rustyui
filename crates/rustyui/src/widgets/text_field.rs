@@ -2,12 +2,14 @@
 
 use super::{
     cover::cover,
+    layout::grown,
     shared::{field, field_box, keep_scroll_keys, native, ring_if, use_native, visual_text},
 };
 use crate::{AnyView, Bind, Callback, IntoText, Length, Read, THEME, View, raw};
 use gpui::{
-    App, AppContext, Context, Div, Entity, EntityInputHandler, InteractiveElement, MouseButton,
-    ParentElement, Pixels, Role, StatefulInteractiveElement, Styled, Window, px,
+    AnyElement, App, AppContext, Context, Div, Entity, EntityInputHandler, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, Pixels, Role, StatefulInteractiveElement, Styled,
+    Window, px,
 };
 use gpui_base::{
     A11yDisabledExt, TestSupportExt,
@@ -27,16 +29,20 @@ pub(super) struct Extent {
 
 impl Extent {
     /// Puts the size on the outer box of a field.
-    pub(super) fn apply(self, mut field: Div) -> Div {
+    pub(super) fn apply<E>(self, mut field: E) -> AnyElement
+    where
+        E: Styled + IntoElement + 'static,
+    {
         if let Some(width) = self.width {
             let width = width.pixels();
             // Also narrower than a field is by itself.
             field = field.w(width).min_w(width).flex_shrink_0();
         }
         if self.grow {
-            field = field.flex_1().min_w_0();
+            grown(field.min_w_0(), self.width.is_some()).into_any_element()
+        } else {
+            field.into_any_element()
         }
-        field
     }
 }
 
@@ -92,7 +98,7 @@ impl TextField {
         self
     }
 
-    /// Takes the free space of the parent.
+    /// Takes the free room of a row, or the width of a column. The height stays.
     pub fn grow(mut self) -> Self {
         self.extent.grow = true;
         self
@@ -185,7 +191,7 @@ impl TextArea {
         self
     }
 
-    /// Takes the free space of the parent.
+    /// Takes the free room of a row, or the width of a column. The height stays.
     pub fn grow(mut self) -> Self {
         self.extent.grow = true;
         self
@@ -299,7 +305,7 @@ impl InputBody {
         }
 
         let editor = editor.clone();
-        let field = extent.apply(field(&self.label, self.hide_label, frame));
+        let field = field(&self.label, self.hide_label, frame);
         let field =
             keep_scroll_keys(field).on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 // A click on the text itself has already been handled.
@@ -308,7 +314,7 @@ impl InputBody {
                     window.prevent_default();
                 }
             });
-        raw(cover(field))
+        raw(cover(extent.apply(field)))
     }
 
     /// The editor cannot be skipped by Tab or tell screen readers that it is disabled, so a

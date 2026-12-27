@@ -117,14 +117,20 @@ fn inside_padding(frame: &StyleRefinement) -> StyleRefinement {
     let padding = &frame.padding;
     let mut inside = div().flex_none();
     let style = inside.style();
-    style.size.width = less(frame.size.width, [padding.left, padding.right]);
-    style.size.height = less(frame.size.height, [padding.top, padding.bottom]);
+    let across = [padding.left, padding.right];
+    let down = [padding.top, padding.bottom];
+    for (inner, outer) in [
+        (&mut style.size, &frame.size),
+        (&mut style.min_size, &frame.min_size),
+        (&mut style.max_size, &frame.max_size),
+    ] {
+        inner.width = less(outer.width, across);
+        inner.height = less(outer.height, down);
+    }
     if frame.flex_grow.is_some() {
         style.flex_grow = frame.flex_grow;
         style.flex_shrink = Some(1.);
         style.flex_basis = frame.flex_basis;
-        style.min_size.width = frame.min_size.width;
-        style.min_size.height = frame.min_size.height;
     }
     style.clone()
 }

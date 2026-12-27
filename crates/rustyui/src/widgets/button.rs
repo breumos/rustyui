@@ -1,8 +1,9 @@
 //! Buttons and links.
 
 use super::{
+    layout::grown,
     media,
-    shared::{CONTROL_HEIGHT, Tone, fit, pressable_in, visual_text},
+    shared::{Tone, control_height, fit, pressable_in, scaled, visual_text},
 };
 use crate::{AnyView, Callback, IntoText, Length, Read, THEME, View, icons, raw};
 use gpui::{
@@ -103,7 +104,7 @@ impl Button {
         self
     }
 
-    /// Takes the free space of the parent and is as wide as that space. The height stays.
+    /// Takes the free room of a row, or the width of a column. The height stays.
     pub fn grow(mut self) -> Self {
         self.grow = true;
         self
@@ -131,9 +132,9 @@ impl View for Button {
             .accessibility_label(self.name.clone())
             .on_click(move |_, _, _| on_press.call(()));
         let (height, padding, text_size, icon_size) = match self.size {
-            Size::Small => (24., 8., Some(theme.text_size - 2.), 14.),
-            Size::Medium => (CONTROL_HEIGHT, 12., None, 16.),
-            Size::Large => (40., 16., Some(theme.text_size + 2.), 20.),
+            Size::Small => (scaled(24., theme), 8., Some(theme.text_size - 2.), 14.),
+            Size::Medium => (control_height(theme), 12., None, 16.),
+            Size::Large => (scaled(40., theme), 16., Some(theme.text_size + 2.), 20.),
         };
         let mut button = button.h(px(height)).px(px(padding));
         if let Some(text_size) = text_size {
@@ -161,9 +162,10 @@ impl View for Button {
             frame = frame.flex_shrink_0();
         }
         if self.grow {
-            frame = frame.flex_1();
+            raw(grown(frame, false))
+        } else {
+            raw(frame)
         }
-        raw(frame)
     }
 }
 

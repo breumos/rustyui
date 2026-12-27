@@ -18,8 +18,15 @@ pub(super) const RING: f32 = 4.;
 /// How far a scrollbar reaches into the content.
 pub(super) const ROOM: f32 = 8.;
 
+/// `pixels` made for text of 14 pixels, larger where the text of the theme is larger.
+pub(super) fn scaled(pixels: f32, theme: Theme) -> f32 {
+    (pixels * theme.text_size.max(14.) / 14.).round()
+}
+
 /// The height of buttons and fields.
-pub(super) const CONTROL_HEIGHT: f32 = 32.;
+pub(super) fn control_height(theme: Theme) -> f32 {
+    scaled(32., theme)
+}
 
 /// A widget that needs GPUI's window and context, for example to create an entity.
 ///
@@ -75,13 +82,17 @@ pub(super) fn pressable_in(
         let tint = text.hsla().opacity(amount);
         background.map_or(tint, |color| color.hsla().blend(tint))
     };
-    let (hovered, pressed) = (tinted(0.08), tinted(0.16));
+    let hovered = match tone {
+        Tone::Secondary | Tone::Plain => theme.surface_hover.hsla(),
+        Tone::Primary | Tone::Danger => tinted(0.08),
+    };
+    let pressed = tinted(0.16);
 
     let mut button = Button::new(id)
         .disabled(disabled)
         .styles(|styles| styles.disabled(|style| style.opacity(0.5).cursor_not_allowed()))
         .flex_none()
-        .h(px(CONTROL_HEIGHT))
+        .h(px(control_height(theme)))
         .gap(px(6.))
         .px(px(12.))
         .rounded(px(theme.radius))
@@ -161,7 +172,7 @@ pub(super) fn field_box(disabled: bool) -> Div {
     let field = div()
         .flex()
         .items_center()
-        .min_h(px(CONTROL_HEIGHT))
+        .min_h(px(control_height(theme)))
         .px(px(8.))
         .rounded(px(theme.radius))
         .border_1()
@@ -286,18 +297,20 @@ pub(super) fn marked<Control>(control: Control, disabled: bool) -> Control
 where
     Control: Styled + StatefulInteractiveElement,
 {
+    let theme = THEME.get();
+    let (height, line) = (control_height(theme), scaled(MARKED_LINE, theme));
     let control = control
         .flex()
         .items_start()
         .gap(px(8.))
         .min_w_0()
-        .min_h(px(CONTROL_HEIGHT))
-        .py(px((CONTROL_HEIGHT - MARKED_LINE) / 2.))
-        .line_height(px(MARKED_LINE))
+        .min_h(px(height))
+        .py(px((height - line) / 2.))
+        .line_height(px(line))
         // Room around the mark for the hover look, without moving it.
         .px(px(4.))
         .mx(px(-4.))
-        .rounded(px(THEME.get().radius));
+        .rounded(px(theme.radius));
     if disabled {
         control.opacity(0.5).cursor_not_allowed()
     } else {
@@ -322,7 +335,7 @@ pub(super) fn mark(on: bool) -> Div {
         .flex()
         .flex_none()
         .items_center()
-        .mt(px((MARKED_LINE - 16.) / 2.))
+        .mt(px((scaled(MARKED_LINE, theme) - 16.) / 2.))
         .size(px(16.))
         .border_1()
         .border_color(line.hsla())

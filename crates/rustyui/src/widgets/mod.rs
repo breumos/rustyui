@@ -8,6 +8,7 @@ pub(crate) mod feedback;
 pub(crate) mod layout;
 pub(crate) mod list;
 pub(crate) mod media;
+pub(crate) mod pressable;
 mod shared;
 pub(crate) mod tabs;
 pub(crate) mod text;

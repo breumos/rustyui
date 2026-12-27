@@ -141,11 +141,7 @@ pub trait Style: Sized {
 
     /// A shadow under the box, which takes no room.
     fn shadow(self, shadow: Shadow) -> Self {
-        self.map_frame(|frame| match shadow {
-            Shadow::Small => frame.shadow_sm(),
-            Shadow::Medium => frame.shadow_md(),
-            Shadow::Large => frame.shadow_lg(),
-        })
+        self.map_frame(|frame| shadowed(frame, shadow))
     }
 
     /// How solid the box and what is in it are, from 0 for unseen to 1.
@@ -243,6 +239,15 @@ pub trait Style: Sized {
     /// `.style_if(done, |it| it.strikethrough())`.
     fn style_if(self, condition: bool, style: impl FnOnce(Self) -> Self) -> Self {
         if condition { style(self) } else { self }
+    }
+}
+
+/// Gives `it` the shadow of a [`Shadow`].
+pub(crate) fn shadowed<S: Styled>(it: S, shadow: Shadow) -> S {
+    match shadow {
+        Shadow::Small => it.shadow_sm(),
+        Shadow::Medium => it.shadow_md(),
+        Shadow::Large => it.shadow_lg(),
     }
 }
 
