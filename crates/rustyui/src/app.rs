@@ -106,7 +106,6 @@ pub(crate) fn window_root<V: View + 'static>(
         root: Rc::new(move || root().view()),
         applied_theme: None,
         font,
-        place: Rc::default(),
         pressed: Rc::default(),
         keys: None,
     });
@@ -119,14 +118,18 @@ struct WindowRoot {
     applied_theme: Option<Theme>,
     /// `None` leaves the choice to GPUI.
     font: Option<SharedString>,
-    /// The last [`way_back`] from a control that had the keyboard.
-    place: Rc<RefCell<Vec<FocusHandle>>>,
     /// The control that Enter or Space is held down on.
     pressed: Rc<RefCell<Option<FocusHandle>>>,
     /// Listens for Tab and for presses. Started by the first drawing, so that `gpui-base` hears a
     /// key first and scrolls what gets the keyboard into view.
     keys: Option<Subscription>,
 }
+
+/// The last [`way_back`] from a control that had the keyboard.
+#[derive(Default)]
+pub(crate) struct Place(pub(crate) Vec<FocusHandle>);
+
+impl Global for Place {}
 
 /// What has the focus and its neighbours in the order of Tab, as `[it, before, after]`, or nothing.
 /// Only GPUI knows them: the focus goes to each and back. Nothing is drawn in between, so nothing
@@ -145,12 +148,7 @@ pub(crate) fn way_back(window: &mut Window, cx: &mut App) -> Vec<FocusHandle> {
 }
 
 /// Keeps the way back from the control that has the keyboard, while it is still there.
-fn remember(
-    place: &RefCell<Vec<FocusHandle>>,
-    pressed: &RefCell<Option<FocusHandle>>,
-    window: &mut Window,
-    cx: &mut App,
-) {
+fn remember(pressed: &RefCell<Option<FocusHandle>>, window: &mut Window, cx: &mut App) {
     let focused = window.focused(cx);
     let Some(focused) = focused.filter(|focused| focused.is_rendered(window)) else {
         return;
@@ -160,27 +158,31 @@ fn remember(
     if pressed.borrow().as_ref() == Some(&focused) {
         return;
     }
-    let kept = {
-        let place = place.borrow();
-        place.first() == Some(&focused) && place.iter().all(|handle| handle.is_rendered(window))
-    };
+    let place = &cx.default_global::<Place>().0;
+    let kept =
+        place.first() == Some(&focused) && place.iter().all(|handle| handle.is_rendered(window));
     if !kept {
-        place.replace(way_back(window, cx));
+        let place = way_back(window, cx);
+        cx.set_global(Place(place));
     }
 }
 
 /// Tab from a control that was removed or disabled goes on from where it was, and not from the
-/// start of the window.
-fn go_on(place: &[FocusHandle], event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
+/// start of the window, unless its neighbours are gone too.
+fn go_on(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
     let key = &event.keystroke;
     let held = key.modifiers.control || key.modifiers.alt || key.modifiers.platform;
-    let [had, before, after] = place else { return };
     let focused = window.focused(cx);
-    if key.key != "tab"
-        || held
-        || had.is_rendered(window)
-        || focused.is_some_and(|focused| focused.is_rendered(window))
-    {
+    if key.key != "tab" || held || focused.is_some_and(|focused| focused.is_rendered(window)) {
+        return;
+    }
+    // Without a focus Tab starts at the first control. From one that is gone it goes nowhere.
+    window.blur(cx);
+    let place = cx.default_global::<Place>().0.clone();
+    let [had, before, after] = &place[..] else {
+        return;
+    };
+    if had.is_rendered(window) {
         return;
     }
     let back = key.modifiers.shift;
@@ -230,22 +232,21 @@ fn ui_font(cx: &App) -> Option<SharedString> {
 impl Render for WindowRoot {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.keys.get_or_insert_with(|| {
-            let (place, own) = (self.place.clone(), window.window_handle());
-            let pressed = self.pressed.clone();
+            let (pressed, own) = (self.pressed.clone(), window.window_handle());
             cx.intercept_keystrokes(move |event, window, cx| {
                 if window.window_handle() == own {
                     let key = &event.keystroke;
                     let presses = matches!(key.key.as_str(), "enter" | "space");
                     let presses = presses && !key.modifiers.modified();
                     pressed.replace(window.focused(cx).filter(|_| presses));
-                    go_on(&place.borrow().clone(), event, window, cx);
+                    go_on(event, window, cx);
                 }
             })
         });
         // After the drawing, which is what knows the order of Tab.
-        let (place, pressed) = (self.place.clone(), self.pressed.clone());
+        let pressed = self.pressed.clone();
         let remember = move |window: &mut Window, cx: &mut App| {
-            remember(&place, &pressed, window, cx);
+            remember(&pressed, window, cx);
         };
         window.defer(cx, remember.clone());
         let pressed = self.pressed.clone();

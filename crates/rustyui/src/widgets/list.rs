@@ -248,6 +248,7 @@ fn rows(
 ) -> impl IntoElement {
     let count = keys.len();
     let list = list.clone();
+    let scroll = state.clone();
     gpui::list(state, move |index, _, _| {
         let row = row.clone();
         let list = list.clone();
@@ -271,6 +272,8 @@ fn rows(
         Row {
             element: element.into_any_element(),
             focus: focus[index].clone(),
+            list: scroll.clone(),
+            index,
         }
         .into_any_element()
     })
@@ -291,6 +294,8 @@ fn rows(
 struct Row {
     element: AnyElement,
     focus: FocusHandle,
+    list: ListState,
+    index: usize,
 }
 
 impl Row {
@@ -300,6 +305,34 @@ impl Row {
         hidden.then(|| ContentMask {
             bounds: Bounds::new(row.origin, Size::default()),
         })
+    }
+
+    /// Scrolls to the part of this row that a field which gets the keyboard `asked` to show.
+    fn bring_into_view(
+        &self,
+        row: Bounds<Pixels>,
+        asked: Bounds<Pixels>,
+        window: &Window,
+        cx: &mut App,
+    ) {
+        let (list, index) = (self.list.clone(), self.index);
+        // The list cannot be moved while it is being drawn.
+        window.defer(cx, move |window, _| {
+            let view = list.viewport_bounds();
+            let from_row = if asked.top() < view.top() {
+                asked.top() - row.top()
+            } else if asked.bottom() > view.bottom() {
+                asked.bottom() - row.top() - (view.size.height - px(2. * RING))
+            } else {
+                return;
+            };
+            list.scroll_to(ListOffset {
+                item_ix: index,
+                offset_in_item: px(0.),
+            });
+            list.scroll_by(from_row);
+            window.refresh();
+        });
     }
 }
 
@@ -336,6 +369,10 @@ impl Element for Row {
     ) -> Self::PrepaintState {
         let mask = self.mask(bounds, window, cx);
         window.with_content_mask(mask, |window| self.element.prepaint(window, cx));
+        // `gpui::List` would place its rows again and report their accessibility nodes twice.
+        if let Some(asked) = window.take_autoscroll() {
+            self.bring_into_view(bounds, asked, window, cx);
+        }
         mask
     }
 

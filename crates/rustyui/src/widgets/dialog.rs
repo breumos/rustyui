@@ -7,7 +7,9 @@ use super::{
     },
 };
 use crate::{
-    AnyView, Bind, Children, IntoChildren, IntoText, Style, View, app::way_back, heading2, raw,
+    AnyView, Bind, Children, IntoChildren, IntoText, Style, View,
+    app::{Place, way_back},
+    heading2, raw,
 };
 use gpui::{
     AnyWindowHandle, App, FocusHandle, Global, InteractiveElement, IntoElement, KeyBinding,
@@ -198,15 +200,31 @@ fn end(dialog: &FocusHandle, window: AnyWindowHandle, cx: &mut App) {
             return;
         }
         // It must not leave a dialog that is still open.
-        let next = back.into_iter().chain(below.clone()).find(|handle| {
+        let next = back.iter().find(|handle| {
             let inside = below
                 .as_ref()
                 .is_none_or(|below| below.contains(handle, window));
             inside && handle.is_rendered(window)
         });
-        match next {
-            Some(next) => window.focus(&next, cx),
-            None => window.blur(cx),
+        if let Some(next) = next {
+            window.focus(next, cx);
+            if back.first() == Some(next) || !takes_text(window) {
+                return;
+            }
+        }
+        // What is typed next must not go into a field that nobody chose.
+        if let Some(below) = below {
+            window.focus(&below, cx);
+        } else {
+            window.blur(cx);
+            // Tab goes on from here.
+            cx.set_global(Place(back));
         }
     });
+}
+
+/// Whether a field has the focus.
+fn takes_text(window: &Window) -> bool {
+    let contexts = window.context_stack();
+    contexts.iter().any(|context| context.contains("Input"))
 }
