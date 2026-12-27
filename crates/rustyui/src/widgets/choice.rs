@@ -94,6 +94,12 @@ struct Opener {
 }
 
 impl Opener {
+    /// The option the list points at now, which keys that arrived since the last drawing may have
+    /// moved.
+    fn current(&self, last: usize) -> usize {
+        self.active.get().min(last)
+    }
+
     fn point_at(&self, index: usize) {
         self.active.set(index);
         self.scroll.scroll_to_item(index);
@@ -356,8 +362,7 @@ fn keyed_list<T: 'static>(
 ) -> Stateful<Div> {
     let count = options.len();
     let last = count.saturating_sub(1);
-    let active = opener.active.get().min(last);
-    let [up, down, cancel, search] = std::array::from_fn(|_| opener.clone());
+    let [up, down, confirm, cancel, search] = std::array::from_fn(|_| opener.clone());
     div()
         .id("list")
         .role(gpui::Role::ListBox)
@@ -367,9 +372,9 @@ fn keyed_list<T: 'static>(
         .overflow_y_scroll()
         .flex()
         .flex_col()
-        .on_action(move |_: &SelectUp, _, _| up.point_at(active.saturating_sub(1)))
-        .on_action(move |_: &SelectDown, _, _| down.point_at((active + 1).min(last)))
-        .on_action(move |_: &Confirm, window, cx| choose(active, window, cx))
+        .on_action(move |_: &SelectUp, _, _| up.point_at(up.current(last).saturating_sub(1)))
+        .on_action(move |_: &SelectDown, _, _| down.point_at((down.current(last) + 1).min(last)))
+        .on_action(move |_: &Confirm, window, cx| choose(confirm.current(last), window, cx))
         .on_action(move |_: &Cancel, window, cx| cancel.close(window, cx))
         .on_key_down(move |event: &KeyDownEvent, _, cx| {
             let key = &event.keystroke;
@@ -381,7 +386,9 @@ fn keyed_list<T: 'static>(
                 ("end", _) => Some(last),
                 (_, Some(letters)) if !letters.chars().any(char::is_control) => {
                     let now = cx.background_executor().now();
-                    typed.borrow_mut().push(letters, now, &options, active)
+                    typed
+                        .borrow_mut()
+                        .push(letters, now, &options, search.current(last))
                 }
                 _ => return,
             };

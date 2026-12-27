@@ -1,0 +1,65 @@
+//! Bugs from the fourth review.
+
+use gpui::{Keystroke, VisualContext};
+use rustyui::{prelude::*, testing};
+
+static FRUIT: Atom<u8> = atom(|| 0);
+
+#[widget]
+fn picker() -> impl View {
+    select(
+        "Fruit",
+        &FRUIT,
+        [(1, "Apple"), (2, "Banana"), (3, "Cherry")],
+    )
+}
+
+/// Sends keys one after the other without letting the screen draw in between, as a busy app
+/// gets them.
+fn send_together(app: &mut testing::TestApp, keys: &[&'static str]) {
+    let window = app.context().window_handle();
+    for key in keys {
+        let keystroke = Keystroke::parse(key).unwrap();
+        app.context().dispatch_keystroke(window, keystroke);
+    }
+    app.context().run_until_parked();
+}
+
+// Bug X-01: Enter chose the option that was active when the list was last drawn.
+#[test]
+fn keys_that_arrive_together_act_on_the_option_they_find() {
+    let mut app = testing::open(picker);
+    app.press("tab enter");
+    send_together(&mut app, &["down", "enter"]);
+    assert_eq!(
+        app.get("Fruit").to_string(),
+        r#"ComboBox "Fruit" value "Banana" collapsed focused"#
+    );
+
+    let mut app = testing::open(picker);
+    app.press("tab enter");
+    send_together(&mut app, &["down", "down", "enter"]);
+    assert_eq!(
+        app.get("Fruit").to_string(),
+        r#"ComboBox "Fruit" value "Cherry" collapsed focused"#
+    );
+}
+
+// Bug X-01: a typed letter followed by Enter chose the old option.
+#[test]
+fn a_typed_letter_and_enter_that_arrive_together_choose_the_match() {
+    let mut app = testing::open(picker);
+    app.press("tab enter");
+    let window = app.context().window_handle();
+    let letter = Keystroke {
+        key: "c".into(),
+        key_char: Some("c".into()),
+        ..Keystroke::parse("c").unwrap()
+    };
+    app.context().dispatch_keystroke(window, letter);
+    send_together(&mut app, &["enter"]);
+    assert_eq!(
+        app.get("Fruit").to_string(),
+        r#"ComboBox "Fruit" value "Cherry" collapsed focused"#
+    );
+}
