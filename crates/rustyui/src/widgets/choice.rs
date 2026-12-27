@@ -7,9 +7,11 @@ use super::{
         CONTROL_HEIGHT, click_away, field, field_box, fit, focus_ring, keep_scroll_keys, mark,
         marked, native, panel, ring_if, scroll_bar, tints, use_native, visual_text,
     },
+    text_field::Extent,
 };
 use crate::{
-    AnyView, Bind, IntoText, Read, State, THEME, View, Write, icons, raw, runtime, use_state,
+    AnyView, Bind, IntoText, Length, Read, State, THEME, View, Write, icons, raw, runtime,
+    use_state,
 };
 use gpui::{
     Anchor, App, Bounds, Div, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
@@ -48,6 +50,7 @@ where
     Select {
         choice: Choice::new(label.into_text(), value.into(), options),
         placeholder: String::new(),
+        extent: Extent::default(),
     }
 }
 
@@ -56,6 +59,7 @@ where
 pub struct Select<T> {
     choice: Choice<T>,
     placeholder: String,
+    extent: Extent,
 }
 
 impl<T> Select<T> {
@@ -68,6 +72,18 @@ impl<T> Select<T> {
     /// Keeps the label for screen readers only.
     pub fn hide_label(mut self) -> Self {
         self.choice.hide_label = true;
+        self
+    }
+
+    /// Sets the width, which a parent then does not shrink.
+    pub fn width(mut self, width: impl Into<Length>) -> Self {
+        self.extent.width = Some(width.into());
+        self
+    }
+
+    /// Takes the free space of the parent.
+    pub fn grow(mut self) -> Self {
+        self.extent.grow = true;
         self
     }
 
@@ -294,7 +310,8 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
         if !shown.is_empty() {
             control = control.accessibility_value(shown);
         }
-        raw(cover(field(&label, hide_label, control.into_any_element())))
+        let field = field(&label, hide_label, control.into_any_element());
+        raw(cover(self.extent.apply(field)))
     }
 }
 

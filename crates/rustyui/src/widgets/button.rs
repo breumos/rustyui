@@ -4,7 +4,7 @@ use super::{
     media,
     shared::{CONTROL_HEIGHT, Tone, fit, pressable_in, visual_text},
 };
-use crate::{AnyView, Callback, IntoText, Read, THEME, View, icons, raw};
+use crate::{AnyView, Callback, IntoText, Length, Read, THEME, View, icons, raw};
 use gpui::{
     App, InteractiveElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, phi,
     px, transparent_black,
@@ -30,6 +30,16 @@ pub struct Button {
     tone: Tone,
     disabled: bool,
     on_press: Callback,
+    size: Size,
+    width: Option<Length>,
+    grow: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Size {
+    Small,
+    Medium,
+    Large,
 }
 
 impl Button {
@@ -45,6 +55,9 @@ impl Button {
             icon,
             disabled: false,
             on_press: Callback::default(),
+            size: Size::Medium,
+            width: None,
+            grow: false,
         }
     }
 
@@ -71,6 +84,30 @@ impl Button {
         self.disabled = disabled;
         self
     }
+
+    /// Lower, with less room and smaller text, for tight places.
+    pub fn small(mut self) -> Self {
+        self.size = Size::Small;
+        self
+    }
+
+    /// Higher, with more room and larger text, for what should stand out.
+    pub fn large(mut self) -> Self {
+        self.size = Size::Large;
+        self
+    }
+
+    /// Sets the width, which a parent then does not shrink.
+    pub fn width(mut self, width: impl Into<Length>) -> Self {
+        self.width = Some(width.into());
+        self
+    }
+
+    /// Takes the free space of the parent and is as wide as that space. The height stays.
+    pub fn grow(mut self) -> Self {
+        self.grow = true;
+        self
+    }
 }
 
 impl View for Button {
@@ -93,17 +130,40 @@ impl View for Button {
             })
             .accessibility_label(self.name.clone())
             .on_click(move |_, _, _| on_press.call(()));
-        raw(fit(match self.icon {
+        let (height, padding, text_size, icon_size) = match self.size {
+            Size::Small => (24., 8., Some(theme.text_size - 2.), 14.),
+            Size::Medium => (CONTROL_HEIGHT, 12., None, 16.),
+            Size::Large => (40., 16., Some(theme.text_size + 2.), 20.),
+        };
+        let mut button = button.h(px(height)).px(px(padding));
+        if let Some(text_size) = text_size {
+            button = button.text_size(px(text_size));
+        }
+        let mut button = match self.icon {
             Some(icon) => button
-                .w(px(CONTROL_HEIGHT))
+                .w(px(height))
                 .px_0()
-                .child(media::svg_icon(icon, None, 16.)),
+                .child(media::svg_icon(icon, None, icon_size)),
             // The button keeps its size, so its text needs no box to wrap in.
             None => {
                 let name = SharedString::from(self.name);
                 button.child(name.clone().test_text(name))
             }
-        }))
+        };
+        if let Some(width) = self.width {
+            button = button.w(width.pixels());
+        }
+        if self.grow {
+            button = button.flex_grow(1.);
+        }
+        let mut frame = fit(button);
+        if self.width.is_some() {
+            frame = frame.flex_shrink_0();
+        }
+        if self.grow {
+            frame = frame.flex_1();
+        }
+        raw(frame)
     }
 }
 

@@ -47,7 +47,7 @@ pub use hooks::{
 };
 pub use rustyui_macros::{f, hook, widget};
 pub use state::{Atom, Bind, Callback, Derived, Read, State, Write, atom, derived};
-pub use style::{Color, Length, Style};
+pub use style::{Align, Color, Justify, Length, Shadow, Style};
 pub use theme::{THEME, Theme};
 pub use view::{AnyView, Child, Children, IntoChildren, IntoText, View, each, raw, when};
 pub use widgets::{
@@ -67,13 +67,13 @@ pub use widgets::{
 /// Everything an app uses: `use rustyui::prelude::*;`.
 pub mod prelude {
     pub use crate::{
-        AnyView, Atom, Bind, Callback, Children, Color, Derived, IntoChildren, IntoText, Length,
-        Read, Resource, State, Style, THEME, Theme, View, Write, app, atom, button, checkbox,
-        column, decorative_image, derived, dialog, divider, each, f, heading1, heading2, heading3,
-        heading4, heading5, heading6, hook, icon, icon_button, image, link, list, on_cleanup,
-        radio_group, raw, row, scroll, select, sleep, spacer, spawn, spinner, stack, switch, tab,
-        tabs, text, text_area, text_field, toast, toast_error, tooltip, use_effect, use_memo,
-        use_resource, use_state, use_state_with, when, widget,
+        Align, AnyView, Atom, Bind, Callback, Children, Color, Derived, IntoChildren, IntoText,
+        Justify, Length, Read, Resource, Shadow, State, Style, THEME, Theme, View, Write, app,
+        atom, button, checkbox, column, decorative_image, derived, dialog, divider, each, f,
+        heading1, heading2, heading3, heading4, heading5, heading6, hook, icon, icon_button, image,
+        link, list, on_cleanup, radio_group, raw, row, scroll, select, sleep, spacer, spawn,
+        spinner, stack, switch, tab, tabs, text, text_area, text_field, toast, toast_error,
+        tooltip, use_effect, use_memo, use_resource, use_state, use_state_with, when, widget,
     };
 }
 

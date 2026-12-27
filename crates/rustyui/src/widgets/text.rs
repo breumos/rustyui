@@ -5,8 +5,8 @@ use crate::{AnyView, IntoText, Style, View, raw};
 use gpui::{
     App, AvailableSpace, Bounds, Div, Element, ElementId, FontId, FontWeight, GlobalElementId,
     InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Role,
-    SharedString, StatefulInteractiveElement, Styled, TextRun, WhiteSpace, Window, WrappedLine,
-    accesskit, div, px, size,
+    SharedString, StatefulInteractiveElement, Styled, TextAlign, TextRun, TruncateFrom, WhiteSpace,
+    Window, WrappedLine, accesskit, div, point, px, size,
 };
 use gpui_base::TestTextExt;
 use std::panic::Location;
@@ -17,6 +17,7 @@ pub fn text<Kind>(text: impl IntoText<Kind>) -> Text {
         frame: None,
         text: text.into_text(),
         heading_level: None,
+        max_lines: None,
     }
 }
 
@@ -50,6 +51,7 @@ fn heading(level: usize, size: u8, text: String) -> Text {
         frame: Some(frame),
         text,
         heading_level: Some(level),
+        max_lines: None,
     }
 }
 
@@ -60,6 +62,16 @@ pub struct Text {
     frame: Option<Div>,
     text: String,
     heading_level: Option<usize>,
+    max_lines: Option<usize>,
+}
+
+impl Text {
+    /// Shows at most this many lines, and at least one. A longer text ends in an ellipsis; screen
+    /// readers still get all of it.
+    pub fn max_lines(mut self, lines: usize) -> Self {
+        self.max_lines = Some(lines.max(1));
+        self
+    }
 }
 
 impl Style for Text {
@@ -75,6 +87,7 @@ impl View for Text {
             mut frame,
             text,
             heading_level,
+            max_lines,
         } = self;
         let text = SharedString::from(text);
         // A background shows the whole box. Without one, only the letters show.
@@ -85,6 +98,7 @@ impl View for Text {
             text: text.clone(),
             // A heading itself carries the text for screen readers.
             named: heading_level.is_none(),
+            max_lines,
         };
         let Some(frame) = frame else {
             return raw(letters.test_text(text));
@@ -106,7 +120,7 @@ impl View for Text {
 
 /// The letters of a text, as one box that may shrink, where they wrap. A GPUI text alone does not
 /// give way in a row, and would need a box around it for that. Only the letters are drawn and
-/// covered, also where the box is wider.
+/// covered, also where the box is wider. Centered and right aligned text stands in the whole box.
 ///
 /// It does not cut a text short for a `truncate` or `line_clamp` around it, which nothing public can
 /// set around a text. A built-in widget that does must not use it.
@@ -114,6 +128,7 @@ struct Letters {
     text: SharedString,
     /// Whether screen readers find it.
     named: bool,
+    max_lines: Option<usize>,
 }
 
 /// What the size of the letters depends on, besides the room for them.
@@ -125,22 +140,95 @@ struct Shape {
     font_size: Pixels,
     line_height: Pixels,
     wraps: bool,
+    max_lines: Option<usize>,
 }
 
 /// The lines of a text. Most have only the first.
 type Lines = (Option<WrappedLine>, Vec<WrappedLine>);
 
 impl Shape {
-    /// The lines, wrapped at `wrap`.
-    fn lines(&self, wrap: Option<Pixels>, window: &mut Window) -> Lines {
-        let runs = std::slice::from_ref(&self.run);
+    /// The lines, wrapped at `wrap`, and no more than `max_lines` of them.
+    fn lines(&self, wrap: Option<Pixels>, window: &mut Window, cx: &App) -> Lines {
+        let lines = self.shape(self.text.clone(), wrap, None, window);
+        let Some(max) = self.max_lines else {
+            return lines;
+        };
+        let all = lines.0.iter().chain(&lines.1);
+        if all
+            .map(|line| 1 + line.wrap_boundaries().len())
+            .sum::<usize>()
+            <= max
+        {
+            return lines;
+        }
+        self.shape(self.cut(max, wrap, cx), wrap, Some(max), window)
+    }
+
+    fn shape(
+        &self,
+        text: SharedString,
+        wrap: Option<Pixels>,
+        clamp: Option<usize>,
+        window: &mut Window,
+    ) -> Lines {
+        let mut run = self.run.clone();
+        run.len = text.len();
+        let runs = std::slice::from_ref(&run);
         let shaped = window
             .text_system()
-            .shape_text(self.text.clone(), self.font_size, runs, wrap, None)
+            .shape_text(text, self.font_size, runs, wrap, clamp)
             .map_err(|error| eprintln!("a text was not shaped: {error}"))
             .unwrap_or_default();
         let mut shaped = shaped.into_iter();
         (shaped.next(), shaped.collect())
+    }
+
+    /// Makes each wrapped part a line of its own. GPUI 0.3.0 starts the line under, or through, a
+    /// wrapped part of centered or right aligned text at the left edge.
+    fn apart(&self, lines: &Lines, window: &mut Window) -> Lines {
+        let mut parts = Vec::new();
+        for line in lines.0.iter().chain(&lines.1) {
+            let runs = &line.unwrapped_layout.runs;
+            let ends = line
+                .wrap_boundaries()
+                .iter()
+                .map(|at| runs[at.run_ix].glyphs[at.glyph_ix].index)
+                .chain([line.text.len()]);
+            let mut start = 0;
+            for end in ends {
+                let part = line.text[start..end].trim_end().to_string();
+                parts.extend(self.shape(part.into(), None, None, window).0);
+                start = end;
+            }
+        }
+        let mut parts = parts.into_iter();
+        (parts.next(), parts.collect())
+    }
+
+    /// The text that shows in `max` lines, with an ellipsis where it was cut.
+    fn cut(&self, max: usize, wrap: Option<Pixels>, cx: &App) -> SharedString {
+        let mut text = self.text.clone();
+        // The wrapper does not look for line breaks when there is only one line.
+        if let Some((end, _)) = text.match_indices('\n').nth(max - 1) {
+            let more = if text[end..].trim().is_empty() {
+                ""
+            } else {
+                "…"
+            };
+            text = format!("{}{more}", &text[..end]).into();
+        }
+        let Some(wrap) = wrap else {
+            return text;
+        };
+        let mut run = self.run.clone();
+        run.len = text.len();
+        let mut wrapper = cx
+            .text_system()
+            .line_wrapper(run.font.clone(), self.font_size);
+        let runs = std::slice::from_ref(&run);
+        wrapper
+            .truncate_wrapped_line(text, wrap, max, "…", runs, TruncateFrom::End)
+            .0
     }
 
     /// The width of the longest line before any wrapping, and the height of all lines.
@@ -200,6 +288,7 @@ impl Element for Letters {
             font_size,
             line_height: window.pixel_snap(line_height),
             wraps: style.white_space == WhiteSpace::Normal,
+            max_lines: self.max_lines,
         };
         let mut frame = gpui::Style::default();
         frame.min_size.width = px(0.).into();
@@ -207,13 +296,13 @@ impl Element for Letters {
         let layout = window.request_keyed_measured_layout(
             frame,
             shape.clone(),
-            move |known, available, window, _| {
+            move |known, available, window, cx| {
                 let room = known.width.or(match available.width {
                     AvailableSpace::Definite(width) => Some(width),
                     _ => None,
                 });
                 let wrap = room.filter(|_| measured.wraps);
-                let (longest, height) = measured.extent(&measured.lines(wrap, window));
+                let (longest, height) = measured.extent(&measured.lines(wrap, window, cx));
                 // Where it wraps, it is as wide as the room, not only as its longest line.
                 let width = wrap.map_or(longest, |wrap| longest.min(wrap));
                 size(known.width.unwrap_or(width), height)
@@ -229,16 +318,27 @@ impl Element for Letters {
         bounds: Bounds<Pixels>,
         shape: &mut Shape,
         window: &mut Window,
-        _: &mut App,
+        cx: &mut App,
     ) -> Placed {
-        let mut lines = shape.lines(None, window);
+        let mut lines = shape.lines(None, window, cx);
         let (mut longest, mut height) = shape.extent(&lines);
         // Rounding to device pixels can make the box up to one of them narrower than measured.
         if shape.wraps && longest > bounds.size.width + px(1. / window.scale_factor()) {
-            lines = shape.lines(Some(bounds.size.width), window);
+            lines = shape.lines(Some(bounds.size.width), window, cx);
             (longest, height) = shape.extent(&lines);
         }
-        let letters = Bounds::new(bounds.origin, size(longest.min(bounds.size.width), height));
+        let width = longest.min(bounds.size.width);
+        let align = window.text_style().text_align;
+        let lined = shape.run.underline.is_some() || shape.run.strikethrough.is_some();
+        if lined && align != TextAlign::Left {
+            lines = shape.apart(&lines, window);
+        }
+        let left = match align {
+            TextAlign::Left => px(0.),
+            TextAlign::Center => (bounds.size.width - width) / 2.,
+            TextAlign::Right => bounds.size.width - width,
+        };
+        let letters = Bounds::new(bounds.origin + point(left, px(0.)), size(width, height));
         covers(letters, window);
         Placed { lines, letters }
     }
@@ -247,16 +347,21 @@ impl Element for Letters {
         &mut self,
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         shape: &mut Shape,
         Placed { lines, letters }: &mut Placed,
         window: &mut Window,
         cx: &mut App,
     ) {
         let align = window.text_style().text_align;
-        let (mut origin, height) = (letters.origin, shape.line_height);
+        // Each line is placed across what it is painted within.
+        let within = match align {
+            TextAlign::Left => *letters,
+            _ => Bounds::new(bounds.origin, size(bounds.size.width, letters.size.height)),
+        };
+        let (mut origin, height) = (within.origin, shape.line_height);
         for line in lines.0.iter().chain(&lines.1) {
-            let within = Some(*letters);
+            let within = Some(within);
             line.paint_background(origin, height, align, within, window, cx)
                 .and_then(|()| line.paint(origin, height, align, within, window, cx))
                 .unwrap_or_else(|error| eprintln!("a text was not drawn: {error}"));

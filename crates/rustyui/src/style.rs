@@ -1,8 +1,23 @@
 //! Styling methods and the values they take.
 
-use gpui::{Div, FontWeight, Hsla, Pixels, Styled, px};
+use gpui::{Div, FontWeight, Hsla, Pixels, Styled, TextAlign, px};
 
 /// Styling for layout, text and image widgets. Numbers are pixels and colours are `0xRRGGBB`.
+///
+/// Where two methods set the same thing, the later call wins: `.padding(16).padding_left(4)` leaves
+/// 4 on the left, and `.padding_left(4).padding(16)` leaves 16. There is no margin; `gap` does that.
+///
+/// A look used in several places is a plain function:
+///
+/// ```
+/// use rustyui::prelude::*;
+///
+/// fn card<S: Style>(it: S) -> S {
+///     it.padding(16).radius(8).border(1, 0xe4e4e7).shadow(Shadow::Small)
+/// }
+///
+/// card(column(text("Hi")));
+/// ```
 pub trait Style: Sized {
     #[doc(hidden)]
     fn map_frame(self, f: impl FnOnce(Div) -> Div) -> Self;
@@ -19,6 +34,42 @@ pub trait Style: Sized {
         self.map_frame(|frame| frame.p(padding))
     }
 
+    /// The space between the edge and the content, left and right.
+    fn padding_x(self, padding: impl Into<Length>) -> Self {
+        let padding = padding.into().pixels();
+        self.map_frame(|frame| sides(frame.px(padding)))
+    }
+
+    /// The space between the edge and the content, above and below.
+    fn padding_y(self, padding: impl Into<Length>) -> Self {
+        let padding = padding.into().pixels();
+        self.map_frame(|frame| frame.py(padding))
+    }
+
+    /// The space between the top edge and the content.
+    fn padding_top(self, padding: impl Into<Length>) -> Self {
+        let padding = padding.into().pixels();
+        self.map_frame(|frame| frame.pt(padding))
+    }
+
+    /// The space between the bottom edge and the content.
+    fn padding_bottom(self, padding: impl Into<Length>) -> Self {
+        let padding = padding.into().pixels();
+        self.map_frame(|frame| sides(frame.pb(padding)))
+    }
+
+    /// The space between the left edge and the content.
+    fn padding_left(self, padding: impl Into<Length>) -> Self {
+        let padding = padding.into().pixels();
+        self.map_frame(|frame| sides(frame.pl(padding)))
+    }
+
+    /// The space between the right edge and the content.
+    fn padding_right(self, padding: impl Into<Length>) -> Self {
+        let padding = padding.into().pixels();
+        self.map_frame(|frame| sides(frame.pr(padding)))
+    }
+
     /// Sets the width, which a parent then does not shrink.
     fn width(self, width: impl Into<Length>) -> Self {
         let width = width.into().pixels();
@@ -31,6 +82,77 @@ pub trait Style: Sized {
         self.map_frame(|frame| frame.h(height).flex_shrink_0())
     }
 
+    /// The least width the box can have.
+    fn min_width(self, width: impl Into<Length>) -> Self {
+        let width = width.into().pixels();
+        self.map_frame(|frame| frame.min_w(width))
+    }
+
+    /// The most width the box can have.
+    fn max_width(self, width: impl Into<Length>) -> Self {
+        let width = width.into().pixels();
+        self.map_frame(|frame| frame.max_w(width))
+    }
+
+    /// The least height the box can have.
+    fn min_height(self, height: impl Into<Length>) -> Self {
+        let height = height.into().pixels();
+        self.map_frame(|frame| frame.min_h(height))
+    }
+
+    /// The most height the box can have. What does not fit still shows; use
+    /// [`scroll`](crate::scroll) to scroll it.
+    fn max_height(self, height: impl Into<Length>) -> Self {
+        let height = height.into().pixels();
+        self.map_frame(|frame| frame.max_h(height))
+    }
+
+    /// A line around the box, inside its width and height.
+    ///
+    /// A box has one border colour: the last of the border methods sets it for every side.
+    fn border(self, width: impl Into<Length>, color: impl Into<Color>) -> Self {
+        let (width, color) = (width.into().pixels(), color.into());
+        self.map_frame(|frame| frame.border(width).border_color(color.hsla()))
+    }
+
+    /// A line along the top. The colour is that of every side; see [`Style::border`].
+    fn border_top(self, width: impl Into<Length>, color: impl Into<Color>) -> Self {
+        let (width, color) = (width.into().pixels(), color.into());
+        self.map_frame(|frame| frame.border_t(width).border_color(color.hsla()))
+    }
+
+    /// A line along the bottom. The colour is that of every side; see [`Style::border`].
+    fn border_bottom(self, width: impl Into<Length>, color: impl Into<Color>) -> Self {
+        let (width, color) = (width.into().pixels(), color.into());
+        self.map_frame(|frame| frame.border_b(width).border_color(color.hsla()))
+    }
+
+    /// A line along the left. The colour is that of every side; see [`Style::border`].
+    fn border_left(self, width: impl Into<Length>, color: impl Into<Color>) -> Self {
+        let (width, color) = (width.into().pixels(), color.into());
+        self.map_frame(|frame| frame.border_l(width).border_color(color.hsla()))
+    }
+
+    /// A line along the right. The colour is that of every side; see [`Style::border`].
+    fn border_right(self, width: impl Into<Length>, color: impl Into<Color>) -> Self {
+        let (width, color) = (width.into().pixels(), color.into());
+        self.map_frame(|frame| frame.border_r(width).border_color(color.hsla()))
+    }
+
+    /// A shadow under the box, which takes no room.
+    fn shadow(self, shadow: Shadow) -> Self {
+        self.map_frame(|frame| match shadow {
+            Shadow::Small => frame.shadow_sm(),
+            Shadow::Medium => frame.shadow_md(),
+            Shadow::Large => frame.shadow_lg(),
+        })
+    }
+
+    /// How solid the box and what is in it are, from 0 for unseen to 1.
+    fn opacity(self, opacity: f32) -> Self {
+        self.map_frame(|frame| frame.opacity(opacity.clamp(0., 1.)))
+    }
+
     /// Rounds the corners.
     fn radius(self, radius: impl Into<Length>) -> Self {
         let radius = radius.into().pixels();
@@ -39,7 +161,14 @@ pub trait Style: Sized {
 
     /// Takes the free space of the parent, and no more than that.
     fn grow(self) -> Self {
-        self.map_frame(|frame| frame.flex_1().min_w_0().min_h_0())
+        self.map_frame(|frame| {
+            let mut frame = frame.flex_1();
+            // A least size that was asked for stays.
+            let least = &mut frame.style().min_size;
+            least.width.get_or_insert(px(0.).into());
+            least.height.get_or_insert(px(0.).into());
+            frame
+        })
     }
 
     /// Centers the children across the direction of the layout: vertically in a row, horizontally
@@ -70,6 +199,95 @@ pub trait Style: Sized {
     fn bold(self) -> Self {
         self.map_frame(|frame| frame.font_weight(FontWeight::BOLD))
     }
+
+    /// How heavy the text inside is, from 100 to 900: 400 is usual and 700 is bold. A font without
+    /// that weight uses the nearest one it has.
+    fn weight(self, weight: u16) -> Self {
+        self.map_frame(|frame| frame.font_weight(FontWeight(weight.into())))
+    }
+
+    /// Slants the text inside.
+    fn italic(self) -> Self {
+        self.map_frame(Styled::italic)
+    }
+
+    /// Draws a line under the text inside.
+    fn underline(self) -> Self {
+        self.map_frame(Styled::underline)
+    }
+
+    /// Draws a line through the text inside.
+    fn strikethrough(self) -> Self {
+        self.map_frame(Styled::line_through)
+    }
+
+    /// Where the lines of the text inside stand in their box. [`Align::Stretch`] is the same as
+    /// [`Align::Start`]: there is no justified text.
+    fn text_align(self, align: Align) -> Self {
+        let align = match align {
+            Align::Start | Align::Stretch => TextAlign::Left,
+            Align::Center => TextAlign::Center,
+            Align::End => TextAlign::Right,
+        };
+        self.map_frame(|frame| frame.text_align(align))
+    }
+
+    /// The font family of the text inside, such as `"Menlo"`. A family that is not installed is
+    /// replaced by another font.
+    fn font(self, family: impl Into<String>) -> Self {
+        let family: String = family.into();
+        self.map_frame(|frame| frame.font_family(family))
+    }
+
+    /// Applies `style` only when `condition` holds:
+    /// `.style_if(done, |it| it.strikethrough())`.
+    fn style_if(self, condition: bool, style: impl FnOnce(Self) -> Self) -> Self {
+        if condition { style(self) } else { self }
+    }
+}
+
+/// An image puts its padding on a box around it only when the top one is set.
+fn sides(mut frame: Div) -> Div {
+    let padding = &mut frame.style().padding;
+    padding.top.get_or_insert(px(0.).into());
+    frame
+}
+
+/// Where children stand across a layout, or lines of text in their box.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Align {
+    /// At the left of a column or the top of a row.
+    Start,
+    /// In the middle.
+    Center,
+    /// At the right of a column or the bottom of a row.
+    End,
+    /// From one side to the other, which is what a layout does without being told.
+    Stretch,
+}
+
+/// Where the children of a layout stand along it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Justify {
+    /// Together at the top of a column or the left of a row.
+    Start,
+    /// Together in the middle.
+    Center,
+    /// Together at the bottom of a column or the right of a row.
+    End,
+    /// The first and last at the ends, with the free space shared between the children.
+    Between,
+}
+
+/// How far a box seems to stand above what is under it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Shadow {
+    /// Just above, for a card.
+    Small,
+    /// For what floats, such as a menu.
+    Medium,
+    /// For what covers the page.
+    Large,
 }
 
 /// A number of pixels.

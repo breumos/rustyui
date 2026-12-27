@@ -4,7 +4,9 @@ use super::{
     cover::{cover, covered_if, layer},
     shared::{RING, ROOM, focus_ring, keep_in_view, keep_wheel, native, scroll_bar, use_native},
 };
-use crate::{AnyView, Children, IntoChildren, IntoText, Read, Style, THEME, View, raw};
+use crate::{
+    Align, AnyView, Children, IntoChildren, IntoText, Justify, Read, Style, THEME, View, raw,
+};
 use gpui::{
     AnyElement, App, Bounds, DefiniteLength, Div, Element, ElementId, EntityId, FocusHandle,
     GlobalElementId, InspectorElementId, InteractiveElement, KeyDownEvent, Keystroke, LayoutId,
@@ -66,6 +68,40 @@ impl Layout {
             frame,
             children: children.into_children(),
         }
+    }
+}
+
+impl Layout {
+    /// Where the children stand across the layout: left to right in a column, top to bottom in a
+    /// row. Without this they are stretched. It does nothing on a [`stack`].
+    pub fn align(mut self, align: Align) -> Self {
+        self.frame = match align {
+            Align::Start => self.frame.items_start(),
+            Align::Center => self.frame.items_center(),
+            Align::End => self.frame.items_end(),
+            Align::Stretch => self.frame.items_stretch(),
+        };
+        self
+    }
+
+    /// Where the children stand along the layout: top to bottom in a column, left to right in a
+    /// row. It shows only where the layout is larger than its children. It does nothing on a
+    /// [`stack`].
+    pub fn justify(mut self, justify: Justify) -> Self {
+        self.frame = match justify {
+            Justify::Start => self.frame.justify_start(),
+            Justify::Center => self.frame.justify_center(),
+            Justify::End => self.frame.justify_end(),
+            Justify::Between => self.frame.justify_between(),
+        };
+        self
+    }
+
+    /// Starts a new line, or a new column, with the children that do not fit. It does nothing on a
+    /// [`stack`].
+    pub fn wrap(mut self) -> Self {
+        self.frame = self.frame.flex_wrap();
+        self
     }
 }
 

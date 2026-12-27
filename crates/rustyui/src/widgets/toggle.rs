@@ -25,6 +25,7 @@ pub struct Toggle {
     label: String,
     value: Bind<bool>,
     disabled: bool,
+    hide_label: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -40,7 +41,14 @@ impl Toggle {
             label,
             value,
             disabled: false,
+            hide_label: false,
         }
+    }
+
+    /// Keeps the label for screen readers only.
+    pub fn hide_label(mut self) -> Self {
+        self.hide_label = true;
+        self
     }
 
     /// A disabled control ignores mouse and keyboard and is skipped by Tab.
@@ -60,7 +68,7 @@ impl View for Toggle {
 impl Toggle {
     fn build(self) -> AnyView {
         let (on, value, disabled) = (self.value.get(), self.value, self.disabled);
-        let text = visual_text(&self.label);
+        let text = (!self.hide_label).then(|| visual_text(&self.label));
         match self.look {
             Look::CheckBox => raw(fit(marked(
                 Checkbox::new("toggle")
@@ -72,7 +80,7 @@ impl Toggle {
                 disabled,
             )
             .child(check_mark(on))
-            .child(text))),
+            .children(text))),
             Look::Switch => raw(fit(marked(
                 Switch::new("toggle")
                     .checked(on)
@@ -83,7 +91,7 @@ impl Toggle {
                 disabled,
             )
             .child(switch_mark(on))
-            .child(text))),
+            .children(text))),
         }
     }
 }

@@ -4,7 +4,7 @@ use super::{
     cover::cover,
     shared::{field, field_box, keep_scroll_keys, native, ring_if, use_native, visual_text},
 };
-use crate::{AnyView, Bind, Callback, IntoText, Read, THEME, View, raw};
+use crate::{AnyView, Bind, Callback, IntoText, Length, Read, THEME, View, raw};
 use gpui::{
     App, AppContext, Context, Div, Entity, EntityInputHandler, InteractiveElement, MouseButton,
     ParentElement, Pixels, Role, StatefulInteractiveElement, Styled, Window, px,
@@ -18,6 +18,28 @@ use gpui_base::{
 };
 use std::{cell::RefCell, rc::Rc};
 
+/// How wide a field is, as `.width()` and `.grow()` ask.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Extent {
+    pub(super) width: Option<Length>,
+    pub(super) grow: bool,
+}
+
+impl Extent {
+    /// Puts the size on the outer box of a field.
+    pub(super) fn apply(self, mut field: Div) -> Div {
+        if let Some(width) = self.width {
+            let width = width.pixels();
+            // Also narrower than a field is by itself.
+            field = field.w(width).min_w(width).flex_shrink_0();
+        }
+        if self.grow {
+            field = field.flex_1().min_w_0();
+        }
+        field
+    }
+}
+
 /// A field for one line of text. The label is shown above it.
 pub fn text_field<Kind>(label: impl IntoText<Kind>, value: impl Into<Bind<String>>) -> TextField {
     TextField {
@@ -28,6 +50,7 @@ pub fn text_field<Kind>(label: impl IntoText<Kind>, value: impl Into<Bind<String
         hide_label: false,
         disabled: false,
         on_submit: Callback::default(),
+        extent: Extent::default(),
     }
 }
 
@@ -41,6 +64,7 @@ pub struct TextField {
     hide_label: bool,
     disabled: bool,
     on_submit: Callback,
+    extent: Extent,
 }
 
 impl TextField {
@@ -59,6 +83,18 @@ impl TextField {
     /// Keeps the label for screen readers only.
     pub fn hide_label(mut self) -> Self {
         self.hide_label = true;
+        self
+    }
+
+    /// Sets the width, which a parent then does not shrink.
+    pub fn width(mut self, width: impl Into<Length>) -> Self {
+        self.extent.width = Some(width.into());
+        self
+    }
+
+    /// Takes the free space of the parent.
+    pub fn grow(mut self) -> Self {
+        self.extent.grow = true;
         self
     }
 
@@ -94,7 +130,7 @@ impl View for TextField {
                 disabled: self.disabled,
                 on_submit: self.on_submit,
             };
-            field.build(&editor, window, cx)
+            field.build_sized(self.extent, &editor, window, cx)
         })
     }
 }
@@ -108,6 +144,7 @@ pub fn text_area<Kind>(label: impl IntoText<Kind>, value: impl Into<Bind<String>
         rows: 3,
         hide_label: false,
         disabled: false,
+        extent: Extent::default(),
     }
 }
 
@@ -120,6 +157,7 @@ pub struct TextArea {
     rows: usize,
     hide_label: bool,
     disabled: bool,
+    extent: Extent,
 }
 
 impl TextArea {
@@ -138,6 +176,18 @@ impl TextArea {
     /// Keeps the label for screen readers only.
     pub fn hide_label(mut self) -> Self {
         self.hide_label = true;
+        self
+    }
+
+    /// Sets the width, which a parent then does not shrink.
+    pub fn width(mut self, width: impl Into<Length>) -> Self {
+        self.extent.width = Some(width.into());
+        self
+    }
+
+    /// Takes the free space of the parent.
+    pub fn grow(mut self) -> Self {
+        self.extent.grow = true;
         self
     }
 
@@ -164,7 +214,7 @@ impl View for TextArea {
                 disabled: self.disabled,
                 on_submit: Callback::default(),
             };
-            field.build(&editor, window, cx)
+            field.build_sized(self.extent, &editor, window, cx)
         })
     }
 }
@@ -201,15 +251,27 @@ impl InputBody {
         }
     }
 
+    /// For the tests below, which size nothing.
+    #[cfg(test)]
     fn build<M: InputModeKind>(
         self,
         editor: &Entity<InputBaseState<M>>,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyView {
+        self.build_sized(Extent::default(), editor, window, cx)
+    }
+
+    fn build_sized<M: InputModeKind>(
+        self,
+        extent: Extent,
+        editor: &Entity<InputBaseState<M>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyView {
         sync_with_editor(&self.value, &self.on_submit, editor, window, cx);
         if self.disabled {
-            return self.build_disabled(editor, cx);
+            return self.build_disabled(extent, editor, cx);
         }
 
         let role = self.role();
@@ -237,16 +299,15 @@ impl InputBody {
         }
 
         let editor = editor.clone();
-        let field = keep_scroll_keys(field(&self.label, self.hide_label, frame)).on_mouse_down(
-            MouseButton::Left,
-            move |_, window, cx| {
+        let field = extent.apply(field(&self.label, self.hide_label, frame));
+        let field =
+            keep_scroll_keys(field).on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 // A click on the text itself has already been handled.
                 if !window.default_prevented() {
                     editor.update(cx, |editor, cx| editor.focus(window, cx));
                     window.prevent_default();
                 }
-            },
-        );
+            });
         raw(cover(field))
     }
 
@@ -254,6 +315,7 @@ impl InputBody {
     /// disabled field only shows the text.
     fn build_disabled<M: InputModeKind>(
         self,
+        extent: Extent,
         editor: &Entity<InputBaseState<M>>,
         cx: &App,
     ) -> AnyView {
@@ -281,7 +343,8 @@ impl InputBody {
             frame = frame.overflow_hidden();
         }
         let frame = frame.test_support().child(shown).a11y_disabled(true);
-        raw(cover(field(&self.label, self.hide_label, frame)))
+        let field = field(&self.label, self.hide_label, frame);
+        raw(cover(extent.apply(field)))
     }
 
     fn frame(&self) -> Div {

@@ -101,11 +101,11 @@ pub(crate) fn window_root<V: View + 'static>(
     window: &mut Window,
     cx: &mut Context<gpui_base::Root>,
 ) -> gpui_base::Root {
-    let font = ui_font(cx);
+    let system_font = ui_font(cx);
     let content = cx.new(|_| WindowRoot {
         root: Rc::new(move || root().view()),
         applied_theme: None,
-        font,
+        system_font,
         pressed: Rc::default(),
         keys: None,
     });
@@ -116,8 +116,8 @@ pub(crate) fn window_root<V: View + 'static>(
 struct WindowRoot {
     root: Rc<dyn Fn() -> crate::AnyView>,
     applied_theme: Option<Theme>,
-    /// `None` leaves the choice to GPUI.
-    font: Option<SharedString>,
+    /// For a theme that names no font. `None` leaves the choice to GPUI.
+    system_font: Option<SharedString>,
     /// The control that Enter or Space is held down on.
     pressed: Rc<RefCell<Option<FocusHandle>>>,
     /// Listens for Tab and for presses. Started by the first drawing, so that `gpui-base` hears a
@@ -257,6 +257,11 @@ impl Render for WindowRoot {
             self.applied_theme = Some(theme);
         }
 
+        let font = if theme.font.is_empty() {
+            self.system_font.clone()
+        } else {
+            Some(SharedString::new_static(theme.font))
+        };
         let root = self.root.clone();
         div()
             .id("app")
@@ -265,13 +270,13 @@ impl Render for WindowRoot {
                     window.defer(cx, remember.clone());
                 }
             })
-            .when_some(self.font.clone(), |app, font| app.font_family(font))
+            .when_some(font, |app, font| app.font_family(font))
             .size_full()
             .flex()
             .flex_col()
             .bg(theme.background.hsla())
             .text_color(theme.text.hsla())
-            .text_size(px(14.))
+            .text_size(px(theme.text_size))
             .child(mount::mount_fn(move |_, _| root()).0)
             .child(mount::mount_fn(|_, _| toast_layer()).0)
             .child(tooltip_overlay(cx))
