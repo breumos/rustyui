@@ -180,7 +180,7 @@ redraws nothing if the result is the same. It has no `set`.
 | Something calculated from atoms | `derived` |
 | Something loaded | `use_resource` |
 
-Atoms are shared by every window. State for one window belongs in that window's top widget.
+Atoms are shared by the whole app, which has one window in the alpha.
 
 ## Work outside drawing
 
