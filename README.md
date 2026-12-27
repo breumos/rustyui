@@ -35,6 +35,15 @@ Vulkan driver:
 sudo apt-get install libvulkan1 mesa-vulkan-drivers
 ```
 
+## Set up macOS or Windows
+
+CI builds and tests RustyUI on both, but nobody has followed these steps by hand yet.
+
+- **macOS:** install Rust with [rustup](https://rustup.rs), and Xcode from the App Store. Open Xcode once so that it
+  finishes its setup.
+- **Windows:** install Rust with [rustup](https://rustup.rs), and the
+  [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with "Desktop development with C++".
+
 ## Run the examples
 
 ```sh
@@ -124,6 +133,7 @@ the value changes.
 
 - [The API guide](docs/api.md): widgets, state, hooks, and styling.
 - [Exact widget signatures](docs/architecture/interface-contract.md)
+- [What changed in each version](CHANGELOG.md)
 
 ## License
 
