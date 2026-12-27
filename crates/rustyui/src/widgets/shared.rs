@@ -1,14 +1,20 @@
 //! Parts that several built-in widgets use.
 
-use super::{cover::cover, layout::grown};
+use super::{
+    cover::{Fit, cover},
+    layout::grown,
+};
 use crate::{AnyView, Color, Length, Read, THEME, Theme, View, runtime};
 use gpui::{
-    AnyElement, App, AsyncApp, Bounds, BoxShadow, Div, ElementId, FontWeight, Hsla,
-    InteractiveElement, IntoElement, MouseDownEvent, ParentElement, Pixels, Point, SharedString,
-    Size, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, point, px,
+    A11ySubtreeBuilder, AnyElement, App, AsyncApp, Bounds, BoxShadow, ClickEvent, Div, Element,
+    ElementId, FocusHandle, FontWeight, GlobalElementId, Hsla, InspectorElementId,
+    InteractiveElement, IntoElement, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent,
+    ParentElement, Pixels, Point, Role, SharedString, Size, Stateful, StatefulInteractiveElement,
+    StyleRefinement, Styled, Window, accesskit, div, point, px, relative,
 };
 use gpui_base::{
-    Button, Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarStyles, TestTextExt,
+    A11yDisabledExt, ObservedElement, Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode,
+    ScrollbarStyles, TestSupportExt, TestTextExt,
 };
 use std::{cell::Cell, mem, panic::Location, rc::Rc};
 
@@ -143,22 +149,15 @@ fn tinted(theme: Theme, tone: Tone, amount: f32) -> Hsla {
     background.map_or(tint, |color| color.hsla().blend(tint))
 }
 
-/// A themed button without content, ready for `.accessibility_label()`, `.on_click()` and
-/// `.child()`. It handles Enter and Space, shows a ring on keyboard focus, and looks and acts
-/// disabled when asked to.
-pub(super) fn toned_button(
-    theme: Theme,
-    id: impl Into<ElementId>,
-    tone: Tone,
-    disabled: bool,
-) -> Button {
+/// The look of a button of `tone` in one value, with the centring every button has. Add sizes to
+/// it, then pass it to [`Face`].
+pub(super) fn tone_style(theme: Theme, tone: Tone, disabled: bool) -> StyleRefinement {
     let (background, text) = colors(theme, tone);
-    let hovered = hovered(theme, tone);
-    let pressed = tinted(theme, tone, 0.16);
-
-    let mut button = Button::new(id)
-        .disabled(disabled)
-        .styles(|styles| styles.disabled(|style| style.opacity(0.5).cursor_not_allowed()))
+    let mut style = StyleRefinement::default()
+        .flex()
+        .items_center()
+        .justify_center()
+        .line_height(relative(1.))
         .flex_none()
         .h(px(control_height(theme)))
         .gap(px(6.))
@@ -166,21 +165,226 @@ pub(super) fn toned_button(
         .rounded(px(theme.radius))
         .border_1()
         .border_color(gpui::transparent_black())
-        .text_color(text.hsla())
-        .focus_visible(|style| ring(theme, style));
+        .text_color(text.hsla());
     if let Some(background) = background {
-        button = button.bg(background.hsla());
+        style = style.bg(background.hsla());
     }
     if tone == Tone::Secondary {
-        button = button.border_color(control_border(theme));
+        style = style.border_color(control_border(theme));
     }
-    if !disabled {
-        button = button
-            .cursor_pointer()
-            .hover(|style| style.bg(hovered))
-            .active(|style| style.bg(pressed));
+    if disabled {
+        style.opacity(0.5).cursor_not_allowed()
+    } else {
+        style.cursor_pointer()
     }
-    button
+}
+
+/// The backgrounds of a button of `tone` under the pointer and while pressed.
+pub(super) fn tone_pointer(theme: Theme, tone: Tone) -> (StyleRefinement, StyleRefinement) {
+    (
+        StyleRefinement::default().bg(hovered(theme, tone)),
+        StyleRefinement::default().bg(tinted(theme, tone, 0.16)),
+    )
+}
+
+/// The element a [`Face`] builds: the control with its accessibility state.
+type Body = <ObservedElement<Stateful<Div>> as A11yDisabledExt>::Output;
+
+/// What a light button is made of. It is the one `div` a button draws, set up in a single pass
+/// instead of through a builder that moves a large value on every call.
+pub(super) struct Face {
+    pub id: ElementId,
+    pub role: Role,
+    pub label: SharedString,
+    pub disabled: bool,
+    /// The whole look, with the sizes and the colours of its tone.
+    pub style: StyleRefinement,
+    pub hover: Option<StyleRefinement>,
+    pub active: Option<StyleRefinement>,
+    /// The ring that shows while the keyboard is on the button.
+    pub focus: Ring,
+    /// A name for children to follow with `group_hover`.
+    pub group: Option<SharedString>,
+    /// Set when the button is a tab of a bar.
+    pub tab: Option<Seat>,
+}
+
+/// What makes a button a tab of a bar: the handle that the bar moves the focus with, and where
+/// the tab stands.
+pub(super) struct Seat {
+    pub handle: FocusHandle,
+    pub index: usize,
+    pub count: usize,
+    pub open: bool,
+}
+
+impl Face {
+    /// The button around `child`. `on_click` is left out of a disabled button.
+    pub(super) fn build<F>(self, on_click: Option<F>, child: impl IntoElement) -> Control<Body>
+    where
+        F: Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    {
+        let disabled = self.disabled;
+        let mut base = div().id(self.id).test_support();
+        *base.style() = self.style;
+        let mut base = base.role(self.role).aria_label(self.label);
+        let mut handle = None;
+        if let Some(Seat {
+            handle: own,
+            index,
+            count,
+            open,
+        }) = self.tab
+        {
+            base = base
+                .aria_selected(open)
+                .aria_position_in_set(index)
+                .aria_size_of_set(count);
+            handle = Some((own, open));
+        }
+        if let Some(group) = self.group {
+            base = base.group(group);
+        }
+        if disabled {
+            base.interactivity()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        } else {
+            if let Some(hover) = self.hover {
+                base = base.hover(|_| hover);
+            }
+            if let Some(active) = self.active {
+                base = base.active(|_| active);
+            }
+            if let Some(on_click) = on_click {
+                let interactivity = base.interactivity();
+                interactivity.on_key_down(claim_enter);
+                interactivity.on_click(on_click);
+            }
+        }
+        Control {
+            inner: Some(base.child(child).a11y_disabled(disabled)),
+            disabled,
+            ring: Some(self.focus),
+            handle,
+        }
+    }
+}
+
+/// Keeps an unmodified Enter for the button, so a dialog around it does not confirm too.
+fn claim_enter(event: &KeyDownEvent, window: &mut Window, _: &mut App) {
+    if event.keystroke.key == "enter" && !event.keystroke.modifiers.modified() {
+        window.prevent_default();
+    }
+}
+
+/// A control that can be reached with Tab. It makes its own focus handle, which a plain `div`
+/// would only do where tests cannot see it, and takes it away while the control is disabled
+/// unless the control has the focus, so Tab can still leave it.
+pub(super) struct Control<E> {
+    inner: Option<E>,
+    disabled: bool,
+    ring: Option<Ring>,
+    /// The handle the control is given instead of making one, and whether Tab stops at it.
+    handle: Option<(FocusHandle, bool)>,
+}
+
+impl<E: Element + InteractiveElement> Element for Control<E> {
+    type RequestLayoutState = E::RequestLayoutState;
+    type PrepaintState = E::PrepaintState;
+
+    fn id(&self) -> Option<ElementId> {
+        self.inner.as_ref().and_then(Element::id)
+    }
+
+    fn source_location(&self) -> Option<&'static Location<'static>> {
+        self.inner.as_ref().and_then(Element::source_location)
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let mut inner = self.inner.take().expect("a control is laid out once");
+        if let Some(id) = id {
+            let (handle, stop) = match self.handle.take() {
+                Some(given) => given,
+                None => {
+                    let handle = window.with_element_state(id, |held: Option<FocusHandle>, _| {
+                        let handle = held.unwrap_or_else(|| cx.focus_handle());
+                        (handle.clone(), handle)
+                    });
+                    (handle, true)
+                }
+            };
+            let focused = handle.is_focused(window);
+            if !self.disabled || focused {
+                inner = inner.track_focus(&handle.tab_index(0).tab_stop(stop && !self.disabled));
+            }
+            if let Some(ring) = self.ring.take()
+                && focused
+                && window.last_input_was_keyboard()
+            {
+                inner = inner.focus_visible(|style| ring.style(style));
+            }
+        }
+        let laid_out = inner.request_layout(id, inspector, window, cx);
+        self.inner = Some(inner);
+        laid_out
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.inner
+            .as_mut()
+            .expect("a control is laid out before it is painted")
+            .prepaint(id, inspector, bounds, layout, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.inner
+            .as_mut()
+            .expect("a control is laid out before it is painted")
+            .paint(id, inspector, bounds, layout, prepaint, window, cx);
+    }
+
+    fn a11y_role(&self) -> Option<Role> {
+        self.inner.as_ref().and_then(Element::a11y_role)
+    }
+
+    fn write_a11y_info(&self, node: &mut accesskit::Node) {
+        if let Some(inner) = &self.inner {
+            inner.write_a11y_info(node);
+        }
+    }
+
+    fn a11y_synthetic_children(
+        &mut self,
+        prepaint: &mut Self::PrepaintState,
+        builder: &mut A11ySubtreeBuilder,
+    ) {
+        if let Some(inner) = &mut self.inner {
+            inner.a11y_synthetic_children(prepaint, builder);
+        }
+    }
 }
 
 /// The background of a control under the pointer.
@@ -199,21 +403,44 @@ pub(super) fn focus_ring(style: StyleRefinement) -> StyleRefinement {
     ring(THEME.get(), style)
 }
 
-fn ring(theme: Theme, style: StyleRefinement) -> StyleRefinement {
-    // Shadows take no room, so nothing moves when the focus does. The last one is on top.
-    let ring = |color: Color, width: f32| {
-        let mut ring = BoxShadow::new(px(0.), px(0.), color.hsla());
-        ring.spread_radius = px(width);
-        ring
-    };
-    style.shadow(vec![ring(theme.focus, RING), ring(theme.background, 2.)])
+pub(super) fn ring(theme: Theme, style: StyleRefinement) -> StyleRefinement {
+    Ring::new(theme).style(style)
+}
+
+/// The focus ring of a control. It is only made into shadows when the keyboard is on the control.
+pub(super) struct Ring {
+    theme: Theme,
+    /// Shadows of the control itself, which the ring goes on top of.
+    under: Vec<BoxShadow>,
+}
+
+impl Ring {
+    pub(super) fn new(theme: Theme) -> Self {
+        Self::over(theme, Vec::new())
+    }
+
+    pub(super) fn over(theme: Theme, under: Vec<BoxShadow>) -> Self {
+        Self { theme, under }
+    }
+
+    fn style(mut self, style: StyleRefinement) -> StyleRefinement {
+        // Shadows take no room, so nothing moves when the focus does. The last one is on top.
+        let ring = |color: Color, width: f32| {
+            let mut ring = BoxShadow::new(px(0.), px(0.), color.hsla());
+            ring.spread_radius = px(width);
+            ring
+        };
+        self.under.push(ring(self.theme.focus, RING));
+        self.under.push(ring(self.theme.background, 2.));
+        style.shadow(self.under)
+    }
 }
 
 /// Keeps a control at its own size, where a column would make it as wide as the column. In a row it
 /// stands at the bottom, in line with fields that have their label above. A control with a
 /// label that can wrap gives way when the room is short.
-pub(super) fn fit(control: impl IntoElement) -> Div {
-    div().flex().min_w_0().items_end().child(cover(control))
+pub(super) fn fit(control: impl IntoElement) -> Fit {
+    Fit::new(control)
 }
 
 /// A field with its label above it. The control must carry the label for screen readers itself.
@@ -471,8 +698,8 @@ pub(super) fn click_away(
 
 /// Text that tests can find and screen readers skip, for a control that carries the text itself.
 /// It wraps when its parent is narrower than the text, where the text alone would not give way.
-pub(super) fn visual_text(text: &str) -> Div {
-    let text = SharedString::from(text.to_string());
+pub(super) fn visual_text(text: impl Into<SharedString>) -> Div {
+    let text = text.into();
     div().min_w_0().child(text.clone().test_text(text))
 }
 

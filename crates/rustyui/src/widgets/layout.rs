@@ -5,10 +5,12 @@ use super::{
     shared::{RING, ROOM, focus_ring, keep_in_view, keep_wheel, native, scroll_bar, use_native},
 };
 use crate::{
-    Align, AnyView, Children, IntoChildren, IntoText, Justify, Read, Style, THEME, View, raw,
+    Align, AnyView, Children, IntoChildren, IntoText, Justify, Read, Style, THEME, View,
+    mount::{Placed, Spot, lay_out_at, placed},
+    raw,
 };
 use gpui::{
-    AnyElement, App, Bounds, DefiniteLength, Div, Element, ElementId, EntityId, FocusHandle,
+    AnyElement, App, Axis, Bounds, DefiniteLength, Div, Element, ElementId, EntityId, FocusHandle,
     GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, KeyDownEvent, Keystroke,
     LayoutId, ParentElement, Pixels, Role, ScrollHandle, Stateful, StatefulInteractiveElement,
     StyleRefinement, Styled, Window, canvas, div, point, px,
@@ -119,8 +121,7 @@ impl View for Layout {
         // A background shows the whole box.
         let filled = self.frame.style().background.is_some();
         let children = self.children.into_elements();
-        let in_row = matches!(self.arrangement, Arrangement::Row);
-        let element = match self.arrangement {
+        let frame = match self.arrangement {
             Arrangement::Column | Arrangement::Row => self.frame.children(children),
             Arrangement::Stack => {
                 let layers = children.enumerate().map(|(index, child)| {
@@ -136,7 +137,89 @@ impl View for Layout {
                     .child(div().relative().size_full().children(layers))
             }
         };
-        covered_if(filled, along(in_row, element))
+        let element = Arranged {
+            frame,
+            in_row: matches!(self.arrangement, Arrangement::Row),
+            // The cover is told where it stands, and this is all that is in it.
+            spot: filled.then_some(Spot::ONLY),
+        };
+        if filled {
+            raw(cover(element))
+        } else {
+            placed(element)
+        }
+    }
+}
+
+/// The box of a [`Layout`], with its children in it.
+struct Arranged {
+    frame: Div,
+    in_row: bool,
+    spot: Option<Spot>,
+}
+
+impl Placed for Arranged {
+    fn place(&mut self, spot: Spot) {
+        self.spot = Some(spot);
+    }
+}
+
+impl Element for Arranged {
+    type RequestLayoutState = <Div as Element>::RequestLayoutState;
+    type PrepaintState = <Div as Element>::PrepaintState;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        if self.spot.is_some_and(|spot| spot.item.is_some()) {
+            let style = self.frame.style();
+            (style.flex_grow, style.flex_shrink) = (Some(0.), Some(0.));
+            style.flex_basis = Some(gpui::Length::Auto);
+        }
+        let outer = IN_ROW.replace(self.in_row);
+        let laid_out = lay_out_at(self.spot, window, |window| {
+            self.frame.request_layout(None, None, window, cx)
+        });
+        IN_ROW.set(outer);
+        laid_out
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        state: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.frame.prepaint(None, None, bounds, state, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        state: &mut Self::RequestLayoutState,
+        hitbox: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.frame
+            .paint(None, None, bounds, state, hitbox, window, cx);
     }
 }
 
@@ -192,12 +275,11 @@ impl View for Scroll {
             horizontal,
             label,
         } = self;
-        // Without the wrapper the children would shrink instead of overflowing. It stretches its
-        // child across, as the scroll itself would.
-        let items = children.into_elements().map(move |child| {
-            let item = div().flex().flex_none();
-            let item = if horizontal { item } else { item.flex_col() };
-            item.child(child)
+        // As items they overflow. Without that they would shrink.
+        let items = children.into_items(if horizontal {
+            Axis::Horizontal
+        } else {
+            Axis::Vertical
         });
 
         // The space around and between the children scrolls with them.

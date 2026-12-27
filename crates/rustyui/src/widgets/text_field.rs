@@ -305,7 +305,7 @@ impl InputBody {
         let mut shown = if value.is_empty() {
             visual_text(&self.placeholder).text_color(THEME.get().muted_text.hsla())
         } else if self.password {
-            visual_text(&"•".repeat(value.chars().count()))
+            visual_text("•".repeat(value.chars().count()))
         } else {
             visual_text(&value)
         };

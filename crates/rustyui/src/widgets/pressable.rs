@@ -2,15 +2,16 @@
 
 use super::{
     cover::cover,
-    shared::{focus_ring, native},
+    shared::{Face, Ring, native},
 };
-use crate::{AnyView, Callback, Color, IntoText, Read, Shadow, Style, THEME, View, raw, style};
+use crate::{
+    AnyView, Callback, Color, IntoText, Read, Shadow, Style, THEME, View, mount::Spot, raw, style,
+};
 use gpui::{
-    AnyElement, App, Bounds, Div, Element, ElementId, GlobalElementId, InspectorElementId,
-    InteractiveElement, LayoutId, ParentElement, Pixels, Refineable, Role,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, accesskit, div, phi, px,
+    AnyElement, App, Bounds, ClickEvent, Div, Element, ElementId, GlobalElementId,
+    InspectorElementId, LayoutId, Pixels, Refineable, Role, StyleRefinement, Styled, Window,
+    accesskit, div, phi, px,
 };
-use gpui_base::Button;
 use std::{mem, panic::Location};
 
 /// Makes any content one button. `name` says what it does: screen readers read it, and nothing of
@@ -129,43 +130,43 @@ impl Pressable {
         let own = mem::take(self.frame.style());
         let shadows = own.box_shadow.clone();
         let (hover, pressed, on_press) = (self.hover.0, self.pressed.0, self.on_press);
-        let mut button = Button::new("pressable")
-            .disabled(self.disabled)
-            .styles(|styles| styles.disabled(|style| style.opacity(0.5).cursor_not_allowed()))
-            .accessibility_label(self.name)
-            .on_click(move |_, _, _| on_press.call(()))
+        let disabled = self.disabled;
+        // The content starts at the top as in a column, and keeps its usual lines.
+        let mut style = StyleRefinement::default()
+            .flex()
             .flex_col()
             .items_stretch()
-            // `gpui-base` centres the content of a button; here it starts at the top, as in a column.
             .justify_start()
-            // `gpui-base` sets the lines of a button close; content keeps its usual lines.
             .line_height(phi())
-            .rounded(px(theme.radius))
-            // The ring goes on top of the shadow of the box, not in its place.
-            .focus_visible(move |mut style| {
-                let ring = focus_ring(StyleRefinement::default()).box_shadow;
-                let all = shadows.into_iter().chain(ring).flatten();
-                style.box_shadow = Some(all.collect());
-                style
-            })
-            .active(|mut style| {
-                style.refine(&pressed);
-                style
-            })
-            .child(Unheard(self.child.0));
-        if !self.disabled {
-            button = button.cursor_pointer();
+            .rounded(px(theme.radius));
+        if !disabled {
+            style = style.cursor_pointer();
         }
-        // While keys are in use GPUI paints no hover but still lays text out with it, so the text
-        // would keep the hover colour on the usual background. No hover also leaves the ring alone.
-        if !keyboard {
-            button = button.hover(|mut style| {
-                style.refine(&hover);
-                style
-            });
+        style.refine(&own);
+        if disabled {
+            style = style.opacity(0.5).cursor_not_allowed();
         }
-        button.style().refine(&own);
-        raw(cover(button))
+        // The ring goes on top of the shadow of the box, not in its place.
+        let focus = Ring::over(theme, shadows.unwrap_or_default());
+        let face = Face {
+            id: "pressable".into(),
+            role: Role::Button,
+            label: self.name.into(),
+            disabled,
+            style,
+            // While keys are in use GPUI paints no hover but still lays text out with it, so the
+            // text would keep the hover colour on the usual background. No hover also leaves the
+            // ring alone.
+            hover: (!keyboard).then_some(hover),
+            active: Some(pressed),
+            focus,
+            group: None,
+            tab: None,
+        };
+        let on_click = Some(move |_: &ClickEvent, _: &mut Window, _: &mut App| on_press.call(()));
+        raw(cover(
+            face.build(on_click, Unheard(self.child.at(Spot::ONLY))),
+        ))
     }
 }
 

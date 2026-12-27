@@ -3,14 +3,14 @@
 use super::{
     cover::cover,
     layout::along,
-    shared::{Tone, native, toned_button, use_native, visual_text},
+    shared::{Face, Ring, Seat, Tone, native, tone_pointer, tone_style, use_native, visual_text},
 };
 use crate::{AnyView, Bind, IntoText, Read, THEME, View, mount::mount_fn, raw, view::for_tuples};
 use gpui::{
-    FocusHandle, InteractiveElement, KeyDownEvent, ParentElement, Role, StatefulInteractiveElement,
-    Styled, Window, div, prelude::FluentBuilder, px,
+    App, ClickEvent, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
+    Role, SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
+    px,
 };
-use gpui_base::Button;
 use std::{cell::RefCell, rc::Rc};
 
 /// Shows one of several panels. `selected` is the position of the open tab, and `name` says what
@@ -116,7 +116,13 @@ struct Place {
     open: bool,
 }
 
-fn tab_button(text: &str, place: Place, selected: Bind<usize>, disabled: bool) -> Button {
+fn tab_button(
+    text: &SharedString,
+    place: Place,
+    handle: FocusHandle,
+    selected: Bind<usize>,
+    disabled: bool,
+) -> impl IntoElement {
     let theme = THEME.get();
     let Place { index, count, open } = place;
     let color = if open { theme.text } else { theme.muted_text };
@@ -125,21 +131,33 @@ fn tab_button(text: &str, place: Place, selected: Bind<usize>, disabled: bool) -
     } else {
         gpui::transparent_black()
     };
-    toned_button(theme, index, Tone::Plain, disabled)
+    let (hover, active) = tone_pointer(theme, Tone::Plain);
+    let style = tone_style(theme, Tone::Plain, disabled)
         .rounded(px(0.))
         // Only a line below, above the line under the whole bar.
         .border_0()
         .border_b_2()
         .border_color(line)
-        .text_color(color.hsla())
-        .tab_stop(open)
-        .role(Role::Tab)
-        .aria_selected(open)
-        .aria_position_in_set(index)
-        .aria_size_of_set(count)
-        .accessibility_label(text.to_string())
-        .on_click(move |_, _, _| selected.set(index))
-        .child(visual_text(text))
+        .text_color(color.hsla());
+    let face = Face {
+        id: index.into(),
+        role: Role::Tab,
+        label: text.clone(),
+        disabled,
+        style,
+        hover: (!disabled).then_some(hover),
+        active: (!disabled).then_some(active),
+        focus: Ring::new(theme),
+        group: None,
+        tab: Some(Seat {
+            handle,
+            index,
+            count,
+            open,
+        }),
+    };
+    let on_click = Some(move |_: &ClickEvent, _: &mut Window, _: &mut App| selected.set(index));
+    face.build(on_click, visual_text(text.clone()))
 }
 
 /// The tab that a key moves to from the tab that has the keyboard.
@@ -180,10 +198,17 @@ impl View for Tabs {
                     count,
                     open: index == open,
                 };
-                let button = tab_button(&tab.text, place, self.selected.clone(), self.disabled);
-                buttons.push(cover(button.track_focus(&handles[index])));
+                let text = SharedString::from(tab.text);
+                let button = tab_button(
+                    &text,
+                    place,
+                    handles[index].clone(),
+                    self.selected.clone(),
+                    self.disabled,
+                );
+                buttons.push(cover(button));
                 if index == open {
-                    open_tab = Some((tab.text, tab.panel));
+                    open_tab = Some((text, tab.panel));
                 }
             }
 

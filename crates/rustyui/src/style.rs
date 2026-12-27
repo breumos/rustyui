@@ -1,6 +1,7 @@
 //! Styling methods and the values they take.
 
 use gpui::{Div, FontWeight, Hsla, Pixels, Styled, TextAlign, px};
+use std::cell::Cell;
 
 /// Styling for layout, text and image widgets. Numbers are pixels and colours are `0xRRGGBB`.
 ///
@@ -332,8 +333,18 @@ impl Color {
 
     /// The contrast of two colours, from 1 to 21, as defined by WCAG 2.
     pub(crate) fn contrast(self, other: Self) -> f32 {
+        thread_local! {
+            /// The last pair, as a screen asks for the same one again and again.
+            static LAST: Cell<(Color, Color, f32)> = const { Cell::new((Color(0), Color(0), 1.)) };
+        }
+        let (first, second, ratio) = LAST.get();
+        if (first, second) == (self, other) {
+            return ratio;
+        }
         let (a, b) = (self.luminance() + 0.05, other.luminance() + 0.05);
-        a.max(b) / a.min(b)
+        let ratio = a.max(b) / a.min(b);
+        LAST.set((self, other, ratio));
+        ratio
     }
 
     /// How bright the colour looks, from 0 for black to 1 for white, as defined by WCAG 2.
