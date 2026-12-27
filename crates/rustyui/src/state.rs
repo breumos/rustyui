@@ -5,6 +5,7 @@ use std::{
     fmt,
     marker::PhantomData,
     rc::{Rc, Weak},
+    sync::atomic::AtomicBool,
 };
 
 /// A value that belongs to a widget, made with [`use_state`](crate::use_state).
@@ -60,39 +61,88 @@ impl State<bool> {
     }
 }
 
+/// Has no use except interior mutability. Rust turns `&CONST` into a `&'static` of a fresh copy
+/// for each use, which makes a `const` atom several values. A type with interior mutability is
+/// not promoted, so `&CONST` ends before it is needed and the `const` does not compile.
+#[expect(dead_code, reason = "only its type matters")]
+struct NotConst(AtomicBool);
+
+impl NotConst {
+    const fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+}
+
 /// A value for the whole app, declared as a `static` with [`atom`].
-pub struct Atom<T: 'static>(fn() -> T);
+///
+/// A `const` does not compile, because each use of a `const` would be a value of its own:
+///
+/// ```compile_fail
+/// use rustyui::prelude::*;
+///
+/// const COUNT: Atom<i32> = atom(|| 0);
+///
+/// fn press() {
+///     COUNT.update(|count| *count += 1);
+/// }
+/// ```
+pub struct Atom<T: 'static> {
+    first: fn() -> T,
+    _not_const: NotConst,
+}
 
 /// Declares a value for the whole app: `static CART: Atom<Vec<Item>> = atom(|| vec![]);`.
 ///
 /// It can be set before the app runs, and then the app starts with that value. Use from another
 /// thread than the app's stops with a message.
 pub const fn atom<T>(first: fn() -> T) -> Atom<T> {
-    Atom(first)
+    Atom {
+        first,
+        _not_const: NotConst::new(),
+    }
 }
 
 impl<T> Atom<T> {
     #[track_caller]
     fn id(&self) -> ValueId {
         runtime::global(std::ptr::from_ref(self).addr(), || {
-            runtime::add_plain(runtime::untracked(self.0))
+            runtime::add_plain(runtime::untracked(self.first))
         })
     }
 }
 
 /// A value calculated from atoms, declared as a `static` with [`derived`].
-pub struct Derived<T: 'static>(fn() -> T);
+///
+/// A `const` does not compile here either:
+///
+/// ```compile_fail
+/// use rustyui::prelude::*;
+///
+/// static PRICE: Atom<i32> = atom(|| 10);
+/// const DOUBLE: Derived<i32> = derived(|| PRICE.get() * 2);
+///
+/// fn show() -> i32 {
+///     DOUBLE.get()
+/// }
+/// ```
+pub struct Derived<T: 'static> {
+    calculate: fn() -> T,
+    _not_const: NotConst,
+}
 
 /// Declares a value that follows the atoms it reads. It cannot be set.
 pub const fn derived<T>(calculate: fn() -> T) -> Derived<T> {
-    Derived(calculate)
+    Derived {
+        calculate,
+        _not_const: NotConst::new(),
+    }
 }
 
 impl<T: PartialEq> Derived<T> {
     #[track_caller]
     fn peek<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         let id = runtime::global(std::ptr::from_ref(self).addr(), || {
-            runtime::add_derived(self.0)
+            runtime::add_derived(self.calculate)
         });
         runtime::read(id, |value: &Option<T>| {
             f(value

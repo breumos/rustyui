@@ -170,6 +170,9 @@ text(f!("Total: {TOTAL}"))    // in any widget
 `derived` finds its own dependencies. It recalculates once per event, however many inputs changed, and
 redraws nothing if the result is the same. It has no `set`.
 
+Declare both as `static`. Each use of a `const` would be a value of its own, so reading or writing one
+does not compile.
+
 ### Which one?
 
 | The value is used by | Use |
@@ -336,6 +339,7 @@ fn main() {
 | Writing to a `derived` value | Does not compile |
 | Using a variable in `use_memo`, `use_effect` or `use_resource` without passing it | Does not compile |
 | Using `State` in another thread | Does not compile |
+| Declaring an atom or `derived` value as `const` instead of `static`, then reading or writing it | Does not compile |
 | Using an atom in another thread | Stops, and says to set it from `spawn` |
 | An empty or unclosed `{` in `f!` | Does not compile, and says how to fix it |
 | Using a plain list as a child | Does not compile, and suggests `each` |
