@@ -1,6 +1,6 @@
 //! Mounts the items, brings item N / 2 on screen and times changes of its count.
 
-use crate::{N, Variant, common::seen, raw, rui, variant};
+use crate::{N, common::seen, raw, rui, variant};
 use gpui::{
     AnyWindowHandle, App, AppContext, AsyncApp, InputEvent, ScrollDelta, ScrollEvent, Window,
     point, px,
@@ -72,10 +72,8 @@ async fn sample(
 }
 
 pub async fn run(window: AnyWindowHandle, cx: &mut AsyncApp) {
-    let rui = matches!(
-        variant(),
-        Variant::RuiText | Variant::RuiRow | Variant::RuiFull
-    );
+    let rui = variant().is_rui();
+    let item_height = variant().item_height();
     let count: usize = std::env::var("SAMPLES").map_or(40, |s| s.parse().unwrap());
     for _ in 0..2 {
         sample(window, cx, false, |_, _| {}).await;
@@ -90,11 +88,15 @@ pub async fn run(window: AnyWindowHandle, cx: &mut AsyncApp) {
     .await;
     assert_eq!(seen(|seen| seen.item_renders), N);
     let height = seen(|seen| seen.tail_y - seen.head_y);
-    assert_eq!(height, N as f32 * 40., "every variant has rows of 40 px");
+    assert!(
+        (height - N as f32 * item_height).abs() < N as f32 * 0.05,
+        "every item of a screen has the same height: {} px each, expected {item_height}",
+        height / N as f32
+    );
     sample(window, cx, false, |window, cx| {
         let event = ScrollEvent {
             position: point(px(600.), px(400.)),
-            delta: ScrollDelta::Pixels(point(px(0.), px(-(N as f32 / 2. * 40. - 360.)))),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-(N as f32 / 2. * item_height - 360.)))),
             ..ScrollEvent::default()
         };
         window.dispatch_event(event.to_platform_input(), cx);

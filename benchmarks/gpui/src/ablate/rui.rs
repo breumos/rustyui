@@ -52,6 +52,29 @@ fn item_full(id: usize) -> impl View {
     .padding(4)
 }
 
+/// A card as an app developer writes it in RustyUI.
+#[widget]
+fn item_card(id: usize) -> impl View {
+    let (count, value) = count_of(id);
+    let theme = THEME.get();
+    column((
+        text(f!("Card {id}")).bold(),
+        text(f!("Opened {value} times")).color(theme.muted_text),
+        row((
+            text(f!("Count: {value}")),
+            button("Add").on_press(move || count.update(|n| *n += 1)),
+            button("Reset").on_press(move || count.set(0)),
+        ))
+        .gap(8)
+        .center(),
+    ))
+    .gap(4)
+    .padding(12)
+    .radius(6)
+    .border(1, theme.border)
+    .background(theme.surface)
+}
+
 #[widget]
 fn screen() -> impl View {
     let ids = use_state_with(Vec::<usize>::new);
@@ -60,6 +83,7 @@ fn screen() -> impl View {
     let items = match variant() {
         Variant::RuiText => each(ids.get(), |id| *id, item_text),
         Variant::RuiRow => each(ids.get(), |id| *id, item_row),
+        Variant::RuiCards => each(ids.get(), |id| *id, item_card),
         _ => each(ids.get(), |id| *id, item_full),
     };
     column((
