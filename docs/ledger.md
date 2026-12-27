@@ -30,3 +30,4 @@ the project uses them), constraint (scope, limits).
 | U-21 | "now what is roadmap towards beta? rememebr we have to put advanced animations and swipers and 3d path building support in built in framework" | business | active (built in before beta; exact meaning of 3D path building to confirm) | ROADMAP / docs/session/state.md |
 | U-22 | "first 3 agree." | business | active (alpha.5: add `select` on atoms to react to one field; a widget's size as a value, no layout effect; list items stay a plain `Vec`, nothing special for the developer) | docs/session/state.md, then docs/api.md when designed |
 | U-23 | "answer of fourth: we need to add this." | business | active (alpha.5: urgent and less urgent updates, like React's transitions) | docs/session/state.md, then docs/api.md when designed |
+| U-24 | "Merge alpha.3" | working | done 2026-12-27 | main |
