@@ -1,0 +1,21 @@
+[package]
+name = "rustyui-web-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+# patch.sh makes this copy of RustyUI; it is a workspace of its own.
+exclude = ["patched"]
+
+[dependencies]
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", default-features = false }
+wasm-bindgen = "=0.2.131"
+web-time = "1.1"
+rustyui = { path = "patched/crates/rustyui" }
+
+
+[profile.release]
+opt-level = 3
+debug = false

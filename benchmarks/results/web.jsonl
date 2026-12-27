@@ -1,0 +1,12 @@
+{"impl":"rustyui_web","scenario":"mount","n":100,"median_ms":9.17,"p95_ms":19.23,"samples":20,"note":"100 item renders per sample; trial: other builds were running"}
+{"impl":"rustyui_web","scenario":"update_one","n":100,"median_ms":4.7,"p95_ms":5.33,"samples":100,"note":"100 item renders per sample; trial: other builds were running"}
+{"impl":"rustyui_web","scenario":"update_header","n":100,"median_ms":4.375,"p95_ms":4.875,"samples":100,"note":"100 item renders per sample; trial: other builds were running"}
+{"impl":"rustyui_web","scenario":"update_all","n":100,"median_ms":5.41,"p95_ms":5.645,"samples":100,"note":"100 item renders per sample; trial: other builds were running"}
+{"impl":"rustyui_web","scenario":"mount","n":1000,"median_ms":136.345,"p95_ms":145.68,"samples":20,"note":"1000 item renders per sample; trial: other builds were running"}
+{"impl":"rustyui_web","scenario":"update_one","n":1000,"median_ms":81.0825,"p95_ms":85.05,"samples":100,"note":"1000 item renders per sample; trial: other builds were running"}
+{"impl":"rustyui_web","scenario":"update_header","n":1000,"median_ms":83.49,"p95_ms":109.315,"samples":100,"note":"1000 item renders per sample; trial: other builds were running"}
+{"impl":"rustyui_web","scenario":"update_all","n":1000,"median_ms":95.9125,"p95_ms":122.585,"samples":100,"note":"1000 item renders per sample; trial: other builds were running"}
+{"impl":"rustyui_web","scenario":"mount","n":5000,"median_ms":589.9725,"p95_ms":621.375,"samples":30,"note":"5000 item renders per sample; trial: other builds were running"}
+{"impl":"rustyui_web","scenario":"update_one","n":5000,"median_ms":429.8925,"p95_ms":570.41,"samples":30,"note":"5000 item renders per sample; trial: other builds were running"}
+{"impl":"rustyui_web","scenario":"update_header","n":5000,"median_ms":489,"p95_ms":595.22,"samples":30,"note":"5000 item renders per sample; trial: other builds were running"}
+{"impl":"rustyui_web","scenario":"update_all","n":5000,"median_ms":552.9675,"p95_ms":664.45,"samples":30,"note":"5000 item renders per sample; trial: other builds were running"}

@@ -24,3 +24,4 @@ the project uses them), constraint (scope, limits).
 | U-15 | "run cheap agents for executing evals and working." | working | active | docs/session/state.md |
 | U-16 | "make a draft proposal in gpui to solve this biggest problem." | working | superseded by U-17 | - |
 | U-17 | "do not keep proposal on my repo. make it an issue in gpui repo" | constraint | active, supersedes U-16 | the gpui repo, not here |
+| U-18 | "now start working towards 2rd alpha but first give me design api and things we will build" | working | active (alpha.2 is already on main, so read as 0.1.0-alpha.3; design first, then build after the user agrees) | docs/session/state.md |
