@@ -17,3 +17,4 @@ the project uses them), constraint (scope, limits).
 | U-08 | "make widgets for heading also with heading1-heading6" | business | active | docs/api.md, Widgets |
 | U-09 | "yes keep this. (#[widget] only for widgets with state or optional props)" | business | active | docs/api.md, Widgets you write |
 | U-10 | "now start building it yourself and i m going to sleep." | working | active | docs/session/state.md |
+| U-11 | "merge to main and report them as git issue on my name" | working | active | docs/session/state.md |
