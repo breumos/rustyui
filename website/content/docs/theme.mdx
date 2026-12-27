@@ -1,0 +1,108 @@
+---
+title: Theme
+description: Change the colours, font, text size and corner size of the whole app through one value.
+---
+
+The built-in widgets take their look from `THEME`, an [atom](/docs/atoms) that holds a `Theme`. Set it, and every built-in widget follows. There is no provider to wrap around your app.
+
+<Shot name="theme" alt="Built-in widgets drawn with the theme" />
+
+## Light and dark
+
+`Theme::light()` is the default. `Theme::dark()` is light text on near black.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+#[widget]
+fn theme_switch() -> impl View {
+    let dark = use_state(false);
+
+    use_effect(dark.get(), |dark| {
+        THEME.set(if dark { Theme::dark() } else { Theme::light() });
+    });
+
+    switch("Dark mode", dark)
+}
+```
+
+## Change some fields
+
+Name the fields you want to change and take the rest from a built-in theme with `..`. A colour field takes a `Color`.
+
+```rust,no_run
+# use rustyui::prelude::*;
+fn apply_brand() {
+    THEME.set(Theme {
+        primary: Color::new(0x0f766e),
+        font: "Inter",
+        text_size: 15.,
+        radius: 10.,
+        ..Theme::light()
+    });
+}
+
+#[widget]
+fn brand_page() -> impl View {
+    column(button("Save").primary()).padding(16)
+}
+
+fn main() {
+    apply_brand();
+    app("Brand").run(brand_page);
+}
+```
+
+You can set the theme in `main` before the app runs, or later from an event.
+
+## Use the theme in your widgets
+
+`THEME.get()` returns the current theme. A widget that reads it is drawn again when the theme changes.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn saved() -> impl View {
+    let theme = THEME.get();
+
+    text("Saved")
+        .padding(8)
+        .radius(theme.radius)
+        .background(theme.success)
+        .color(theme.on_success)
+}
+```
+
+To reuse a look that reads the theme, write a [style function](/docs/styling).
+
+## Fields
+
+| Field | Light | Dark | Used for |
+|---|---|---|---|
+| `background` | `0xffffff` | `0x18181b` | Behind everything |
+| `surface` | `0xf4f4f5` | `0x27272a` | Behind controls and panels |
+| `surface_hover` | `0xe2e2e4` | `0x37373a` | Behind a secondary button, an icon button or a tab under the pointer |
+| `text` | `0x18181b` | `0xf4f4f5` | The usual text |
+| `muted_text` | `0x5b5b66` | `0xb4b4bd` | Less important text, such as a placeholder |
+| `border` | `0xd4d4d8` | `0x52525b` | Lines around and between things |
+| `primary` | `0x1d4ed8` | `0x7db0ff` | The main action, links and what is switched on |
+| `on_primary` | `0xffffff` | `0x0a1a33` | Text on `primary` |
+| `danger` | `0xb91c1c` | `0xfc8b8b` | Actions that destroy something, and errors |
+| `on_danger` | `0xffffff` | `0x330a0a` | Text on `danger` |
+| `success` | `0x15803d` | `0x6ee7a0` | What went well |
+| `on_success` | `0xffffff` | `0x06281a` | Text on `success` |
+| `warning` | `0xb45309` | `0xfbbf24` | What needs care |
+| `on_warning` | `0xffffff` | `0x2b1a03` | Text on `warning` |
+| `focus` | `0x2563eb` | `0x93c5fd` | The ring around the control that has the keyboard |
+| `radius` | `6.` | `6.` | How round corners are, in pixels |
+| `font` | `""` | `""` | The font of the app |
+| `text_size` | `14.` | `14.` | The size of the usual text, in pixels |
+
+## Details
+
+- With an empty `font`, the app uses the system font. On Linux and FreeBSD, RustyUI instead picks the first installed font of Adwaita Sans, Cantarell, Ubuntu, Inter, Noto Sans, Liberation Sans and DejaVu Sans.
+- A `text_size` above 14 makes controls taller in step. A smaller one does not make them shorter.
+- Headings keep their own sizes, whatever `text_size` is.
+- No built-in widget uses `success`, `on_success`, `warning` or `on_warning`. They are for your widgets.
+- Where `text` on `surface_hover` has a contrast under 4.5 to 1, buttons and tabs use a light tint of `text` under the pointer instead. A dark theme built from `Theme::light()` therefore stays readable there.
+- The lines around controls are drawn darker or lighter than `border`, as a mix of `border` and `muted_text`.

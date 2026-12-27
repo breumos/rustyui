@@ -1,0 +1,89 @@
+---
+title: Layout widgets
+description: Reference for column, row, stack, scroll, spacer, divider and raw.
+---
+
+These widgets place other widgets. [Layout](/docs/layout) explains how they decide positions and sizes.
+
+<Shot name="layout" alt="A row with gaps, a spacer, dividers, a stack and scrolling lists" />
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn header() -> impl View {
+    column((
+        row((heading3("Inbox"), spacer(), button("Refresh"))),
+        divider(),
+    ))
+    .gap(8)
+}
+```
+
+## Children
+
+Pass one child as it is, and several in parentheses: `column(text("Hi"))` or `column((text("Hi"), button("OK")))`. One group holds up to 20 children. For more, nest groups or use `each`. [Widgets you write](/docs/writing-widgets) lists what a child can be.
+
+## column, row and stack
+
+| Method | What it does |
+|---|---|
+| `.align(Align)` | Places the children across the layout: `Start`, `Center`, `End` or `Stretch` |
+| `.justify(Justify)` | Places the children along the layout: `Start`, `Center`, `End` or `Between` |
+| `.wrap()` | Starts a new line, or a new column, with the children that do not fit |
+| Style methods | Gap, padding, size, border and the rest of [Styling](/docs/styling) |
+
+In a `stack`, the first child sets the size and the last one is on top. A press on what an upper layer shows does not reach what is under it.
+
+## scroll
+
+`scroll(children)` scrolls its children downward when they do not fit. Give it a `.height()`, or `.grow()` in a parent that has a height.
+
+| Method | What it does |
+|---|---|
+| `.horizontal()` | Places the children side by side and scrolls sideways |
+| `.label(text)` | Names the area for screen readers |
+| Style methods | See [Styling](/docs/styling). The padding and the gap scroll with the content |
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn cards() -> impl View {
+    scroll(each(1..=12, |n| *n, |n| text(("Card ", n)).padding(8)))
+        .horizontal()
+        .gap(8)
+        .label("Cards")
+}
+```
+
+- When the content does not fit, the arrow keys, Page Up, Page Down, Home and End scroll it, except while a text field in it has the keyboard.
+- Tab stops at a `scroll` only if nothing inside takes the keyboard.
+- The wheel moves the innermost scroll area until that reaches its end.
+- A horizontal scroll inside something that scrolls up and down ignores the plain wheel. Hold Shift to move it sideways.
+
+## spacer
+
+`spacer()` takes the free space, and so pushes its siblings apart. It has no methods.
+
+## divider
+
+`divider()` draws a line in the `border` colour of the [theme](/docs/theme).
+
+| Method | What it does |
+|---|---|
+| `.vertical()` | Draws the line from top to bottom, for use in a row |
+
+## raw
+
+`raw` wraps a GPUI element as a widget, for anything RustyUI does not cover. Your app then needs `gpui` as its own dependency, in the same version that RustyUI uses.
+
+```rust,ignore
+pub fn raw(element: impl IntoElement) -> AnyView
+```
+
+It has no methods.
+
+## Limits
+
+- `.align()`, `.justify()`, `.wrap()` and `.center()` do nothing on a `stack`.
+- `scroll` and [`list`](/docs/widgets/lists) have no `.align()`, `.justify()` or `.wrap()`.
+- `spacer` and `divider` have no style methods.

@@ -1,0 +1,91 @@
+---
+title: Lists and tabs
+description: Show long data with list, and switch between panels with tabs.
+---
+
+`list` draws long data. `tabs` shows one of several panels.
+
+<Shot name="lists" alt="A long list with a button in each row, next to tabs" />
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn numbers() -> impl View {
+    list(1..=10_000, |n| *n, |n| text(("Row ", n)))
+        .height(400)
+        .gap(4)
+        .label("Numbers")
+}
+```
+
+## list or each
+
+Both take items, a key and a function that draws one item.
+
+| | `each` | `list` |
+|---|---|---|
+| Builds | Every item | Only the rows near the visible area |
+| Scrolls | No. Put it in a [`scroll`](/docs/widgets/layout) | Yes |
+| Use it for | Short data | Long data |
+
+The key tells items apart, as `key` does in React. Items with the same key are all drawn, and their state is told apart by their order.
+
+## list
+
+`list(items, key, view)` takes its items by value, so clone a collection that you still need. Rows may differ in height.
+
+| Method | What it does |
+|---|---|
+| `.label(text)` | Names the list for screen readers |
+| Style methods | See [Styling](/docs/styling). `.gap()` adds space between rows |
+
+Give a list a `.height()`, or put it in a column that has a height, where it takes the free space. Where nothing bounds it, it is 120 pixels high, or its `.max_height()` if that is less. `.min_height()` replaces the 120 pixels.
+
+<Callout>
+A row's own `use_state` is dropped when the row scrolls out of view, and starts again when the row comes back. Only the row that has the keyboard stays, also while you are in a dialog of that row. Keep what must last in the item or in an [atom](/docs/atoms).
+</Callout>
+
+## tabs
+
+`tabs(name, selected, tabs)` takes a name for screen readers and the position of the open tab. `tab(text, panel)` makes one tab. Pass up to 12 tabs in parentheses, or a `Vec` of them.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+#[widget]
+fn preferences() -> impl View {
+    let open = use_state(0);
+    let name = use_state(String::new());
+
+    tabs(
+        "Preferences",
+        open,
+        (
+            tab("Profile", move || text_field("Name", name)),
+            tab("Privacy", || text("Cookies")),
+        ),
+    )
+}
+```
+
+| Method | What it does |
+|---|---|
+| `.disabled(bool)` | Ignores the mouse and the keyboard, and Tab skips it |
+
+`tab` has no methods.
+
+Only the open panel is built, and it starts again each time you open it. In the example above, `name` lives outside the panel, so the typed text stays. A position past the end shows the last tab and leaves the value as it is.
+
+## Keyboard and screen readers
+
+| Widget | Keys |
+|---|---|
+| `list` | The arrow keys, Page Up, Page Down, Home and End scroll it, when it or a control in a row has the keyboard. A control keeps the keys it uses. Tab goes on to the next row, also one that is out of view |
+| `tabs` | Tab reaches the open tab. Left, Right, Home and End open another one |
+
+Screen readers hear the name of a list from `.label()`, and the name of the tabs and which tab is open.
+
+## Limits
+
+- A list has no `.align()`, `.justify()` or `.wrap()`.
+- `tabs` has no [style methods](/docs/styling).

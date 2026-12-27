@@ -1,0 +1,65 @@
+---
+title: Images, icons and spinner
+description: Show pictures from files, built-in icons and a loading sign.
+---
+
+`image` and `decorative_image` show a picture from a file. `icon` draws a built-in icon, and `spinner` shows that something is loading.
+
+<Shot name="media" alt="Icons, an image, a decorative image and two spinners" />
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn preview(loading: bool) -> impl View {
+    row((
+        image("photos/harbour.png", "Boats in a harbour")
+            .width(120)
+            .radius(8),
+        icon("info").size(24),
+        when(loading, || spinner().label("Loading photos")),
+    ))
+    .gap(12)
+    .align(Align::Center)
+}
+```
+
+`when` draws its child only while the condition is true.
+
+## image and decorative_image
+
+`image(path, description)` needs a description of what the picture shows. Use `decorative_image(path)` for a picture that adds nothing to the text around it.
+
+Both take the [style methods](/docs/styling) and have no others. An image has the size of its file. Set only `.width()` or only `.height()` to scale it and keep its proportions.
+
+A relative path starts from the folder where the program is started. If the file is missing or cannot be read, `image` shows the description in its place, and `decorative_image` shows nothing.
+
+## icon
+
+`icon(name)` draws an icon at 16 pixels in the colour of the text around it.
+
+| Method | What it does |
+|---|---|
+| `.size(n)` | The width and height |
+| `.color(color)` | The colour of the drawing |
+
+The icon names are `check`, `x`, `plus`, `minus`, `search`, `menu`, `settings`, `trash`, `edit`, `info`, `warning`, `sun`, `moon`, `chevron_up`, `chevron_down`, `chevron_left` and `chevron_right`.
+
+## spinner
+
+| Method | What it does |
+|---|---|
+| `.label(text)` | What is loading, for screen readers. The default is "Loading" |
+
+The spinner has the colour of the text around it. When the system asks for reduced motion, it stands still.
+
+## Screen readers
+
+- An `image` is announced with its description.
+- A `decorative_image` and an `icon` are skipped. Put a text next to an icon that means something, or use [`icon_button`](/docs/widgets/buttons).
+- A `spinner` is announced as progress, with its label.
+
+## Limits
+
+- `image` and `decorative_image` take a file path. A web address stops the program with a message.
+- An unknown icon name stops the program with a message that lists the names.
+- `icon` has only `.size()` and `.color()`, and `spinner` has only `.label()`.

@@ -1,0 +1,65 @@
+---
+title: Custom hooks
+description: Move state logic into your own use_ functions with the hook attribute.
+---
+
+A custom hook is a function that calls `use_*` functions. Mark it with `#[hook]` and, by convention, start its
+name with `use_`.
+
+```rust,no_run
+# use rustyui::prelude::*;
+#[hook]
+fn use_toggle(first: bool) -> (State<bool>, impl Fn() + Copy + 'static) {
+    let on = use_state(first);
+    (on, move || on.toggle())
+}
+
+#[widget]
+fn settings() -> impl View {
+    let (advanced, toggle_advanced) = use_toggle(false);
+    let (help, toggle_help) = use_toggle(true);
+
+    column((
+        button("Advanced").on_press(toggle_advanced),
+        button("Help").on_press(toggle_help),
+        when(advanced.get(), || text("Advanced options")),
+        when(help.get(), || text("Press a button to show or hide a part")),
+    ))
+}
+# fn main() {}
+```
+
+## Why `#[hook]`
+
+RustyUI tells two states apart by the place of the `use_*` call in the code. Without `#[hook]`, both calls of
+`use_toggle` would reach the same `use_state` line, and the app stops with a message. With `#[hook]`, the place
+where you call the hook counts too.
+
+## Hooks can use hooks
+
+A hook can call any `use_*` function, including other hooks of yours. This one loads and remembers:
+
+```rust,no_run
+# use rustyui::prelude::*;
+# async fn fetch_name(id: u32) -> Result<String, String> { Ok(f!("User {id}")) }
+#[hook]
+fn use_greeting(id: u32) -> String {
+    match use_resource(id, fetch_name) {
+        Resource::Ready(name) => f!("Hi {name}"),
+        Resource::Loading => "Loading".to_string(),
+        Resource::Failed(message) => message,
+    }
+}
+
+#[widget]
+fn header(id: u32) -> impl View {
+    text(use_greeting(id))
+}
+# fn main() {}
+```
+
+## Rules
+
+- Call a hook while a widget is being built, not in an event or a task.
+- You can call it inside an `if`.
+- Do not call it in a loop. Make each item its own [widget](/docs/writing-widgets).

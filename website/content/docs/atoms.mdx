@@ -1,0 +1,86 @@
+---
+title: Atoms
+description: Atoms hold state for the whole app, and derived values are calculated from them.
+---
+
+## `atom`
+
+An atom is a value for the whole app. Declare it as a `static`, with a function that makes its first value.
+Any widget can read it and any event can change it.
+
+```rust,no_run
+# use rustyui::prelude::*;
+#[derive(Clone, PartialEq)]
+struct Item {
+    name: String,
+    price: u32,
+}
+
+static CART: Atom<Vec<Item>> = atom(|| vec![]);
+static TOTAL: Derived<u32> = derived(|| CART.with(|items| items.iter().map(|i| i.price).sum()));
+
+fn shop() -> impl View {
+    column((
+        button("Add tea").on_press(|| {
+            CART.update(|items| items.push(Item { name: "Tea".to_string(), price: 3 }));
+        }),
+        text(f!("Total: ${TOTAL}")),
+    ))
+}
+# fn main() {}
+```
+
+Atoms have the same calls as [state](/docs/state): `get`, `with`, `set` and `update`. A widget that reads an atom
+is drawn again when the atom changes. There is no provider.
+
+## `derived`
+
+A `derived` value is calculated from atoms and from other derived values.
+
+- It finds what it depends on by itself.
+- It is calculated when something reads it, and again only after something it read changed.
+- If the result is the same as before, it causes no redraw.
+- It has no `set`. A write does not compile.
+- Its type needs `PartialEq`.
+
+## Set a value before the app runs
+
+You can set an atom in `main`, and the app starts with that value:
+
+```rust,no_run
+# use rustyui::prelude::*;
+static USER: Atom<String> = atom(String::new);
+
+fn home() -> impl View {
+    text(f!("Hi {USER}"))
+}
+
+fn main() {
+    USER.set("Ann".to_string());
+    app("Home").run(home);
+}
+```
+
+## Use `static`, not `const`
+
+Rust makes a new copy of a `const` at each use, so each use would be a value of its own. Calling `get` or `set`
+on a `const` atom does not compile. Showing one with `f!` compiles, but stops with a message that says to use
+`static`.
+
+## Which one
+
+| The value is used by | Use | Closest in React and Jotai |
+|---|---|---|
+| One widget | `use_state` | `useState` |
+| A widget and its children | `use_state`, passed as a prop | Lifting state up |
+| Distant parts of the app: theme, user, cart | `atom` | `atom` |
+| Something calculated from atoms | `derived` | A derived atom |
+| Something loaded | [`use_resource`](/docs/effects-and-data) | `useQuery` |
+
+The [theme](/docs/theme) is an atom too. It is called `THEME`.
+
+## Limits
+
+- Atoms are shared by the whole app. The alpha has one window.
+- Atoms work only on the thread of the app. Use from another thread stops with a message.
+  [Effects and data](/docs/effects-and-data#slow-work) shows how to bring a result back.

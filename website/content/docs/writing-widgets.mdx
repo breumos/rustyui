@@ -1,0 +1,163 @@
+---
+title: Writing widgets
+description: A widget is a function, with props as arguments, optional props as methods and children as a value.
+---
+
+## A plain function
+
+A widget with no state and no optional props is a function that returns `impl View`:
+
+```rust,no_run
+# use rustyui::prelude::*;
+fn price_tag(name: &str, price: u32) -> impl View {
+    row((text(name), text(("$", price)))).gap(8)
+}
+
+fn prices() -> impl View {
+    column((price_tag("Tea", 3), price_tag("Coffee", 4)))
+}
+# fn main() {}
+```
+
+Take `&str` for text that you write in the code. For text that you build with `f!`, take a `String`.
+
+## When to add `#[widget]`
+
+Add `#[widget]` when the widget has its own state or optional props. The attribute gives each copy its own state
+and turns `#[prop]` parameters into methods.
+
+If you leave it out on a function with `use_state` and use that function twice in one widget, the app stops with
+a message that says to add it.
+
+## Props
+
+```rust,no_run
+# use rustyui::prelude::*;
+#[widget]
+fn card(
+    title: String,                                   // required, passed in order
+    children: Children,                              // required, the content
+    #[prop] subtitle: Option<String>,                // optional, set with .subtitle("...")
+    #[prop(default = 16)] inset: i32,                // optional with a default
+    #[prop] on_close: Callback,                      // optional event
+) -> impl View {
+    column((
+        row((text(title).bold(), icon_button("x", "Close").on_press(on_close))),
+        subtitle.map(|s| text(s).color(0x888888)),
+        children,
+    ))
+    .padding(inset)
+}
+
+#[widget]
+fn billing() -> impl View {
+    let open = use_state(true);
+
+    column(when(open.get(), move || {
+        card("Billing", (text("Visa ending 4242"), button("Change")))
+            .subtitle("Monthly")
+            .on_close(move || open.set(false))
+    }))
+}
+# fn main() {}
+```
+
+| Parameter | What the caller does |
+|---|---|
+| No attribute | Passes it as an argument, in order |
+| `#[prop]` | Calls a method with the same name, or leaves it out |
+| `#[prop(default = value)]` | The same, with `value` when left out |
+| `Option<T>` with `#[prop]` | Passes a plain `T` to the method |
+
+A `String` prop accepts `"text"`, a number, or a group such as `("Order ", id)`.
+
+A widget keeps its props, so a prop cannot borrow. Use `String`, not `&str`. A `#[widget]` also cannot have type
+or lifetime parameters, cannot be `async`, and cannot take `impl Trait`.
+
+## Events
+
+An event prop is a `Callback`, or a `Callback<T>` when it carries a value. Inside the widget it is an ordinary
+function that you can copy into closures.
+
+```rust,no_run
+# use rustyui::prelude::*;
+#[widget]
+fn stepper(value: i32, #[prop] on_change: Callback<i32>) -> impl View {
+    row((
+        button("Less").on_press(move || on_change(value - 1)),
+        text(value),
+        button("More").on_press(move || on_change(value + 1)),
+    ))
+    .gap(8)
+}
+
+#[widget]
+fn quantity() -> impl View {
+    let count = use_state(1);
+    stepper(count.get()).on_change(move |value| count.set(value))
+}
+# fn main() {}
+```
+
+## Children
+
+Pass one child as it is, and several in parentheses:
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn page(note: Option<String>) -> impl View {
+column((
+    heading2("Orders"),
+    "A string is a child",
+    note.map(text),          // None draws nothing
+    column(text("One child")),
+))
+# }
+# fn main() {}
+```
+
+A child can be a widget, a string, an `Option`, `when(...)`, `each(...)`, or `children` that you pass along. One
+pair of parentheses holds up to 20 children. Use `each` or a nested group for more.
+
+## Conditions and branches
+
+`when(condition, || view)` draws a view only while the condition holds. `when` gives a child, not a view. To
+return it from a widget, put it in a `column` or `row`, as `billing` does above.
+
+When two branches return different widgets, end each with `.view()` so that they have one type:
+
+```rust,no_run
+# use rustyui::prelude::*;
+fn status(busy: bool) -> impl View {
+    if busy {
+        spinner().view()
+    } else {
+        text("Ready").view()
+    }
+}
+# fn main() {}
+```
+
+## Lists
+
+`each(items, key, view)` draws every item. The key tells items apart, so the state of a row follows its item when
+the order changes. Items with the same key are told apart by their order.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# #[derive(Clone)]
+# struct Order { id: u32, customer: String }
+fn orders(list_of_orders: Vec<Order>) -> impl View {
+    column(each(list_of_orders, |order| order.id, |order| text(order.customer))).gap(4)
+}
+# fn main() {}
+```
+
+A `Vec` of views is not a child. The compiler tells you to use `each`. For long data, the
+[`list` widget](/docs/widgets/lists) draws only the rows that show.
+
+## Next
+
+- [State](/docs/state) for values that change.
+- [Widgets](/docs/widgets) for what is built in.
+- [Custom hooks](/docs/custom-hooks) to share state logic between widgets.

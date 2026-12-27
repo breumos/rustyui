@@ -1,0 +1,112 @@
+---
+title: State
+description: use_state gives a widget a value that lasts, and State handles share it with children and inputs.
+---
+
+## `use_state`
+
+```rust,no_run
+# use rustyui::prelude::*;
+#[widget]
+fn name_tag() -> impl View {
+    let name = use_state(String::new());
+
+    column((
+        text(f!("Name: {name}")),
+        button("Use Ann").on_press(move || name.set("Ann".to_string())),
+        button("Shout").on_press(move || name.update(|n| n.push('!'))),
+    ))
+}
+# fn main() {}
+```
+
+`use_state` returns a `State<T>`. It is a small handle that you copy into event handlers without `.clone()`. The
+value lasts as long as the widget is on the screen.
+
+| Call | What it does |
+|---|---|
+| `name.get()` | Returns a copy |
+| `name.with(\|n\| n.len())` | Looks at the value without copying it |
+| `name.set(value)` | Replaces the value. Nothing is drawn again if it is the same |
+| `name.update(\|n\| n.push('!'))` | Changes the value in place. It always counts as a change |
+| `on.toggle()` | For `State<bool>` |
+
+When the first value is slow to make, use `use_state_with(|| ...)`. The function runs once.
+
+## Where you can change state
+
+Change state in an event, in [`use_effect`](/docs/effects-and-data) or in a task. A change while a widget is
+being drawn stops the app with a message.
+
+Do not change a value inside `with` or `update` of the same value. That also stops with a message.
+
+## Where you can call `use_state`
+
+Call it in the body of a `#[widget]`, not in an event or a task. An `if` around it is fine. A loop is not: make
+each item its own widget.
+
+## Share state with children
+
+Pass the handle as a prop. The child can read and change the value. This is lifting state up, without a setter
+prop.
+
+```rust,no_run
+# use rustyui::prelude::*;
+fn toolbar(zoom: State<u32>) -> impl View {
+    row((
+        button("Zoom in").on_press(move || zoom.update(|z| *z += 10)),
+        button("Reset").on_press(move || zoom.set(100)),
+    ))
+    .gap(8)
+}
+
+#[widget]
+fn editor() -> impl View {
+    let zoom = use_state(100);
+    column((toolbar(zoom), text(f!("Zoom: {zoom}%"))))
+}
+# fn main() {}
+```
+
+There is no provider and no context. When a value is used in distant parts of the app, use an
+[atom](/docs/atoms).
+
+## Connect inputs
+
+An input takes a whole `State<T>`, an atom, or one field made with `bind`. It reads the value and writes to it,
+so you write no change handler.
+
+```rust,no_run
+# use rustyui::prelude::*;
+#[derive(Clone, PartialEq, Default)]
+struct SignUp {
+    name: String,
+    agreed: bool,
+}
+
+#[widget]
+fn sign_up() -> impl View {
+    let form = use_state(SignUp::default());
+    let newsletter = use_state(false);
+
+    column((
+        text_field("Name", form.bind(|f| &mut f.name)),
+        checkbox("I agree", form.bind(|f| &mut f.agreed)),
+        switch("Send news", newsletter),
+    ))
+    .gap(8)
+}
+# fn main() {}
+```
+
+## Report an event to the parent
+
+When the parent must decide what a change does, pass a value down and a `Callback<T>` for the event. See
+[Events](/docs/writing-widgets#events).
+
+## A handle of a removed widget
+
+A handle does not keep its widget alive. If you keep one in an atom and use it after its widget is gone, the app
+stops with a message. [Tasks](/docs/effects-and-data#tasks) are the exception.
+
+A `State<T>` cannot move to another thread. The compiler rejects it.

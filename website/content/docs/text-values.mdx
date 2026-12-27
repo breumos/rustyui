@@ -1,0 +1,77 @@
+---
+title: Text with values
+description: Put values into text with the f! macro, or pass the pieces as a group.
+---
+
+## `f!` is a template literal
+
+`f!` puts any expression between braces into a text:
+
+```rust,no_run
+# use rustyui::prelude::*;
+# struct User { name: String }
+#[widget]
+fn summary(user: User, page: u32, price: f64, tags: Vec<String>) -> impl View {
+    let count = use_state(0);
+
+    column((
+        text(f!("Count: {count}")),
+        text(f!("Hi {user.name}, page {page + 1}")),
+        text(f!("Total: ${price:.2}")),
+        text(f!(r#"Tags: {tags.join(", ")}"#)),
+    ))
+}
+# fn main() {}
+```
+
+- State, atoms and derived values need no `.get()` when you show them as they are. For a calculation, write
+  `.get()`, as in `{count.get() + 1}`.
+- A format goes after a colon. `{price:.2}` shows two decimals.
+- A dollar sign is plain text. `${price:.2}` shows as `$4.50`.
+- Write `r#"..."#` when the text holds quotes.
+- Write `{{` and `}}` to show braces.
+
+`f!` returns a `String`, so it works anywhere text does, such as a button label. The difference from `format!` is
+that `format!` accepts only plain names between braces.
+
+A field of a struct in state needs `with`, because the state itself is not the struct:
+
+```rust,no_run
+# use rustyui::prelude::*;
+# #[derive(Clone, Default)]
+# struct Form { name: String }
+# #[widget]
+# fn page() -> impl View {
+let form = use_state(Form::default());
+let greeting = form.with(|form| f!("Hi {form.name}"));
+# text(greeting)
+# }
+# fn main() {}
+```
+
+## Groups
+
+Without `f!`, pass the pieces in parentheses and they are joined:
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn page(count: u32, names: Vec<String>) -> impl View {
+column((
+    text(("Count: ", count)),
+    button(("Delete ", names.len(), " items")),
+))
+# }
+# fn main() {}
+```
+
+A group holds up to 12 pieces. Use a group for a short label, and `f!` for a longer sentence or for decimals.
+Your own `String` props accept groups too.
+
+## Mistakes
+
+| Mistake | Result |
+|---|---|
+| An empty `{}` or a `{` that is never closed | Does not compile, and the message says how to fix it |
+| Quotes inside `f!("...")` | Does not compile, and the message says to use `r#"..."#` |
+
+For the look of text, such as size and weight, see [Text widgets](/docs/widgets/text).

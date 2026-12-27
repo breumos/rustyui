@@ -1,0 +1,151 @@
+---
+title: Installation
+description: Set up Rust and the system packages, then add RustyUI to your project as a path dependency.
+---
+
+## Install Rust
+
+Install Rust with [rustup](https://rustup.rs). RustyUI is built with Rust 1.100.0.
+
+## Install the system packages
+
+<Tabs items={['Ubuntu', 'macOS', 'Windows']}>
+<Tab value="Ubuntu">
+
+Install the packages that the build needs:
+
+```bash
+sudo apt-get install build-essential pkg-config libfontconfig-dev \
+    libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+```
+
+A window also needs a graphics driver. Most desktops have one. If no window opens, install the Vulkan driver:
+
+```bash
+sudo apt-get install libvulkan1 mesa-vulkan-drivers
+```
+
+</Tab>
+<Tab value="macOS">
+
+Install Xcode from the App Store. Open Xcode once so that it finishes its setup.
+
+</Tab>
+<Tab value="Windows">
+
+Install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with
+"Desktop development with C++".
+
+</Tab>
+</Tabs>
+
+<Callout type="warn" title="macOS and Windows">
+CI builds and tests RustyUI on both, but nobody has opened a window there or followed these steps by hand.
+</Callout>
+
+## Add RustyUI to a project
+
+RustyUI is not on crates.io. You clone the repository and depend on the folder.
+
+A Cargo git dependency does not work yet. The repository uses Git's SHA-256 object format, and Cargo stops
+with `unknown object format 'sha256'`.
+
+<Steps>
+<Step>
+
+### Clone the repository
+
+```bash
+git clone https://github.com/breumos/rustyui
+```
+
+</Step>
+<Step>
+
+### Create your project next to it
+
+```bash
+cargo new my-app
+```
+
+The two folders are side by side, `rustyui` and `my-app`.
+
+</Step>
+<Step>
+
+### Add the dependency
+
+Put this in `my-app/Cargo.toml`:
+
+```toml
+[dependencies]
+rustyui = { path = "../rustyui/crates/rustyui" }
+```
+
+</Step>
+<Step>
+
+### Open a window
+
+Put this in `my-app/src/main.rs`:
+
+```rust,no_run
+use rustyui::prelude::*;
+
+fn hello() -> impl View {
+    column(heading1("Hello")).padding(16)
+}
+
+fn main() {
+    app("My app").run(hello);
+}
+```
+
+Start it with `cargo run`. A window titled "My app" opens and shows the heading. The first build also
+compiles GPUI, so it takes longer than later builds.
+
+</Step>
+</Steps>
+
+`use rustyui::prelude::*;` imports the widgets, hooks, macros and types that the examples in these pages use.
+
+## Pin the Rust version
+
+To build your project with the same Rust version as RustyUI, add `rust-toolchain.toml` to your project:
+
+```toml
+[toolchain]
+channel = "1.100.0"
+```
+
+## Add the test helpers
+
+The `testing` feature opens your app without a screen. Turn it on for tests only:
+
+```toml
+[dev-dependencies]
+rustyui = { path = "../rustyui/crates/rustyui", features = ["testing"] }
+```
+
+[Testing](/docs/testing) shows how to use it.
+
+## Run the examples
+
+The repository has four example apps:
+
+```bash
+cd rustyui
+cargo run --example counter
+cargo run --example todo
+cargo run --example gallery
+cargo run --example planner
+```
+
+| Example | What it shows |
+|---|---|
+| `counter` | The smallest app with state |
+| `todo` | State shared by several widgets |
+| `gallery` | Every built-in widget, with a light and dark switch |
+| `planner` | A whole app with shared state, filters, dialogs and its own theme |
+
+Next, build [your first app](/docs/first-app).

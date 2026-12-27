@@ -1,0 +1,309 @@
+---
+title: Your first app
+description: Build a to-do app step by step, from an empty window to shared state and your own widgets.
+---
+
+You build a to-do app in five steps. Start from a project with RustyUI in it, as
+[Installation](/docs/installation) describes. All the code goes in `src/main.rs`, and `cargo run` starts it.
+
+This is the finished app:
+
+<Shot name="todo" alt="The to-do app with a heading, a field to type a new to-do, a list of to-dos with delete buttons and the number that is left." />
+
+<Steps>
+<Step>
+
+### Open a window
+
+```rust,no_run
+use rustyui::prelude::*;
+
+fn todo_app() -> impl View {
+    column(heading1("Todos")).gap(12).padding(16)
+}
+
+fn main() {
+    app("Todos").run(todo_app);
+}
+```
+
+Run it. A window opens with the heading "Todos".
+
+`todo_app` is a widget, which is a function that returns something to draw. `column` puts its children under
+each other. `.gap(12)` and `.padding(16)` are in pixels. `run` takes the function itself, so there are no
+parentheses after `todo_app`.
+
+</Step>
+<Step>
+
+### Show a list
+
+Add a type for one to-do and an atom that holds all of them. Then draw one text per to-do. Replace `todo_app`
+with this code. The sample to-do is there so that you see something, and you remove it in the next step.
+
+```rust,no_run
+# use rustyui::prelude::*;
+#[derive(Clone, PartialEq)]
+struct Todo {
+    id: u32,
+    title: String,
+    done: bool,
+}
+
+static TODOS: Atom<Vec<Todo>> = atom(|| vec![Todo { id: 1, title: "Buy milk".to_string(), done: false }]);
+
+fn todo_app() -> impl View {
+    column((
+        heading1("Todos"),
+        each(TODOS.get(), |t| t.id, |t| text(t.title)),
+    ))
+    .gap(12)
+    .padding(16)
+}
+# fn main() {
+#     app("Todos").run(todo_app);
+# }
+```
+
+Run it. "Buy milk" shows under the heading.
+
+- An [atom](/docs/atoms) is state for the whole app. You declare it with `static`.
+- `#[derive(Clone, PartialEq)]` lets the list be copied by `.get()` and compared.
+- `each` draws a list. Its second argument is the key, like `key` in React. Its third draws one item.
+- Two or more children go in a second pair of parentheses.
+
+</Step>
+<Step>
+
+### Add to-dos
+
+Change `TODOS` so that it starts empty, add the `add_todo` widget, and put `add_todo()` under the heading.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# #[derive(Clone, PartialEq)]
+# struct Todo {
+#     id: u32,
+#     title: String,
+#     done: bool,
+# }
+static TODOS: Atom<Vec<Todo>> = atom(|| vec![]);
+
+#[widget]
+fn add_todo() -> impl View {
+    let title = use_state(String::new());
+    let next_id = use_state(1);
+
+    let add = move || {
+        if title.get().is_empty() {
+            return;
+        }
+        let todo = Todo { id: next_id.get(), title: title.get(), done: false };
+        TODOS.update(|list| list.push(todo));
+        next_id.update(|n| *n += 1);
+        title.set(String::new());
+    };
+
+    row((
+        text_field("New todo", title).on_submit(add),
+        button("Add").on_press(add),
+    ))
+    .gap(8)
+}
+
+fn todo_app() -> impl View {
+    column((
+        heading1("Todos"),
+        add_todo(),
+        each(TODOS.get(), |t| t.id, |t| text(t.title)),
+    ))
+    .gap(12)
+    .padding(16)
+}
+# fn main() {
+#     app("Todos").run(todo_app);
+# }
+```
+
+Run it. Type a title, then press Enter or click **Add**. The to-do shows in the list and the field empties.
+
+- `add_todo` has its own state, so it needs `#[widget]`. `todo_app` has none, so it stays a plain function.
+- `text_field` takes a label and the state that it reads and writes.
+- `add` is used twice. It can be, because it captures only [state handles](/docs/state), which are copied freely.
+
+</Step>
+<Step>
+
+### Mark and delete
+
+Make each row a widget with two events. Add `todo_row`, and change what `each` draws.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# #[derive(Clone, PartialEq)]
+# struct Todo {
+#     id: u32,
+#     title: String,
+#     done: bool,
+# }
+# static TODOS: Atom<Vec<Todo>> = atom(|| vec![]);
+# #[widget]
+# fn add_todo() -> impl View {
+#     text("")
+# }
+#[widget]
+fn todo_row(todo: Todo, #[prop] on_toggle: Callback, #[prop] on_remove: Callback) -> impl View {
+    let mark = if todo.done { "[x]" } else { "[ ]" };
+    row((
+        button(f!("{mark} {todo.title}")).on_press(on_toggle),
+        icon_button("x", f!("Delete {todo.title}")).on_press(on_remove),
+    ))
+    .gap(8)
+}
+
+fn todo_app() -> impl View {
+    column((
+        heading1("Todos"),
+        add_todo(),
+        each(TODOS.get(), |t| t.id, |t| {
+            let id = t.id;
+            todo_row(t)
+                .on_toggle(move || TODOS.update(|list| {
+                    if let Some(t) = list.iter_mut().find(|t| t.id == id) {
+                        t.done = !t.done;
+                    }
+                }))
+                .on_remove(move || TODOS.update(|list| list.retain(|t| t.id != id)))
+        }),
+    ))
+    .gap(12)
+    .padding(16)
+}
+# fn main() {
+#     app("Todos").run(todo_app);
+# }
+```
+
+Run it. Click a title to mark it done, and click the **x** button to delete the row.
+
+- A `#[prop]` is an optional prop, set with a method such as `.on_toggle(...)`. A `Callback` is an event.
+- `f!` is a [template literal](/docs/text-values).
+- `icon_button` needs a name, which screen readers say.
+
+</Step>
+<Step>
+
+### Count what is left
+
+Add a value that is calculated from the atom:
+
+```rust,no_run
+# use rustyui::prelude::*;
+# #[derive(Clone, PartialEq)]
+# struct Todo {
+#     id: u32,
+#     title: String,
+#     done: bool,
+# }
+# static TODOS: Atom<Vec<Todo>> = atom(|| vec![]);
+static LEFT: Derived<usize> = derived(|| TODOS.with(|list| list.iter().filter(|t| !t.done).count()));
+# fn main() {}
+```
+
+Then show it in `todo_app`, as the last child of the column, after `each(...)`:
+
+```rust,no_run
+# use rustyui::prelude::*;
+# static LEFT: Derived<usize> = derived(|| 0);
+# fn todo_app() -> impl View {
+# column((
+text(f!("{LEFT} left")),
+# ))
+# }
+# fn main() {}
+```
+
+Run it. The number goes up when you add a to-do and down when you mark one done.
+
+`derived` finds what it depends on by itself. `TODOS.with` looks at the list without copying it.
+
+</Step>
+</Steps>
+
+## The finished app
+
+```rust,no_run
+use rustyui::prelude::*;
+
+#[derive(Clone, PartialEq)]
+struct Todo {
+    id: u32,
+    title: String,
+    done: bool,
+}
+
+static TODOS: Atom<Vec<Todo>> = atom(|| vec![]);
+static LEFT: Derived<usize> = derived(|| TODOS.with(|list| list.iter().filter(|t| !t.done).count()));
+
+fn todo_app() -> impl View {
+    column((
+        heading1("Todos"),
+        add_todo(),
+        each(TODOS.get(), |t| t.id, |t| {
+            let id = t.id;
+            todo_row(t)
+                .on_toggle(move || TODOS.update(|list| {
+                    if let Some(t) = list.iter_mut().find(|t| t.id == id) {
+                        t.done = !t.done;
+                    }
+                }))
+                .on_remove(move || TODOS.update(|list| list.retain(|t| t.id != id)))
+        }),
+        text(f!("{LEFT} left")),
+    ))
+    .gap(12)
+    .padding(16)
+}
+
+#[widget]
+fn add_todo() -> impl View {
+    let title = use_state(String::new());
+    let next_id = use_state(1);
+
+    let add = move || {
+        if title.get().is_empty() {
+            return;
+        }
+        let todo = Todo { id: next_id.get(), title: title.get(), done: false };
+        TODOS.update(|list| list.push(todo));
+        next_id.update(|n| *n += 1);
+        title.set(String::new());
+    };
+
+    row((
+        text_field("New todo", title).on_submit(add),
+        button("Add").on_press(add),
+    ))
+    .gap(8)
+}
+
+#[widget]
+fn todo_row(todo: Todo, #[prop] on_toggle: Callback, #[prop] on_remove: Callback) -> impl View {
+    let mark = if todo.done { "[x]" } else { "[ ]" };
+    row((
+        button(f!("{mark} {todo.title}")).on_press(on_toggle),
+        icon_button("x", f!("Delete {todo.title}")).on_press(on_remove),
+    ))
+    .gap(8)
+}
+
+fn main() {
+    app("Todos").run(todo_app);
+}
+```
+
+Where to go next:
+
+- [Writing widgets](/docs/writing-widgets) explains props and children.
+- [Styling](/docs/styling) changes how the app looks.
+- [Testing](/docs/testing) clicks through this app without a screen.

@@ -46,7 +46,8 @@ pub struct Theme {
     pub focus: Color,
     /// How round corners are, in pixels.
     pub radius: f32,
-    /// The name of the font of the app. An empty name means the system font.
+    /// The name of the font of the app. An empty name means the system font. On Linux it
+    /// means a common font that is installed.
     pub font: &'static str,
     /// The size of the usual text, in pixels. Headings keep their own sizes.
     pub text_size: f32,

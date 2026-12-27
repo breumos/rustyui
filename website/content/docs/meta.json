@@ -1,0 +1,25 @@
+{
+  "pages": [
+    "---Start---",
+    "index",
+    "installation",
+    "first-app",
+    "coming-from-react",
+    "---Learn---",
+    "writing-widgets",
+    "text-values",
+    "state",
+    "atoms",
+    "effects-and-data",
+    "custom-hooks",
+    "testing",
+    "how-it-works",
+    "limits",
+    "---Style---",
+    "styling",
+    "layout",
+    "theme",
+    "---Widgets---",
+    "...widgets"
+  ]
+}

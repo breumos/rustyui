@@ -1,0 +1,67 @@
+---
+title: Pressable
+description: Make any content one button, such as a clickable card or row.
+---
+
+`pressable(name, child)` turns any widget into one button. Use it where a `div` with `onClick` would go in React, such as a card or a row you can click.
+
+<Shot name="pressable" alt="Clickable cards, one of them disabled" />
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+#[widget]
+fn invoice_card(number: u32, due: String, #[prop] on_open: Callback) -> impl View {
+    let theme = THEME.get();
+    let card = column((
+        text(f!("Invoice {number}")).bold(),
+        text(due.clone()).color(theme.muted_text),
+    ))
+    .gap(4);
+
+    pressable(f!("Open invoice {number}, {due}"), card)
+        .on_press(on_open)
+        .padding(16)
+        .width(320)
+        .border(1, theme.border)
+        .hover(|it| it.background(theme.surface).shadow(Shadow::Medium))
+        .pressed(|it| it.opacity(0.8))
+}
+```
+
+## Methods
+
+| Method | What it does |
+|---|---|
+| `.on_press(f)` | Runs `f` on a click, Enter or Space |
+| `.disabled(bool)` | Disabled, it ignores the mouse and the keyboard, Tab skips it and it fades |
+| `.hover(\|it\| ...)` | The look under the pointer |
+| `.pressed(\|it\| ...)` | The look while the mouse button is held down on it. It goes over the hover look |
+| Style methods | The box itself takes the methods of [Styling](/docs/styling) |
+
+Inside `.hover()` and `.pressed()`, `it` is a `PressableStyle`. It has only these methods, so nothing can move under the pointer:
+
+| Method | What it does |
+|---|---|
+| `.background(color)` | The colour behind the box |
+| `.color(color)` | The colour of the text inside, except text that has its own colour |
+| `.border_color(color)` | The colour of the border, where the box has one |
+| `.shadow(shadow)` | A shadow under the box |
+| `.opacity(amount)` | How solid the box is, from 0 to 1 |
+
+Any other method there does not compile. To reuse a hover look, write it as a function from `PressableStyle` to `PressableStyle`.
+
+## The default look
+
+A `pressable` has the pointer cursor, rounded corners, the focus ring and fading while disabled. It has no hover look until you give it one. It is a box like a `column`, so lay out the content with a `column` or `row` inside it.
+
+## Keyboard and screen readers
+
+- Tab reaches it. Enter or Space presses it.
+- While the keyboard is in use, the hover look does not show.
+- Screen readers say the name. They do not announce the content separately, so put what matters in the name.
+
+## Limits
+
+- Do not put a control inside, such as a button or a field.
+- It has no `.align()`, `.justify()` or `.wrap()`.

@@ -1,0 +1,173 @@
+---
+title: Coming from React
+description: The React ideas you know, shown in TSX and in Rust, and what RustyUI does differently on purpose.
+---
+
+## At a glance
+
+| React and Jotai | RustyUI |
+|---|---|
+| `function Card({ title })` | `#[widget] fn card(title: String)` |
+| `<Card title="Hi" />` | `card("Hi")` |
+| `<Card subtitle="x" />`, optional prop | `card("Hi").subtitle("x")` |
+| `<div className="flex flex-col">` | `column((...))` |
+| `const [n, setN] = useState(0)` | `let n = use_state(0);` |
+| `n`, `setN(5)`, `setN(n => n + 1)` | `n.get()`, `n.set(5)`, `n.update(\|n\| *n += 1)` |
+| `` `Hi ${user.name}` `` | `f!("Hi {user.name}")` |
+| `{open && <Panel />}` | `when(open.get(), \|\| panel())` |
+| `items.map(i => <Row key={i.id} />)` | `each(items, \|i\| i.id, \|i\| row_view(i))` |
+| `useMemo(() => f(x), [x])` | `use_memo(x, \|x\| f(x))` |
+| `useEffect(() => { ...; return stop }, [x])` | `use_effect(x, \|x\| { ...; on_cleanup(stop) })` |
+| `useQuery(id, fetchUser)` | `use_resource(id, fetch_user)` |
+| `atom(0)`, derived atom | `atom(\|\| 0)`, `derived(\|\| ...)` |
+| Context provider | None. Pass `State<T>`, or use an atom |
+| `style={{ padding: 16 }}`, `className` | `.padding(16)` |
+
+## A component with props
+
+```tsx
+function Price({ name, amount = 0 }: { name: string; amount?: number }) {
+  return (
+    <div className="flex gap-2">
+      <span>{name}</span>
+      <span>${amount}</span>
+    </div>
+  );
+}
+
+<Price name="Coffee" amount={4} />;
+```
+
+```rust,no_run
+# use rustyui::prelude::*;
+#[widget]
+fn price(name: String, #[prop(default = 0)] amount: u32) -> impl View {
+    row((text(name), text(("$", amount)))).gap(8)
+}
+# fn page() -> impl View {
+price("Coffee").amount(4)
+# }
+# fn main() {}
+```
+
+Required props are arguments, in order. Optional props are methods. See [Writing widgets](/docs/writing-widgets).
+
+## State and events
+
+```tsx
+function Likes() {
+  const [count, setCount] = useState(0);
+  return <button onClick={() => setCount((n) => n + 1)}>{`Likes: ${count}`}</button>;
+}
+```
+
+```rust,no_run
+# use rustyui::prelude::*;
+#[widget]
+fn likes() -> impl View {
+    let count = use_state(0);
+    button(f!("Likes: {count}")).on_press(move || count.update(|n| *n += 1))
+}
+# fn main() {}
+```
+
+`count` is a handle, not a snapshot. After `count.set(5)`, the next line reads 5, and a closure always reads
+the value of now. There are no stale closures over state.
+
+## Lists and conditions
+
+```tsx
+<div className="flex flex-col">
+  {open && <p>Details</p>}
+  {users.map((user) => <p key={user.id}>{user.name}</p>)}
+</div>
+```
+
+```rust,no_run
+# use rustyui::prelude::*;
+# #[derive(Clone)]
+# struct User { id: u32, name: String }
+# fn page(open: bool, users: Vec<User>) -> impl View {
+column((
+    when(open, || text("Details")),
+    each(users, |user| user.id, |user| text(user.name)),
+))
+# }
+# fn main() {}
+```
+
+## Effects
+
+```tsx
+useEffect(() => {
+  const chat = connect(room);
+  return () => chat.close();
+}, [room]);
+```
+
+```rust,no_run
+# use rustyui::prelude::*;
+# struct Chat;
+# impl Chat { fn close(self) {} }
+# fn connect(_room: String) -> Chat { Chat }
+#[widget]
+fn chat_room(room: String) -> impl View {
+    use_effect(room.clone(), |room| {
+        let chat = connect(room);
+        on_cleanup(move || chat.close());
+    });
+    text(f!("In {room}"))
+}
+# fn main() {}
+```
+
+The first argument takes the place of the dependency list. The function after it cannot capture variables, so
+you cannot forget a dependency. See [Effects and data](/docs/effects-and-data).
+
+## State for the whole app
+
+```tsx
+const cartAtom = atom<string[]>([]);
+const countAtom = atom((get) => get(cartAtom).length);
+
+function Cart() {
+  const [cart, setCart] = useAtom(cartAtom);
+  const count = useAtomValue(countAtom);
+  return <button onClick={() => setCart([...cart, "Tea"])}>{`Add (${count})`}</button>;
+}
+```
+
+```rust,no_run
+# use rustyui::prelude::*;
+static CART: Atom<Vec<String>> = atom(|| vec![]);
+static COUNT: Derived<usize> = derived(|| CART.with(Vec::len));
+
+fn cart() -> impl View {
+    button(f!("Add ({COUNT})")).on_press(|| CART.update(|cart| cart.push("Tea".to_string())))
+}
+# fn main() {}
+```
+
+There is no `useAtom`. You read and write the atom itself. You change the value in place, so you do not copy the
+list to add to it.
+
+## What is different on purpose
+
+| In React | In RustyUI | Why |
+|---|---|---|
+| Context provider | None | `State<T>` as a prop and `static` atoms cover it |
+| Dependency lists | The input is an argument | A forgotten variable does not compile |
+| Hooks only at the top level | Hooks may be inside an `if`, not in a loop | A hook is found by its place in the code, not by call order |
+| `useCallback` and `memo` | None | There are no performance controls in app code |
+| JSX | Function calls | One way to call every widget, and editor tools keep working |
+| A `[value, setValue]` pair | One `State<T>` handle | Less to pass around |
+| CSS and `className` | Style methods | See [Styling](/docs/styling) |
+
+## The bits of Rust you need
+
+- A closure that an event keeps starts with `move ||`. It takes what it uses with it.
+- `*n` means "the value inside `n`", as in `count.update(|n| *n += 1)`.
+- The last expression of a function, with no semicolon, is what it returns.
+- State handles, atoms and callback props are copied freely. Other values, such as a `String` prop, need
+  `.clone()` when two closures use them.
+- A number has a type. `i32` can be negative, `u32` cannot, and `f64` has decimals.

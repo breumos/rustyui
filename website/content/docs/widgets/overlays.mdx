@@ -1,0 +1,71 @@
+---
+title: Overlays
+description: Ask in a dialog, explain with a tooltip and report with a toast.
+---
+
+`dialog` puts a panel over the window, `tooltip` explains a control, and `toast` shows a short message.
+
+<Shot name="overlays" alt="A dialog over the window with a toast message" />
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+#[widget]
+fn delete_project() -> impl View {
+    let open = use_state(false);
+
+    column((
+        tooltip(
+            "Removes the project",
+            button("Delete...").danger().on_press(move || open.set(true)),
+        ),
+        dialog(
+            open,
+            "Delete the project?",
+            (
+                text("This cannot be undone."),
+                row((
+                    button("Cancel").on_press(move || open.set(false)),
+                    button("Delete").danger().on_press(move || {
+                        open.set(false);
+                        toast("Project deleted");
+                    }),
+                ))
+                .gap(8)
+                .justify(Justify::End),
+            ),
+        ),
+    ))
+}
+```
+
+## dialog
+
+`dialog(open, title, children)` shows while `open` is true. `open` is a `bool` state, atom or bound field. You can place the dialog anywhere, for example next to the button that opens it, and it needs no portal. A closed dialog takes no room.
+
+A dialog has no methods. It is 400 pixels wide, or less in a small window. When its content is too tall for the window, it scrolls.
+
+## tooltip
+
+`tooltip(text, child)` shows the text while the pointer is over the child or the keyboard is on it. It has no methods.
+
+## toast and toast_error
+
+`toast(text)` and `toast_error(text)` show a message in the bottom right corner for four seconds. They are plain calls, not widgets you place. Call them from an event, such as `.on_press()`.
+
+At most three messages show at once, and a new one pushes out the oldest. Messages show above dialogs.
+
+## Keyboard and screen readers
+
+| Widget | Behaviour |
+|---|---|
+| `dialog` | The keyboard moves to its first control and stays inside. Escape, or a press outside, sets `open` to false. Enter goes to the focused control and does not close the dialog. On close, the keyboard goes back to where it was |
+| `tooltip` | Shows on keyboard focus. Escape hides it, and in a dialog a second Escape closes the dialog. Pressing the control hides it too |
+| `toast`, `toast_error` | Screen readers announce the message. An error interrupts what is being read |
+
+A dialog is announced by its title, and a tooltip's text is the description of its control. A tooltip does not replace the name of a control.
+
+## Limits
+
+- Inside `tooltip`, `.grow()` reaches the row only from a control written directly in it.
+- A toast has a fixed time and no close button.

@@ -1,0 +1,168 @@
+---
+title: Styling
+description: Style layouts, text and images with method calls, using names and values you know from CSS.
+---
+
+A style is a method call. There is no stylesheet, no class name and no style object.
+
+<Shot name="styling" alt="Boxes with padding, borders and shadows, next to text in several styles" />
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn invoice(paid: bool) -> impl View {
+    column((
+        row((heading3("Invoice 42"), text("$90.00").bold()))
+            .justify(Justify::Between)
+            .align(Align::Center),
+        text("Due in 14 days").color(0x71717a),
+    ))
+    .gap(8)
+    .padding(16)
+    .width(320)
+    .border(1, 0xe4e4e7)
+    .radius(8)
+    .shadow(Shadow::Small)
+    .style_if(paid, |it| it.opacity(0.6))
+}
+```
+
+## What you can style
+
+The style methods work on `column`, `row`, `stack`, `scroll`, `list`, `text`, headings, images and [`pressable`](/docs/widgets/pressable). An icon has only `.size()` and `.color()`.
+
+Controls such as buttons and fields have no style methods. Their look comes from the [theme](/docs/theme). To put padding or a background around a control, put it in a `column` and style the column.
+
+## Values
+
+| Value | How you write it |
+|---|---|
+| A length | Pixels, as a whole or decimal number: `.padding(16)`, `.gap(7.5)` |
+| A colour | `0xRRGGBB`, such as `.color(0x333333)`, or a `Color` from the theme or from `Color::new(0x333333)` |
+| A shadow | `Shadow::Small`, `Shadow::Medium` or `Shadow::Large`. Give the box a `.background()` too, or the shadow shows through it |
+
+## Methods
+
+| Group | Methods |
+|---|---|
+| Space | `.gap(n)`, `.padding(n)`, `.padding_x(n)`, `.padding_y(n)`, `.padding_top(n)`, `.padding_bottom(n)`, `.padding_left(n)`, `.padding_right(n)` |
+| Size | `.width(n)`, `.height(n)`, `.min_width(n)`, `.max_width(n)`, `.min_height(n)`, `.max_height(n)`, `.grow()` |
+| Box | `.background(color)`, `.border(width, color)`, `.border_top(width, color)`, `.border_bottom(width, color)`, `.border_left(width, color)`, `.border_right(width, color)`, `.radius(n)`, `.shadow(shadow)`, `.opacity(amount)` |
+| Children | `.center()` |
+| Text | `.color(color)`, `.size(n)`, `.bold()`, `.weight(n)`, `.italic()`, `.underline()`, `.strikethrough()`, `.text_align(align)`, `.font(name)` |
+| Condition | `.style_if(condition, \|it\| ...)` |
+
+Some widgets add methods of their own. `column` and `row` have `.align()`, `.justify()` and `.wrap()`, which [Layout](/docs/layout) explains. Text and headings have [`.max_lines()`](/docs/widgets/text).
+
+## CSS to RustyUI
+
+| CSS | RustyUI |
+|---|---|
+| `display: flex` with `flex-direction: column` or `row` | `column(...)`, `row(...)` |
+| `gap: 8px` | `.gap(8)` |
+| `padding: 16px` | `.padding(16)` |
+| `padding: 8px 16px` | `.padding_y(8).padding_x(16)` |
+| `padding-top`, `-bottom`, `-left`, `-right` | `.padding_top(8)`, `.padding_bottom(8)`, `.padding_left(8)`, `.padding_right(8)` |
+| `margin` | None. Use `.gap()` on the parent |
+| `margin-left: auto` in a flex row | `spacer()` before the child |
+| `width`, `height` | `.width(240)`, `.height(120)`. The parent does not shrink them |
+| `min-width`, `max-width` | `.min_width(200)`, `.max_width(600)` |
+| `min-height`, `max-height` | `.min_height(100)`, `.max_height(400)` |
+| `flex: 1` | `.grow()` |
+| `flex-wrap: wrap` | `.wrap()` |
+| `align-items` | `.align(Align::Start)`, `Center`, `End`, `Stretch`. `.center()` is short for `Center` |
+| `justify-content` | `.justify(Justify::Start)`, `Center`, `End`, `Between` |
+| `overflow-y: auto`, `overflow-x: auto` | `scroll(...)`, `scroll(...).horizontal()` |
+| `position: absolute` to lay one child over another | `stack(...)` |
+| `border: 1px solid #e4e4e7` | `.border(1, 0xe4e4e7)` |
+| `border-top`, `-bottom`, `-left`, `-right` | `.border_top(1, color)`, `.border_bottom(1, color)`, `.border_left(1, color)`, `.border_right(1, color)` |
+| `border-radius: 8px` | `.radius(8)` |
+| `box-shadow` | `.shadow(Shadow::Small)`, `Shadow::Medium` or `Shadow::Large` |
+| `opacity: 0.5` | `.opacity(0.5)` |
+| `background` | `.background(0xffffff)` |
+| `color` | `.color(0x333333)` |
+| `font-size: 20px` | `.size(20)` |
+| `font-weight: 600` | `.weight(600)`. `.bold()` is 700 |
+| `font-style: italic` | `.italic()` |
+| `text-decoration: underline`, `line-through` | `.underline()`, `.strikethrough()` |
+| `line-clamp: 2` | `.max_lines(2)`, on text and headings |
+| `text-align: center` | `.text_align(Align::Center)` |
+| `font-family: Menlo` | `.font("Menlo")` |
+| `:hover`, `:active` | `.hover()` and `.pressed()`, on `pressable` only |
+| `clsx({ done: isDone })` | `.style_if(is_done, \|it\| it.strikethrough())` |
+
+## Why there is no margin
+
+The space between children belongs to the parent. You set it once with `.gap()`, and no child carries space around itself. A widget you wrote then fits in any layout without pushing its neighbours away by an amount that only it knows about.
+
+Where CSS uses a margin, do one of these:
+
+- To space siblings, set `.gap()` on their parent.
+- To give one group a different spacing, put the group in its own `column` or `row` with its own `.gap()`.
+- To keep a box away from the edge of its parent, set `.padding()` on the parent.
+- To push siblings to opposite ends, put a `spacer()` between them.
+
+## Text styles
+
+A text style on a layout applies to the text inside it, as inheritance does in CSS. A style on the text itself wins.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn release_note(summary: String) -> impl View {
+    column((
+        heading2("Release notes").weight(600),
+        text("Beta").italic().underline(),
+        text(summary).max_lines(2),
+        text("$120.00").strikethrough(),
+        text("cargo run").font("Menlo").text_align(Align::Center),
+    ))
+    .gap(4)
+    .color(0x333333)
+}
+```
+
+## A style on a condition
+
+`style_if` applies a style only when the condition is true.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn task_title(title: String, done: bool) -> impl View {
+    text(title).style_if(done, |it| it.strikethrough().opacity(0.6))
+}
+```
+
+## A reusable look
+
+A look that you use in several places is a plain function. It does the job of a CSS class or a styled component.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn panel<S: Style>(it: S) -> S {
+    let theme = THEME.get();
+    it.padding(16)
+        .radius(theme.radius)
+        .border(1, theme.border)
+        .shadow(Shadow::Small)
+}
+
+fn plan() -> impl View {
+    panel(column((text("Team plan"), button("Change"))))
+        .gap(8)
+        .padding(24) // the later call wins
+}
+```
+
+The function takes anything that has style methods, so `panel` also works on a `pressable` or a `text`. `.align()`, `.justify()`, `.wrap()` and `.max_lines()` are not style methods. Set them outside the function.
+
+## Limits
+
+- A later call wins. `.padding(16).padding_left(4)` leaves 4 on the left. `.padding_left(4).padding(16)` leaves 16, because `.padding()` sets the left side again.
+- A box has one border colour. The last border call sets it for every side.
+- `.max_height()` does not clip. What does not fit still shows. Use [`scroll`](/docs/widgets/layout) to scroll it.
+- `.opacity()` is kept between 0 and 1, and `.weight()` between 100 and 900.
+- There is no justified text. `.text_align(Align::Stretch)` is the same as `Align::Start`.
+- A font that is not installed is replaced by another font.

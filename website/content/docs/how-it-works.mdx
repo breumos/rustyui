@@ -1,0 +1,62 @@
+---
+title: How it works
+description: Where values live, what causes a redraw and how each widget keeps its identity.
+---
+
+You do not need this page to write an app. It explains why the API looks the way it does.
+
+## Values live outside GPUI
+
+RustyUI keeps the values of `use_state`, `atom` and `derived` in its own store, on the thread of the app. A
+`State<T>` is an ID into that store, which is why you can copy it freely. It is also why reads and writes need no
+context argument.
+
+## Reading subscribes
+
+While a widget is built, RustyUI notes every value that it reads. When a value changes, RustyUI looks up who read
+it.
+
+1. An event changes one or more values.
+2. After the event, RustyUI checks what was read. Derived values are brought up to date.
+3. If something that is on screen reads differently, RustyUI tells GPUI to draw again, before the next frame.
+
+All changes in one event are applied together. A change that nothing on screen read, or a `set` to the same
+value, draws nothing.
+
+<Callout title="A redraw builds the whole screen today">
+The subscriptions decide whether to draw. They do not yet decide what to skip. When GPUI draws again, the widgets
+on screen are built again, not only the ones that read the value. Updates of large screens are slower than in
+plain GPUI.
+</Callout>
+
+## Each widget has an identity
+
+Each widget is one GPUI entity. RustyUI tells siblings apart by their position in `column` or `row`, and by their
+key in `each`. State follows that identity:
+
+- A child that `when` leaves out keeps its position, so the children after it keep their state.
+- A list item that moves takes its state with it, because the key moves with it.
+- When a widget is removed, its state is freed and its effects are cleaned up.
+
+## Hooks are found by their place
+
+A `use_*` call is found again by where it stands in the code, not by the order of the calls. That is why a hook
+can be inside an `if`, and why it cannot run twice in one widget. `#[hook]` adds the place of the caller.
+
+## Macros
+
+| Macro | What it makes |
+|---|---|
+| `#[widget]` | A constructor with the required props, and a method for each optional one |
+| `#[hook]` | A function whose `use_*` calls are told apart by where the hook is called |
+| `f!` | A `format!` call that accepts any expression between braces |
+
+## Under your code
+
+Your app uses no GPUI types: no context, entity, element ID or notify call. The built-in widgets take their
+behavior from `gpui-base` where it fits, with their own look. For something that RustyUI does not cover,
+`raw(element)` wraps a GPUI element as a view.
+
+There are no performance controls. There is no `memo` wrapper and no redraw boundary.
+
+One thread can run one app at a time, and the alpha opens one window.

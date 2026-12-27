@@ -1,0 +1,57 @@
+---
+title: Text
+description: Show text and headings.
+---
+
+`text` shows a text. `heading1` to `heading6` show headings.
+
+<Shot name="text" alt="Six heading levels next to plain, bold, large and muted text" />
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn summary(name: String, count: usize) -> impl View {
+    column((
+        heading1("Orders"),
+        text(name),
+        text(("Open: ", count)),
+        text(f!("You have {count} open orders")).bold(),
+    ))
+    .gap(8)
+}
+```
+
+## What you can pass
+
+`text` takes anything that can be displayed, such as a string or a number. It also takes a group of up to 12 values in parentheses, which it joins. For longer sentences and formatted numbers, use [`f!`](/docs/text-values).
+
+A `&str` or a `String` is also a widget on its own, so `column(("Name", "Email"))` works.
+
+## Headings
+
+| Function | Size in pixels |
+|---|---|
+| `heading1(text)` | 32 |
+| `heading2(text)` | 28 |
+| `heading3(text)` | 24 |
+| `heading4(text)` | 20 |
+| `heading5(text)` | 18 |
+| `heading6(text)` | 16 |
+
+Headings are bold. Choose the level by the outline of the page, and change the look with `.size()`, as in `heading2("Billing").size(20)`.
+
+## Methods
+
+| Method | What it does |
+|---|---|
+| `.max_lines(n)` | Shows at most `n` lines, and at least one. A longer text ends in an ellipsis |
+| Style methods | `.size()`, `.bold()`, `.color()`, `.padding()` and the rest of [Styling](/docs/styling) |
+
+## Screen readers
+
+- A heading is announced with its level.
+- A text cut by `.max_lines()` is still read in full.
+
+## Limits
+
+In a row without enough room, a text can break inside a word. Give the row more room, or use `.wrap()` on the row.

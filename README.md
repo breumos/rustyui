@@ -1,7 +1,7 @@
 # RustyUI
 
 Desktop apps in Rust, with a widget API that feels familiar after React. It is built on
-[GPUI](https://crates.io/crates/gpui), and app code never touches GPUI.
+[GPUI](https://crates.io/crates/gpui), but your app code only uses RustyUI.
 
 ![A week planner built with RustyUI. Projects are on the left. In the middle, five days show how full they are above the tasks of Tuesday, grouped into in progress, to do and done. On the right is the open task, with its day, time, steps and notes.](docs/images/planner-light.png)
 
@@ -138,6 +138,7 @@ the value changes.
 
 ## Learn more
 
+- [The docs site](website/README.md): guides and a page for each widget. Run it with Node and pnpm from `website/`.
 - [The API guide](docs/api.md): widgets, state, hooks, and styling.
 - [Exact widget signatures](docs/architecture/interface-contract.md)
 - [What changed in each version](CHANGELOG.md)

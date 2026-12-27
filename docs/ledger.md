@@ -31,3 +31,4 @@ the project uses them), constraint (scope, limits).
 | U-22 | "first 3 agree." | business | active (alpha.5: add `select` on atoms to react to one field; a widget's size as a value, no layout effect; list items stay a plain `Vec`, nothing special for the developer) | docs/session/state.md, then docs/api.md when designed |
 | U-23 | "answer of fourth: we need to add this." | business | active (alpha.5: urgent and less urgent updates, like React's transitions) | docs/session/state.md, then docs/api.md when designed |
 | U-24 | "Merge alpha.3" | working | done 2026-12-27 | main |
+| U-25 | "our docs will be published in nextjs app. build that docs in repo." | business | active | website/ |

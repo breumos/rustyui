@@ -1,0 +1,175 @@
+---
+title: Effects and data
+description: Run work after drawing, remember results, load data and start async tasks.
+---
+
+## `use_effect`
+
+`use_effect(input, effect)` runs `effect` after drawing, the first time and each time `input` changes.
+`on_cleanup` inside it undoes its work.
+
+```rust,no_run
+# use rustyui::prelude::*;
+#[widget]
+fn room(name: String) -> impl View {
+    use_effect(name.clone(), |name| {
+        println!("joined {name}");
+        on_cleanup(move || println!("left {name}"));
+    });
+
+    text(f!("Room {name}"))
+}
+# fn main() {}
+```
+
+The clean-up runs before the next run, when the widget is removed, and when the `if` around the effect turns
+false.
+
+The effect cannot capture variables. Everything it needs comes through `input`, so a forgotten dependency is a
+compile error:
+
+```rust,ignore
+use_effect((), |()| println!("{name}")); // does not compile: `name` is captured
+```
+
+Keep these rules in mind:
+
+- Pass values, not handles. `use_effect(count.get(), ...)` runs again when the number changes.
+  `use_effect(count, ...)` passes the handle, which stays the same, so it runs once.
+- A state or atom that the effect reads does not make it run again. Only `input` does.
+- To run once, pass `()`.
+- To depend on several values, pass a tuple such as `(a, b)`.
+
+## `use_memo`
+
+`use_memo(input, calculate)` remembers the result until `input` changes, or a state or atom that `calculate`
+read. It cannot capture variables either.
+
+```rust,no_run
+# use rustyui::prelude::*;
+#[widget]
+fn search(words: Vec<String>) -> impl View {
+    let query = use_state(String::new());
+    let found = use_memo((words, query.get()), |(words, query)| {
+        words.iter().filter(|w| w.contains(query.as_str())).cloned().collect::<Vec<_>>()
+    });
+
+    column((
+        text_field("Search", query),
+        each(found, |word| word.clone(), |word| text(word)),
+    ))
+}
+# fn main() {}
+```
+
+## `use_resource`
+
+`use_resource(input, load)` loads something, and loads it again when `input` changes. `load` is an async function
+that returns a `Result`. You get a `Resource`:
+
+| Variant | Meaning |
+|---|---|
+| `Resource::Loading` | Not there yet |
+| `Resource::Ready(value)` | Loaded |
+| `Resource::Failed(message)` | The error as text |
+
+```rust,no_run
+# use rustyui::prelude::*;
+async fn fetch_user(id: u32) -> Result<String, String> {
+    if id == 0 {
+        return Err("There is no user 0".to_string());
+    }
+    Ok(f!("User {id}"))
+}
+
+#[widget]
+fn profile(id: u32) -> impl View {
+    match use_resource(id, fetch_user) {
+        Resource::Loading => spinner().view(),
+        Resource::Ready(name) => text(name).view(),
+        Resource::Failed(message) => text(message).color(THEME.get().danger).view(),
+    }
+}
+# fn main() {}
+```
+
+An older load that is still running is dropped when the input changes. To load the same thing again, make an
+attempt number part of the input.
+
+As with `use_effect`, a state or atom that `load` reads does not make it load again. Pass it in `input`.
+
+## Tasks
+
+`spawn` runs async work from an event:
+
+```rust,no_run
+# use rustyui::prelude::*;
+# async fn save(_text: String) {}
+#[widget]
+fn saver(doc: String) -> impl View {
+    let saving = use_state(false);
+
+    button("Save")
+        .disabled(saving.get())
+        .on_press(move || {
+            let doc = doc.clone();
+            spawn(async move {
+                saving.set(true);
+                save(doc).await;
+                saving.set(false);
+            });
+        })
+}
+# fn main() {}
+```
+
+Setting state in a task is safe even when the widget is gone. For that, a running task keeps the state of
+removed widgets. A task that never ends keeps it forever, so repeat work with a new task each time, not with an
+endless loop:
+
+```rust,no_run
+# use rustyui::prelude::*;
+# use std::time::Duration;
+static SECONDS: Atom<u32> = atom(|| 0);
+
+fn tick() {
+    spawn(async {
+        sleep(Duration::from_secs(1)).await;
+        SECONDS.update(|n| *n += 1);
+        tick();
+    });
+}
+# fn main() {}
+```
+
+`sleep` waits inside async work.
+
+## Slow work
+
+Async functions, loads and tasks run on the thread of the app. A blocking call there freezes the window. Do slow
+work in another thread, and wait for the result without blocking:
+
+```rust,no_run
+# use rustyui::prelude::*;
+use std::{fs, io, thread, time::Duration};
+
+async fn read_notes(path: String) -> Result<String, io::Error> {
+    let work = thread::spawn(move || fs::read_to_string(path));
+    while !work.is_finished() {
+        sleep(Duration::from_millis(50)).await;
+    }
+    work.join().map_err(|_| io::Error::other("the reading thread stopped"))?
+}
+
+#[widget]
+fn notes(path: String) -> impl View {
+    match use_resource(path, read_notes) {
+        Resource::Loading => spinner().view(),
+        Resource::Ready(notes) => text(notes).view(),
+        Resource::Failed(message) => text(message).view(),
+    }
+}
+# fn main() {}
+```
+
+Do not use state or atoms in the other thread. Return the result and set it from the task.

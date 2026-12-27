@@ -68,8 +68,8 @@ fn price_tag(name: &str, price: i32) -> impl View {
 
 The `&str` form takes text written in the code. For text you build with `f!`, take a `String`.
 
-Add `#[widget]` when it has its own state or optional props. The attribute gives each copy its own state,
-turns `#[prop]` parameters into methods, and lets the widget redraw without its parent.
+Add `#[widget]` when it has its own state or optional props. The attribute gives each copy its own state
+and turns `#[prop]` parameters into methods.
 
 ```rust
 #[widget]
@@ -382,6 +382,7 @@ fn plan() -> impl View {
 - `max_height` does not clip. What does not fit still shows. Use `scroll` to scroll it.
 - In a row without enough room, a text can break inside a word. Give the row more room, or use `wrap`.
 - Inside `tooltip`, `grow` reaches the row only from a control written directly in it.
+- A box with a `shadow` and no `background` lets the shadow show through it.
 - There is no justified text. `text_align(Align::Stretch)` is the same as `Align::Start`.
 - A `font` that is not installed is replaced by another font.
 
@@ -426,7 +427,7 @@ Call `apply_brand` from an event, or in `main` before the app runs.
 | `on_warning` | `Color` | Text on `warning` |
 | `focus` | `Color` | The ring around the control that has the keyboard |
 | `radius` | `f32` | How round corners are, in pixels |
-| `font` | `&'static str` | The font of the app. An empty name means the system font |
+| `font` | `&'static str` | The font of the app. An empty name means the system font. On Linux it means a common font that is installed |
 | `text_size` | `f32` | The size of the usual text, in pixels. Above 14, controls get taller too. Headings keep their own sizes |
 
 ## Control sizes
@@ -614,7 +615,7 @@ fn main() {
 
 ## How it works underneath
 
-- Values live in RustyUI's own store on the main thread. GPUI is only told which widget to redraw.
+- Values live in RustyUI's own store on the main thread. GPUI is told when to redraw. Today it then draws the whole window again.
   This is why reads and writes need no context argument, and it limits a process to one app per thread.
 - Each widget is one GPUI entity, the boundary GPUI plans to cache automatically.
 - `column`, `row` and `each` give every child an identity, so state follows a list item by its key.

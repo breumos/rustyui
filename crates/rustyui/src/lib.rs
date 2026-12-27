@@ -88,3 +88,91 @@ pub mod __private {
     };
     pub use gpui::{App, Window};
 }
+
+/// Makes each Rust block of the listed pages of the docs site a doctest of this crate.
+macro_rules! website_pages {
+    ($($module:ident => $page:literal,)*) => {
+        #[cfg(doctest)]
+        mod website {
+            $(
+                #[doc = include_str!(concat!("../../../website/content/docs/", $page, ".mdx"))]
+                mod $module {}
+            )*
+        }
+
+        #[cfg(test)]
+        const WEBSITE_PAGES: &[&str] = &[$($page),*];
+    };
+}
+
+website_pages! {
+    atoms => "atoms",
+    coming_from_react => "coming-from-react",
+    custom_hooks => "custom-hooks",
+    effects_and_data => "effects-and-data",
+    first_app => "first-app",
+    how_it_works => "how-it-works",
+    index => "index",
+    installation => "installation",
+    layout => "layout",
+    limits => "limits",
+    state => "state",
+    styling => "styling",
+    testing => "testing",
+    text_values => "text-values",
+    theme => "theme",
+    widgets_buttons => "widgets/buttons",
+    widgets_choices => "widgets/choices",
+    widgets_fields => "widgets/fields",
+    widgets_index => "widgets/index",
+    widgets_layout => "widgets/layout",
+    widgets_lists => "widgets/lists",
+    widgets_media => "widgets/media",
+    widgets_overlays => "widgets/overlays",
+    widgets_pressable => "widgets/pressable",
+    widgets_text => "widgets/text",
+    writing_widgets => "writing-widgets",
+}
+
+#[cfg(test)]
+mod website_tests {
+    use std::{fs, path::Path};
+
+    #[test]
+    fn no_rust_block_of_the_docs_site_goes_unchecked() {
+        let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../website/content/docs");
+        let mut folders = vec![docs.clone()];
+        let mut found = Vec::new();
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|extension| extension == "mdx") {
+                    let page = path.strip_prefix(&docs).unwrap().with_extension("");
+                    found.push(page.to_str().unwrap().replace('\\', "/"));
+
+                    // Markdown takes what follows a JSX tag for HTML up to the next blank line,
+                    // and rustdoc then skips the block without a word.
+                    let source = fs::read_to_string(&path).unwrap();
+                    let mut above = "";
+                    for (number, line) in source.lines().enumerate() {
+                        assert!(
+                            !line.trim_start().starts_with("```rust") || above.trim().is_empty(),
+                            "{}:{}: put a blank line above this block",
+                            path.display(),
+                            number + 1,
+                        );
+                        above = line;
+                    }
+                }
+            }
+        }
+        found.sort();
+        assert_eq!(
+            found,
+            crate::WEBSITE_PAGES,
+            "list every page in `website_pages!`, in order"
+        );
+    }
+}

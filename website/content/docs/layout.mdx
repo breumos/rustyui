@@ -1,0 +1,134 @@
+---
+title: Layout
+description: How rows, columns, sizes and scrolling decide where widgets go.
+---
+
+Layout works like CSS flexbox with fewer switches. You nest columns and rows, and set the space between children with `.gap()`. The [layout widgets](/docs/widgets/layout) page lists every method.
+
+## Columns and rows
+
+`column` places its children below each other. `row` places them side by side.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn profile() -> impl View {
+    column((
+        heading2("Account"),
+        row((text("Plan"), spacer(), text("Team"))),
+        row((button("Cancel"), button("Save").primary())).gap(8),
+    ))
+    .gap(12)
+    .padding(16)
+}
+```
+
+The direction of a layout is what matters for every other setting:
+
+- **Along** is the direction the children run: down in a column, to the right in a row. CSS calls it the main axis.
+- **Across** is the other direction. CSS calls it the cross axis.
+
+As in CSS, a layout starts its children at the beginning along, and stretches them across.
+
+## Align and justify
+
+`.align()` places children across the layout. `.justify()` places them along it.
+
+| Value | `.align()`, across | `.justify()`, along |
+|---|---|---|
+| `Start` | Left of a column, top of a row | Together at the start. This is the default |
+| `Center` | In the middle | Together in the middle |
+| `End` | Right of a column, bottom of a row | Together at the end |
+| `Stretch` | From side to side. This is the default | Not a `Justify` value |
+| `Between` | Not an `Align` value | First and last at the ends, free space shared between |
+
+`.justify()` shows only where the layout is larger than its children.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn toolbar() -> impl View {
+    row((text("Files"), button("New"), button("Delete").danger()))
+        .gap(8)
+        .align(Align::Center)
+        .justify(Justify::End)
+}
+```
+
+## Sizes
+
+Without a size, a box is as big as its content needs, plus the stretch across. You change that with these methods:
+
+- `.width()` and `.height()` fix a size. The parent does not shrink it.
+- `.min_width()`, `.max_width()`, `.min_height()` and `.max_height()` set bounds.
+- `.grow()` takes the free space of the parent, as `flex: 1` does. Boxes that grow side by side share the space.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn mail() -> impl View {
+    row((
+        column(text("Folders")).width(200),
+        column(text("Messages")).grow(),
+    ))
+    .gap(16)
+    .grow()
+}
+```
+
+A `spacer()` is an empty box that takes the free space, so it pushes what is before it away from what is after it.
+
+## Sizes of controls
+
+Controls do not stretch in every direction as boxes do:
+
+- In a column, a button, link, checkbox or switch keeps its own width. A field, select or radio group takes the width of the column.
+- In a row, a button stands at the bottom, in line with fields that have their label above. Use `.align(Align::Center)` to center it.
+- `.grow()` on a button, field or select takes the free room of a row, or the width of a column. The height stays.
+- With both `.width(n)` and `.grow()`, a row starts the control at `n` and grows or shrinks it from there. In a column, the width stays `n`.
+
+## When the room is short
+
+Text wraps onto more lines. A box with a set width or height keeps it.
+
+To move children that do not fit onto a new line, use `.wrap()`, as `flex-wrap: wrap` does.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn tags(names: Vec<String>) -> impl View {
+    row(each(names, |name| name.clone(), |name| text(name).padding_x(8)))
+        .gap(8)
+        .wrap()
+}
+```
+
+`each` turns a list of values into children. [Widgets you write](/docs/writing-widgets) covers what a child can be.
+
+## Scrolling
+
+The window does not scroll by itself. Content that is too tall for the window needs a `scroll`.
+
+A `scroll` needs a bounded size, from `.height()` or from `.grow()` inside a parent that has one. To scroll a page under a fixed header, let both the root layout and the `scroll` grow:
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn page() -> impl View {
+    column((
+        heading1("Log"),
+        scroll(each(1..=100, |n| *n, |n| text(("Line ", n))))
+            .gap(4)
+            .grow(),
+    ))
+    .gap(12)
+    .padding(16)
+    .grow()
+}
+```
+
+`scroll` builds every child. For long data, use [`list`](/docs/widgets/lists), which builds only the rows near the visible area.
+
+## Layers
+
+`stack` places children on top of each other. The first child sets the size, and the last one is on top. Use it where CSS needs `position: absolute`, such as a label over a picture.

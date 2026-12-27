@@ -1,0 +1,49 @@
+---
+title: All widgets
+description: Every built-in widget, what it does and where to read about it.
+---
+
+A widget is a function you call. `use rustyui::prelude::*;` brings all of them into scope.
+
+| Widget | What it is | Page |
+|---|---|---|
+| `column` | Children below each other | [Layout widgets](/docs/widgets/layout) |
+| `row` | Children side by side | [Layout widgets](/docs/widgets/layout) |
+| `stack` | Children on top of each other | [Layout widgets](/docs/widgets/layout) |
+| `scroll` | Content that scrolls | [Layout widgets](/docs/widgets/layout) |
+| `spacer` | Takes the free space | [Layout widgets](/docs/widgets/layout) |
+| `divider` | A line between things | [Layout widgets](/docs/widgets/layout) |
+| `raw` | A GPUI element used as a widget | [Layout widgets](/docs/widgets/layout) |
+| `text` | A text | [Text](/docs/widgets/text) |
+| `heading1`, `heading2`, `heading3`, `heading4`, `heading5`, `heading6` | Headings by level | [Text](/docs/widgets/text) |
+| `button` | A button with a text | [Buttons and links](/docs/widgets/buttons) |
+| `icon_button` | A button with only an icon | [Buttons and links](/docs/widgets/buttons) |
+| `link` | A link that opens an address | [Buttons and links](/docs/widgets/buttons) |
+| `pressable` | Any content as one button | [Pressable](/docs/widgets/pressable) |
+| `text_field` | A field for one line | [Fields](/docs/widgets/fields) |
+| `text_area` | A field for several lines | [Fields](/docs/widgets/fields) |
+| `checkbox` | A box to tick | [Choices](/docs/widgets/choices) |
+| `switch` | A setting that takes effect at once | [Choices](/docs/widgets/choices) |
+| `radio_group` | One of several options, all visible | [Choices](/docs/widgets/choices) |
+| `select` | One of several options, in a list that opens | [Choices](/docs/widgets/choices) |
+| `list` | A long list that builds only the rows near view | [Lists and tabs](/docs/widgets/lists) |
+| `tabs` | One of several panels | [Lists and tabs](/docs/widgets/lists) |
+| `tab` | One tab for `tabs` | [Lists and tabs](/docs/widgets/lists) |
+| `image` | A picture from a file, with a description | [Images, icons and spinner](/docs/widgets/media) |
+| `decorative_image` | A picture that screen readers skip | [Images, icons and spinner](/docs/widgets/media) |
+| `icon` | A built-in icon | [Images, icons and spinner](/docs/widgets/media) |
+| `spinner` | A sign that something is loading | [Images, icons and spinner](/docs/widgets/media) |
+| `dialog` | A panel over the window | [Overlays](/docs/widgets/overlays) |
+| `tooltip` | A short explanation of a control | [Overlays](/docs/widgets/overlays) |
+| `toast` | A message that leaves by itself | [Overlays](/docs/widgets/overlays) |
+| `toast_error` | The same for something that went wrong | [Overlays](/docs/widgets/overlays) |
+
+## What the widgets share
+
+- A widget that a person can operate takes a name for screen readers, either its visible text or a separate name. Leaving it out does not compile.
+- Every control has `.disabled(bool)`. A disabled control ignores the mouse and the keyboard, and Tab skips it.
+- Controls take their look from the [theme](/docs/theme) and have no [style methods](/docs/styling).
+- You do not need to name the type a widget returns. `Text` and `PressableStyle` are in the prelude for your helper functions. The others, such as `Button` and `Select<T>`, are at the root of the crate.
+- Tests check the accessibility tree that GPUI produces. No one has tried the widgets with a real screen reader yet. See [Limits](/docs/limits).
+
+To build your own widgets from these, read [Widgets you write](/docs/writing-widgets).

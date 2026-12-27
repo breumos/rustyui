@@ -1,0 +1,89 @@
+---
+title: Choices
+description: Let people switch something on or off, or choose one of several options.
+---
+
+`checkbox` and `switch` edit a `bool`. `radio_group` and `select` choose one value from a set of options.
+
+<Shot name="choices" alt="Checkboxes, switches, selects and radio groups" />
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+#[derive(Clone, Copy, PartialEq)]
+enum Plan {
+    Free,
+    Team,
+}
+
+const PLANS: [(Plan, &str); 2] = [(Plan::Free, "Free"), (Plan::Team, "Team")];
+
+#[widget]
+fn settings() -> impl View {
+    let alerts = use_state(true);
+    let agreed = use_state(false);
+    let plan = use_state(Plan::Free);
+    let fruit = use_state("");
+
+    column((
+        switch("Email alerts", alerts),
+        checkbox("I agree", agreed),
+        radio_group("Plan", plan, PLANS),
+        select("Fruit", fruit, [("apple", "Apple"), ("banana", "Banana")])
+            .placeholder("Choose a fruit"),
+    ))
+    .gap(12)
+}
+```
+
+Each control is bound to its value: a `State`, an atom or a bound field. [State](/docs/state) explains how.
+
+## checkbox and switch
+
+`checkbox(label, value)` is a box to tick. `switch(label, value)` looks like a switch, for a setting that takes effect at once.
+
+| Method | What it does |
+|---|---|
+| `.hide_label()` | Keeps the label for screen readers only |
+| `.disabled(bool)` | Ignores the mouse and the keyboard, and Tab skips it |
+
+## Options
+
+`radio_group(label, value, options)` and `select(label, value, options)` take pairs of a value and the text shown for it. The value can be any type that is `Clone` and `PartialEq`, such as your own enum, so you do not convert strings back and forth.
+
+## radio_group
+
+A radio group shows all options at once.
+
+| Method | What it does |
+|---|---|
+| `.hide_label()` | Keeps the label for screen readers only |
+| `.disabled(bool)` | Ignores the mouse and the keyboard, and Tab skips it |
+
+## select
+
+A select is a field that opens a list. The list opens below the field, or above it where only that side has room, and scrolls when it is long. Without `.width()`, a select is at least 200 pixels wide.
+
+| Method | What it does |
+|---|---|
+| `.placeholder(text)` | Shown while the value is none of the options |
+| `.hide_label()` | Keeps the label for screen readers only |
+| `.width(n)` | Sets the width, which a parent then does not shrink |
+| `.grow()` | Takes the free room of a row, or the width of a column. The height stays |
+| `.disabled(bool)` | Ignores the mouse and the keyboard, and Tab skips it |
+
+## Keyboard and screen readers
+
+| Control | Keys |
+|---|---|
+| `checkbox`, `switch` | Tab reaches it. Space or Enter flips it |
+| `radio_group` | Tab reaches the group as one stop. The arrow keys move and choose. Space chooses |
+| `select`, closed | Enter, Space, Up or Down opens it |
+| `select`, open | The arrow keys, Home, End or typing the first letters move. Enter chooses. Escape and Tab close it |
+
+Screen readers hear the label of each control and its state, and in an open select which option is chosen.
+
+## Limits
+
+- These controls have no size methods except `.width()` and `.grow()` on `select`, and no [style methods](/docs/styling).
+- While a select is open, nothing behind its options scrolls.

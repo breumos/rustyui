@@ -1,0 +1,82 @@
+---
+title: Status and limits
+description: RustyUI is an alpha, and this page lists what it lacks, what it does not do well and what catches mistakes.
+---
+
+## Status
+
+RustyUI is `0.1.0-alpha.3`.
+
+- Names and behavior can change.
+- It is not on crates.io, and Cargo cannot take it as a git dependency. See [Installation](/docs/installation).
+- It is tested on Linux. CI builds and tests it on macOS and Windows, but **nobody has opened a real window on
+  either yet**.
+- Web and mobile are not tested.
+- Real screen readers are not tested. Tests check the accessibility tree that GPUI produces.
+
+## What is not there
+
+- Slider, date picker, table, menu, grid and combobox.
+- Navigation, animation and keyboard shortcuts of your own.
+- Images from the web. `image` takes a file path.
+- More than one window.
+- Margin. Use `gap` on the parent.
+
+## Speed
+
+Updates of large screens are slower than in plain GPUI. A change builds the widgets on screen again. For long
+data, use [`list`](/docs/widgets/lists), which draws only the visible rows.
+
+## Known limits
+
+### Layout and styling
+
+- A later call wins. `.padding(16).padding_left(4)` leaves 4 on the left. The other order leaves 16.
+- A box has one border color. The last border call sets it for every side.
+- `align`, `justify`, `wrap` and `center` do nothing on `stack`. `scroll` and `list` have no `align`, `justify`
+  or `wrap`.
+- `max_height` does not clip. What does not fit still shows. Use `scroll`.
+- In a row without enough room, a text can break inside a word. Give the row more room, or use `wrap`.
+- Inside `tooltip`, `grow` reaches the row only from a control written directly in it.
+- There is no justified text. `text_align(Align::Stretch)` is the same as `Align::Start`.
+- A font that is not installed is replaced by another font.
+- Controls such as `button` have no style methods. For padding or a background around one, style a `column`
+  around it.
+
+### Widgets
+
+- A `list` row loses its own `use_state` when it scrolls away, unless it has the keyboard. Keep lasting state in
+  the item or in an atom.
+- A `tabs` panel is built only while it is open, so its own state resets when you reopen it.
+- A `link` opens only `http`, `https` and `mailto` addresses, and refuses a `mailto` address that attaches a
+  file.
+- Do not put a control inside `pressable`.
+
+### Code
+
+- One group of children holds up to 20, and one group of text pieces up to 12.
+- Atoms and state work only on the thread of the app.
+
+## What catches mistakes
+
+### Does not compile
+
+| Mistake |
+|---|
+| A missing required prop, or an icon button with no name |
+| Writing to a `derived` value |
+| Capturing a variable in `use_memo`, `use_effect` or `use_resource` |
+| Using `State` in another thread |
+| Calling `get` or `set` on an atom or derived value that is a `const` |
+| An empty or unclosed `{` in `f!` |
+| Using a `Vec` of views as a child. The message suggests `each` |
+
+### Stops with a message
+
+| Mistake | The message says to |
+|---|---|
+| Changing state while drawing | Use an event or `use_effect` |
+| Calling `use_state` in a loop | Make a widget |
+| Leaving `#[widget]` off a function with state and using it twice | Add `#[widget]` |
+| Using an atom in another thread | Set it from `spawn` |
+| Showing a `const` atom with `f!` | Use `static` |

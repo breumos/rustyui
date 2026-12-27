@@ -1,0 +1,62 @@
+---
+title: Introduction
+description: RustyUI is a way to build desktop apps in Rust with a widget API that feels familiar after React.
+---
+
+RustyUI builds desktop apps in Rust. You write widgets as functions, keep state in handles and atoms, and style
+with method calls. It is built on [GPUI](https://crates.io/crates/gpui), and your app code never touches GPUI.
+
+These pages are for developers who know TypeScript and React and are new to Rust or GPUI.
+
+<Callout type="warn" title="Alpha">
+RustyUI is `0.1.0-alpha.3`. Names and behavior can change, and it is not on crates.io. Read
+[Status and limits](/docs/limits) before you build on it.
+</Callout>
+
+## A whole app
+
+This app is a window with a counter and two buttons.
+
+```rust,no_run
+use rustyui::prelude::*;
+
+#[widget]
+fn counter(start: i32) -> impl View {
+    let count = use_state(start);
+
+    column((
+        text(f!("Count: {count}")),
+        button("Add").on_press(move || count.update(|n| *n += 1)),
+        button("Reset").on_press(move || count.set(start)),
+    ))
+    .gap(8)
+}
+
+fn main() {
+    app("Counter").run(|| counter(0));
+}
+```
+
+If you know React, you can read it already:
+
+- `counter` is a component, and `start` is its prop.
+- `use_state` is `useState`. One handle, `count`, both reads and writes.
+- `column` is a `div` with `flex-direction: column`.
+- `move ||` starts an arrow function.
+
+## What the design gives you
+
+- A widget is a function. Yours and the built-in ones are called the same way.
+- `use_state` holds the state of a widget and its children. An `atom` holds state for the whole app.
+- A widget that reads a value is drawn again when the value changes.
+- There is no provider, no context argument, no element ID and no dependency list.
+- Many mistakes do not compile. The others stop with a message that says what to do.
+
+## Start here
+
+<Cards>
+<Card title="Installation" href="/docs/installation">Set up Rust and add RustyUI to a project.</Card>
+<Card title="Your first app" href="/docs/first-app">Build a to-do app, one step at a time.</Card>
+<Card title="Coming from React" href="/docs/coming-from-react">The same things in TSX and in Rust.</Card>
+<Card title="Widgets" href="/docs/widgets">Every built-in widget.</Card>
+</Cards>

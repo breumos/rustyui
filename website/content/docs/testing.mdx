@@ -1,0 +1,118 @@
+---
+title: Testing
+description: Open your app without a screen, click and type by name, and check what shows.
+---
+
+## Turn it on
+
+The helpers are behind the `testing` feature. Add it for tests only, in `Cargo.toml`:
+
+```toml
+[dev-dependencies]
+rustyui = { path = "../rustyui/crates/rustyui", features = ["testing"] }
+```
+
+## A first test
+
+Put the test at the end of `src/main.rs` and run `cargo test`:
+
+```rust,no_run
+# use rustyui::prelude::*;
+#[widget]
+fn counter() -> impl View {
+    let count = use_state(0);
+    column((
+        text(f!("Count: {count}")),
+        button("Add").on_press(move || count.update(|n| *n += 1)),
+    ))
+}
+# fn main() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustyui::testing;
+
+    #[test]
+    fn add_counts_up() {
+        let mut app = testing::open(counter);
+        app.click("Add");
+        assert!(app.sees("Count: 1"));
+        assert_eq!(app.get("Add").to_string(), r#"Button "Add" focused"#);
+    }
+}
+```
+
+`testing::open` takes the same function as `app(...).run`. The window is 900 by 640 pixels and nobody sees it.
+`testing::open_sized` takes another size.
+
+You find things by name: the text of a button, the label of a field. There are no test IDs. A name that is not
+there makes the test fail, and the message lists what is on the screen.
+
+## Act
+
+Each action waits until the screen has settled.
+
+| Call | What it does |
+|---|---|
+| `click(name)` | Clicks a control or a text |
+| `click_at(x, y)` | Clicks a point, such as outside a dialog |
+| `hover(name)` | Moves the pointer over it |
+| `type_text(text)` | Types into the field that has the keyboard. Click the field first |
+| `press("enter")` | Presses keys, such as `"shift-tab"` or `"down down"` |
+| `scroll(over, down)` | Turns the wheel. A positive number moves towards the end |
+| `advance(duration)` | Lets time pass, for timers, tooltips and messages |
+| `change(\|\| ...)` | Runs code as an event would, such as setting an atom |
+
+## Check
+
+| Call | What it gives |
+|---|---|
+| `sees(text)` | Whether this exact text shows |
+| `get(name)` | The entry that screen readers find. Fails the test if there is none |
+| `find(name)` | The same, as an `Option` |
+| `tree()` | Every entry, in reading order |
+| `focused_name()` | The name of what has the keyboard |
+| `bounds(name)` | Where it is |
+| `opened_url()` | The address of the last opened link |
+
+An entry has a role, a name, and states such as `checked` or `disabled`. As text it reads like
+`CheckBox "I agree" checked`.
+
+## Test your to-do app
+
+The app from [Your first app](/docs/first-app) takes this test:
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn todo_app() -> impl View { text("") }
+# fn main() {}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustyui::testing;
+
+    #[test]
+    fn todos_are_added_and_done() {
+        let mut app = testing::open(todo_app);
+        assert!(app.sees("0 left"));
+
+        app.click("New todo");
+        app.type_text("Buy milk");
+        app.press("enter");
+        assert!(app.sees("[ ] Buy milk"));
+        assert!(app.sees("1 left"));
+
+        app.click("[ ] Buy milk");
+        assert!(app.sees("0 left"));
+    }
+}
+```
+
+## Atoms in tests
+
+Each test thread has its own app and its own atoms, so tests do not see each other's values. One difference from
+a real app: an atom used from a thread that your test starts does not stop with a message. It changes a copy.
+
+A passing test does not show that a real screen reader works. The helpers check the accessibility tree that
+GPUI produces.

@@ -1,0 +1,80 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+
+@theme {
+  --font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+/* The colours of the app: crates/rustyui/src/theme.rs, `Theme::light` and `Theme::dark`. */
+:root {
+  --color-fd-background: #ffffff;
+  --color-fd-foreground: #18181b;
+  --color-fd-muted: #f4f4f5;
+  --color-fd-muted-foreground: #5b5b66;
+  --color-fd-popover: #ffffff;
+  --color-fd-popover-foreground: #18181b;
+  --color-fd-card: #f4f4f5;
+  --color-fd-card-foreground: #18181b;
+  --color-fd-border: #d4d4d8;
+  --color-fd-primary: #1d4ed8;
+  --color-fd-primary-foreground: #ffffff;
+  --color-fd-secondary: #f4f4f5;
+  --color-fd-secondary-foreground: #18181b;
+  --color-fd-accent: #e2e2e4;
+  --color-fd-accent-foreground: #18181b;
+  --color-fd-ring: #2563eb;
+  --color-fd-info: #1d4ed8;
+  --color-fd-idea: #1d4ed8;
+  --color-fd-warning: #b45309;
+  --color-fd-error: #b91c1c;
+  --color-fd-success: #15803d;
+}
+
+.dark,
+.dark #nd-sidebar {
+  --color-fd-background: #18181b;
+  --color-fd-foreground: #f4f4f5;
+  --color-fd-muted: #27272a;
+  --color-fd-muted-foreground: #b4b4bd;
+  --color-fd-popover: #27272a;
+  --color-fd-popover-foreground: #f4f4f5;
+  --color-fd-card: #202023;
+  --color-fd-card-foreground: #f4f4f5;
+  --color-fd-border: #3f3f46;
+  --color-fd-primary: #7db0ff;
+  --color-fd-primary-foreground: #0a1a33;
+  --color-fd-secondary: #27272a;
+  --color-fd-secondary-foreground: #f4f4f5;
+  --color-fd-accent: #37373a;
+  --color-fd-accent-foreground: #f4f4f5;
+  --color-fd-ring: #93c5fd;
+  --color-fd-info: #7db0ff;
+  --color-fd-idea: #7db0ff;
+  --color-fd-warning: #fbbf24;
+  --color-fd-error: #fc8b8b;
+  --color-fd-success: #6ee7a0;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.015em;
+}
+
+.shot {
+  margin-block: 1.5rem;
+}
+
+.shot img {
+  height: auto;
+  max-width: 100%;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 6px;
+}
+
+/* The copy button of a code block without a title lies on the code: hide the text under it. */
+figure.shiki > div.absolute {
+  background: var(--color-fd-card);
+}
