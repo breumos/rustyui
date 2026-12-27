@@ -21,3 +21,5 @@ the project uses them), constraint (scope, limits).
 | U-12 | "ok now first update readme with a read beautiful looking app image instead of generic one." | business | active | README.md |
 | U-13 | "and complete alpha with fixing issues." | working | active | docs/session/state.md |
 | U-14 | "today i want alpha to be completed as quick as practical" | constraint | active | docs/session/state.md |
+| U-15 | "run cheap agents for executing evals and working." | working | active | docs/session/state.md |
+| U-16 | "make a draft proposal in gpui to solve this biggest problem." | working | active | docs/proposals/gpui-content-sized-caching.md |
