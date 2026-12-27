@@ -103,7 +103,12 @@ fn switch_mark(on: bool) -> Div {
     } else {
         theme.muted_text
     };
-    let track = mark(on).w(px(32.)).h(px(18.)).rounded_full().px(px(2.));
+    let track = mark(on)
+        .mt(px(1.))
+        .w(px(32.))
+        .h(px(18.))
+        .rounded_full()
+        .px(px(2.));
     let track = if on { track.justify_end() } else { track };
     track.child(
         div()

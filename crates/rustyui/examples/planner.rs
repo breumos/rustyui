@@ -381,7 +381,7 @@ fn task_row(task: Task) -> impl View {
 
     row((
         row(checkbox(
-            shorten(&task.title),
+            task.title.clone(),
             part_of(id, |task| &mut task.done),
         ))
         .grow()
@@ -404,16 +404,6 @@ fn task_row(task: Task) -> impl View {
     } else {
         theme.background
     })
-}
-
-/// The label of a checkbox stays on one line, so a long title is cut. The panel shows all of it.
-fn shorten(title: &str) -> String {
-    const MOST: usize = 42;
-    if title.chars().count() <= MOST {
-        return title.to_string();
-    }
-    let start: String = title.chars().take(MOST - 1).collect();
-    f!("{start.trim_end()}\u{2026}")
 }
 
 fn nothing_here() -> impl View {

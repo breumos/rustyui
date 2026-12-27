@@ -128,3 +128,49 @@ fn a_mail_link_that_attaches_a_file_is_refused() {
 fn an_upper_case_web_address_gets_the_web_message() {
     let _ = image("HTTP://example.com/cat.png", "A cat");
 }
+
+static TICK: Atom<bool> = atom(|| false);
+static PICK: Atom<u8> = atom(|| 0);
+
+const BOX: &str = "Remind everyone on the team about the review before it starts";
+const SWITCH: &str = "Send the summary to everyone who joined the call late";
+const RADIO: &str = "Keep the old order until the last person has answered";
+
+#[widget]
+fn long_labels() -> impl View {
+    column((
+        row((checkbox(BOX, &TICK), button("Side"))),
+        row((switch(SWITCH, &TICK), button("Edge"))),
+        radio_group("Order", &PICK, [(1, RADIO), (2, "Short")]),
+        button("Below"),
+    ))
+}
+
+// A long label of a checkbox, a switch or a radio button wraps inside its parent, and what is
+// next to it or under it stays clear.
+#[test]
+fn a_long_toggle_label_wraps_and_keeps_clear_of_its_neighbours() {
+    let mut app = testing::open_sized(long_labels, 280., 500.);
+    let (side, edge, short, below) = (
+        app.bounds("Side"),
+        app.bounds("Edge"),
+        app.bounds("Short"),
+        app.bounds("Below"),
+    );
+    for (name, neighbour) in [(BOX, side), (SWITCH, edge), (RADIO, short), (RADIO, below)] {
+        // The control reaches 4 pixels past its text on both sides, for its hover look.
+        let control = app.bounds(name);
+        let bounds = gpui::Bounds::new(
+            control.origin + gpui::point(gpui::px(4.), gpui::px(0.)),
+            control.size - gpui::size(gpui::px(8.), gpui::px(0.)),
+        );
+        assert!(
+            !bounds.intersects(&neighbour),
+            "{name:?} at {control:?} overlaps {neighbour:?}"
+        );
+        assert!(
+            bounds.left() >= gpui::px(0.) && bounds.right() <= gpui::px(280.),
+            "{name:?} at {control:?} sticks out of the window"
+        );
+    }
+}

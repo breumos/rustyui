@@ -109,9 +109,10 @@ pub(super) fn focus_ring(style: StyleRefinement) -> StyleRefinement {
 }
 
 /// Keeps a control at its own size, where a column would make it as wide as the column. In a row it
-/// stands at the bottom, in line with fields that have their label above.
+/// stands at the bottom, in line with fields that have their label above. A control with a
+/// label that can wrap gives way when the room is short.
 pub(super) fn fit(control: impl IntoElement) -> Div {
-    div().flex().flex_none().items_end().child(cover(control))
+    div().flex().min_w_0().items_end().child(cover(control))
 }
 
 /// A field with its label above it. The control must carry the label for screen readers itself.
@@ -265,16 +266,23 @@ impl<H: ScrollbarHandle> ScrollbarHandle for Roomy<H> {
     }
 }
 
-/// The look shared by controls that are a small mark followed by their text.
+/// The height of a line of text beside a mark, so that a mark stands level with the first line.
+const MARKED_LINE: f32 = 20.;
+
+/// The look shared by controls that are a small mark followed by their text. A text that does not
+/// fit on one line wraps and makes the control taller; the mark stays level with the first line.
 pub(super) fn marked<Control>(control: Control, disabled: bool) -> Control
 where
     Control: Styled + StatefulInteractiveElement,
 {
     let control = control
         .flex()
-        .items_center()
+        .items_start()
         .gap(px(8.))
-        .h(px(CONTROL_HEIGHT))
+        .min_w_0()
+        .min_h(px(CONTROL_HEIGHT))
+        .py(px((CONTROL_HEIGHT - MARKED_LINE) / 2.))
+        .line_height(px(MARKED_LINE))
         // Room around the mark for the hover look, without moving it.
         .px(px(4.))
         .mx(px(-4.))
@@ -290,7 +298,8 @@ where
     }
 }
 
-/// The frame of a mark: filled with the main colour while it is on.
+/// The frame of a mark, level with the first line of the text beside it: filled with the main
+/// colour while it is on.
 pub(super) fn mark(on: bool) -> Div {
     let theme = THEME.get();
     let (fill, line): (Color, Color) = if on {
@@ -302,6 +311,7 @@ pub(super) fn mark(on: bool) -> Div {
         .flex()
         .flex_none()
         .items_center()
+        .mt(px((MARKED_LINE - 16.) / 2.))
         .size(px(16.))
         .border_1()
         .border_color(line.hsla())
@@ -358,7 +368,10 @@ pub(super) fn click_away(
 }
 
 /// Text that tests can find and screen readers skip, for a control that carries the text itself.
+/// It wraps when its parent is narrower than the text, where the text alone would not give way.
 pub(super) fn visual_text(text: &str) -> Div {
     let text = text.to_string();
-    div().child(div().child(text.clone()).test_text(text))
+    div()
+        .min_w_0()
+        .child(div().child(text.clone()).test_text(text))
 }
