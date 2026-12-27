@@ -2,7 +2,7 @@
 
 use super::{
     cover::{Covered, measured},
-    shared::{OnDrop, native, panel, use_native, visual_text},
+    shared::{Extent, OnDrop, native, panel, use_native, visual_text},
 };
 use crate::{
     AnyView, Atom, IntoText, Read, THEME, View, Write, app::tooltip_overlay, atom, raw, sleep,
@@ -23,16 +23,23 @@ use std::{
 
 /// A short explanation that appears while the pointer is over `child` or the keyboard is on it.
 pub fn tooltip<Kind>(text: impl IntoText<Kind>, child: impl View) -> AnyView {
-    let (text, child) = (text.into_text(), child.view().0);
+    let text = text.into_text();
+    let (child, extent) = Extent::made(child);
+    let child = child.0;
     native(move |window, cx| {
         let (trigger, _listeners) = use_native(|| Trigger::new(window, cx));
         trigger.text.replace(text.clone());
         let covered = Covered::default();
         let pressed = trigger.clone();
-        // A grid of one gives the child the size it would have without the tooltip.
-        let target = div()
-            .id("tooltip")
-            .grid()
+        // A grid of one gives the child the size it would have without the tooltip. A child that
+        // grows needs a row to grow in.
+        let target = div().id("tooltip");
+        let target = if extent.grow {
+            target.flex()
+        } else {
+            target.grid()
+        };
+        let target = target
             // Screen readers cannot be given this on the child's own element.
             .role(gpui::Role::Group)
             .aria_description(text)
@@ -45,7 +52,7 @@ pub fn tooltip<Kind>(text: impl IntoText<Kind>, child: impl View) -> AnyView {
             })
             .child(measured(child, covered.clone()))
             .child(pointer(trigger, covered));
-        raw(target)
+        raw(extent.pass_to(target))
     })
 }
 

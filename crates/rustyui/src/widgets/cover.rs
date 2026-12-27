@@ -46,8 +46,8 @@ pub(super) fn covered_if(filled: bool, element: impl IntoElement) -> AnyView {
     }
 }
 
-/// Tells what is around that `bounds` show something: what [`cover`] does, for an element that
-/// draws that itself. Call it in prepaint.
+/// Tells the covers around `bounds` that something shows there. It is what [`cover`] does, for an
+/// element that draws itself. Call it in prepaint.
 pub(super) fn covers(bounds: Bounds<Pixels>, window: &mut Window) {
     AROUND.with_borrow(|around| {
         if around.upper_layer {

@@ -1,9 +1,8 @@
 //! Buttons and links.
 
 use super::{
-    layout::grown,
     media,
-    shared::{Tone, control_height, fit, pressable_in, scaled, visual_text},
+    shared::{Extent, Tone, control_height, fit, scaled, toned_button, visual_text},
 };
 use crate::{AnyView, Callback, IntoText, Length, Read, THEME, View, icons, raw};
 use gpui::{
@@ -32,8 +31,7 @@ pub struct Button {
     disabled: bool,
     on_press: Callback,
     size: Size,
-    width: Option<Length>,
-    grow: bool,
+    extent: Extent,
 }
 
 #[derive(Clone, Copy)]
@@ -57,8 +55,7 @@ impl Button {
             disabled: false,
             on_press: Callback::default(),
             size: Size::Medium,
-            width: None,
-            grow: false,
+            extent: Extent::default(),
         }
     }
 
@@ -86,13 +83,15 @@ impl Button {
         self
     }
 
-    /// Lower, with less room and smaller text, for tight places.
+    /// For tight places: 24 pixels high, with less room and smaller text. A theme text size above
+    /// 14 makes it higher.
     pub fn small(mut self) -> Self {
         self.size = Size::Small;
         self
     }
 
-    /// Higher, with more room and larger text, for what should stand out.
+    /// For what should stand out: 40 pixels high, with more room, larger text and a larger icon.
+    /// A theme text size above 14 makes it higher.
     pub fn large(mut self) -> Self {
         self.size = Size::Large;
         self
@@ -100,23 +99,24 @@ impl Button {
 
     /// Sets the width, which a parent then does not shrink.
     pub fn width(mut self, width: impl Into<Length>) -> Self {
-        self.width = Some(width.into());
+        self.extent.width = Some(width.into());
         self
     }
 
     /// Takes the free room of a row, or the width of a column. The height stays.
     pub fn grow(mut self) -> Self {
-        self.grow = true;
+        self.extent.grow = true;
         self
     }
 }
 
 impl View for Button {
     fn view(self) -> AnyView {
-        let on_press = self.on_press;
+        let (on_press, extent) = (self.on_press, self.extent);
+        extent.announce();
         let (theme, plain) = (THEME.get(), self.tone == Tone::Plain);
-        let button = pressable_in(theme, "button", self.tone, self.disabled)
-            // Faded, as `pressable` leaves it, the label of a coloured button cannot be read.
+        let button = toned_button(theme, "button", self.tone, self.disabled)
+            // Faded, as `toned_button` leaves it, the label of a coloured button cannot be read.
             .styles(|styles| {
                 styles.disabled(|style| {
                     let style = style.opacity(1.).text_color(theme.muted_text.hsla());
@@ -145,27 +145,22 @@ impl View for Button {
                 .w(px(height))
                 .px_0()
                 .child(media::svg_icon(icon, None, icon_size)),
-            // The button keeps its size, so its text needs no box to wrap in.
+            // A button of a set size can be narrower than its label, which then wraps.
+            None if extent.width.is_some() || extent.grow => {
+                button.overflow_hidden().child(visual_text(&self.name))
+            }
             None => {
                 let name = SharedString::from(self.name);
                 button.child(name.clone().test_text(name))
             }
         };
-        if let Some(width) = self.width {
+        if let Some(width) = extent.width {
             button = button.w(width.pixels());
         }
-        if self.grow {
-            button = button.flex_grow(1.);
+        if extent.grow {
+            button = button.flex_grow(1.).flex_shrink(1.).min_w_0();
         }
-        let mut frame = fit(button);
-        if self.width.is_some() {
-            frame = frame.flex_shrink_0();
-        }
-        if self.grow {
-            raw(grown(frame, false))
-        } else {
-            raw(frame)
-        }
+        raw(extent.apply(fit(button)))
     }
 }
 
@@ -269,7 +264,7 @@ impl View for Link {
         if !disabled {
             label = label.group_hover("link", move |style| style.border_color(color));
         }
-        raw(fit(pressable_in(theme, "link", Tone::Plain, disabled)
+        raw(fit(toned_button(theme, "link", Tone::Plain, disabled)
             .role(gpui::Role::Link)
             .accessibility_label(text)
             // A link is as big as its text, and has no button look.

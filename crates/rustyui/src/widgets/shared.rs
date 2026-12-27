@@ -1,16 +1,16 @@
 //! Parts that several built-in widgets use.
 
-use super::cover::cover;
-use crate::{AnyView, Color, Read, THEME, Theme, runtime};
+use super::{cover::cover, layout::grown};
+use crate::{AnyView, Color, Length, Read, THEME, Theme, View, runtime};
 use gpui::{
-    App, AsyncApp, Bounds, BoxShadow, Div, ElementId, FontWeight, Hsla, InteractiveElement,
-    IntoElement, MouseDownEvent, ParentElement, Pixels, Point, SharedString, Size,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, point, px,
+    AnyElement, App, AsyncApp, Bounds, BoxShadow, Div, ElementId, FontWeight, Hsla,
+    InteractiveElement, IntoElement, MouseDownEvent, ParentElement, Pixels, Point, SharedString,
+    Size, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, point, px,
 };
 use gpui_base::{
     Button, Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarStyles, TestTextExt,
 };
-use std::{mem, panic::Location, rc::Rc};
+use std::{cell::Cell, mem, panic::Location, rc::Rc};
 
 /// How far the focus ring reaches out of its control.
 pub(super) const RING: f32 = 4.;
@@ -18,7 +18,8 @@ pub(super) const RING: f32 = 4.;
 /// How far a scrollbar reaches into the content.
 pub(super) const ROOM: f32 = 8.;
 
-/// `pixels` made for text of 14 pixels, larger where the text of the theme is larger.
+/// `pixels` made for text of 14 pixels, larger where the text of the theme is larger. Smaller text
+/// does not make them smaller.
 pub(super) fn scaled(pixels: f32, theme: Theme) -> f32 {
     (pixels * theme.text_size.max(14.) / 14.).round()
 }
@@ -26,6 +27,73 @@ pub(super) fn scaled(pixels: f32, theme: Theme) -> f32 {
 /// The height of buttons and fields.
 pub(super) fn control_height(theme: Theme) -> f32 {
     scaled(32., theme)
+}
+
+thread_local! {
+    /// The size of the control that was made last, for a box around it.
+    static MADE: Cell<Option<Extent>> = const { Cell::new(None) };
+}
+
+/// How wide a control is, as `.width()` and `.grow()` ask.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Extent {
+    pub(super) width: Option<Length>,
+    pub(super) grow: bool,
+}
+
+impl Extent {
+    /// Puts the size on the outer box of a control.
+    pub(super) fn apply(self, mut control: impl Styled + IntoElement + 'static) -> AnyElement {
+        if let Some(width) = self.width {
+            let width = width.pixels();
+            // Wins over the least width a field has by itself.
+            control = control.w(width).min_w(width).flex_shrink_0();
+        }
+        self.pass_to(control)
+    }
+
+    /// Lets `outer`, the box of a control or a box around that one, grow as the control asks.
+    pub(super) fn pass_to(self, outer: impl Styled + IntoElement + 'static) -> AnyElement {
+        if !self.grow {
+            return outer.into_any_element();
+        }
+        if self.width.is_some() {
+            grown(FromWidth(outer.min_w_0()), true).into_any_element()
+        } else {
+            grown(outer.min_w_0(), false).into_any_element()
+        }
+    }
+
+    /// Call it when the view of a control is made, so that [`made`](Self::made) finds it.
+    pub(super) fn announce(self) {
+        MADE.set(Some(self));
+    }
+
+    /// Makes the view of `child`, and gives the size it asks for if it is a control itself.
+    pub(super) fn made(child: impl View) -> (AnyView, Self) {
+        MADE.take();
+        let child = child.view();
+        (child, MADE.take().unwrap_or_default())
+    }
+}
+
+/// A box that grows from its own width, as with CSS `flex-grow`. `grown` alone would start it at
+/// nothing and share the whole row.
+struct FromWidth<E>(E);
+
+impl<E: Styled> Styled for FromWidth<E> {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.0.style()
+    }
+}
+
+impl<E: Styled + IntoElement> IntoElement for FromWidth<E> {
+    type Element = E::Element;
+
+    fn into_element(mut self) -> E::Element {
+        self.0.style().flex_basis = Some(gpui::Length::Auto);
+        self.0.into_element()
+    }
 }
 
 /// A widget that needs GPUI's window and context, for example to create an entity.
@@ -57,36 +125,36 @@ pub(super) enum Tone {
     Plain,
 }
 
+/// What is behind a button, if anything, and the colour of its text.
+fn colors(theme: Theme, tone: Tone) -> (Option<Color>, Color) {
+    match tone {
+        Tone::Secondary => (Some(theme.surface), theme.text),
+        Tone::Primary => (Some(theme.primary), theme.on_primary),
+        Tone::Danger => (Some(theme.danger), theme.on_danger),
+        Tone::Plain => (None, theme.text),
+    }
+}
+
+/// The background of a button with some of its text colour mixed in, which works on light and dark
+/// backgrounds.
+fn tinted(theme: Theme, tone: Tone, amount: f32) -> Hsla {
+    let (background, text) = colors(theme, tone);
+    let tint = text.hsla().opacity(amount);
+    background.map_or(tint, |color| color.hsla().blend(tint))
+}
+
 /// A themed button without content, ready for `.accessibility_label()`, `.on_click()` and
 /// `.child()`. It handles Enter and Space, shows a ring on keyboard focus, and looks and acts
 /// disabled when asked to.
-pub(super) fn pressable(id: impl Into<ElementId>, tone: Tone, disabled: bool) -> Button {
-    pressable_in(THEME.get(), id, tone, disabled)
-}
-
-/// [`pressable`] for a caller that has read the theme already.
-pub(super) fn pressable_in(
+pub(super) fn toned_button(
     theme: Theme,
     id: impl Into<ElementId>,
     tone: Tone,
     disabled: bool,
 ) -> Button {
-    let (background, text) = match tone {
-        Tone::Secondary => (Some(theme.surface), theme.text),
-        Tone::Primary => (Some(theme.primary), theme.on_primary),
-        Tone::Danger => (Some(theme.danger), theme.on_danger),
-        Tone::Plain => (None, theme.text),
-    };
-    // Mixing in some of the text colour works on light and dark backgrounds.
-    let tinted = |amount: f32| {
-        let tint = text.hsla().opacity(amount);
-        background.map_or(tint, |color| color.hsla().blend(tint))
-    };
-    let hovered = match tone {
-        Tone::Secondary | Tone::Plain => theme.surface_hover.hsla(),
-        Tone::Primary | Tone::Danger => tinted(0.08),
-    };
-    let pressed = tinted(0.16);
+    let (background, text) = colors(theme, tone);
+    let hovered = hovered(theme, tone);
+    let pressed = tinted(theme, tone, 0.16);
 
     let mut button = Button::new(id)
         .disabled(disabled)
@@ -113,6 +181,16 @@ pub(super) fn pressable_in(
             .active(|style| style.bg(pressed));
     }
     button
+}
+
+/// The background of a control under the pointer.
+fn hovered(theme: Theme, tone: Tone) -> Hsla {
+    // A theme made from `Theme::light()` keeps its light `surface_hover`, also behind light text.
+    let readable = theme.text.contrast(theme.surface_hover) >= 4.5;
+    match tone {
+        Tone::Secondary | Tone::Plain if readable => theme.surface_hover.hsla(),
+        _ => tinted(theme, tone, 0.08),
+    }
 }
 
 /// The look of the control that has the keyboard. Use it as `.focus_visible(focus_ring)`, or as
@@ -396,4 +474,25 @@ pub(super) fn click_away(
 pub(super) fn visual_text(text: &str) -> Div {
     let text = SharedString::from(text.to_string());
     div().min_w_0().child(text.clone().test_text(text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hover_colour_that_hides_the_text_gives_way_to_a_tint() {
+        let dark = Theme {
+            background: 0x111111.into(),
+            surface: 0x222222.into(),
+            text: 0xf0f0f0.into(),
+            ..Theme::light()
+        };
+        let tint = dark.text.hsla().opacity(0.08);
+        let secondary = hovered(dark, Tone::Secondary);
+        assert_eq!(secondary, dark.surface.hsla().blend(tint));
+        assert_eq!(hovered(dark, Tone::Plain), tint);
+        let light = Theme::light();
+        assert_eq!(hovered(light, Tone::Secondary), light.surface_hover.hsla());
+    }
 }

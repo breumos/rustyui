@@ -120,3 +120,113 @@ fn a_padded_image_keeps_its_least_and_most_width() {
     assert_eq!(app.bounds("Least").size.width, px(180.));
     assert_eq!(app.bounds("Most").size.width, px(30.));
 }
+
+fn grown_list() -> impl View {
+    scroll((text("Top"), list(0..3, |n| *n, text).grow().label("Grown"))).height(600)
+}
+
+#[test]
+fn a_grown_list_keeps_its_least_height_where_nothing_bounds_it() {
+    let mut app = testing::open(grown_list);
+    assert_eq!(app.bounds("Grown").size.height, px(120.));
+}
+
+fn wide_list() -> impl View {
+    row((
+        list(0..3, |n| *n, text).min_width(300).label("Wide"),
+        text("Rest").width(900),
+    ))
+    .width(500)
+}
+
+#[test]
+fn a_list_keeps_its_least_width() {
+    let mut app = testing::open(wide_list);
+    assert_eq!(app.bounds("Wide").size.width, px(300.));
+}
+
+fn sized_in_a_column() -> impl View {
+    column((
+        button("Go").width(120).grow(),
+        text_field("Name", &TYPED).width(120).grow(),
+    ))
+    .width(500)
+}
+
+#[test]
+fn a_width_wins_over_grow_in_a_column() {
+    let mut app = testing::open(sized_in_a_column);
+    assert_eq!(app.bounds("Go").size.width, px(120.));
+    assert!(app.bounds("Name").size.width <= px(120.));
+}
+
+fn sized_in_a_row() -> impl View {
+    column((
+        row((button("A").width(100).grow(), button("B").width(200).grow())).width(500),
+        row((
+            select("One", &PICKED, [(0, "Red")]).width(100).grow(),
+            select("Two", &PICKED, [(0, "Red")]).width(200).grow(),
+        ))
+        .width(500),
+        row((button("C").width(300).grow(), button("D").width(300).grow())).width(400),
+    ))
+}
+
+#[test]
+fn a_growing_control_starts_at_its_width_in_a_row_and_shrinks_when_it_is_tight() {
+    let mut app = testing::open(sized_in_a_row);
+    let mut width = |name| app.bounds(name).size.width;
+    assert_eq!((width("A"), width("B")), (px(200.), px(300.)));
+    assert_eq!((width("One"), width("Two")), (px(200.), px(300.)));
+    assert_eq!((width("C"), width("D")), (px(200.), px(200.)));
+}
+
+fn with_tips() -> impl View {
+    column((
+        row((
+            tooltip("Saves the file", button("Save").grow()),
+            button("Cancel"),
+        ))
+        .width(500),
+        row((
+            tooltip("Who", select("Who", &PICKED, [(0, "Me")]).grow()),
+            button("Ok").width(100),
+        ))
+        .width(500),
+        row((
+            tooltip("Starts at 100", button("E").width(100).grow()),
+            button("F").width(200).grow(),
+        ))
+        .width(500),
+    ))
+}
+
+#[test]
+fn grow_reaches_the_row_through_a_tooltip() {
+    let mut app = testing::open(with_tips);
+    let mut width = |name| app.bounds(name).size.width;
+    assert_eq!(width("Save"), px(500.) - width("Cancel"));
+    assert_eq!(width("Who"), px(400.));
+    assert_eq!((width("E"), width("F")), (px(200.), px(300.)));
+}
+
+const LABEL: &str = "Remove every finished task from the list";
+
+fn narrow_button() -> impl View {
+    column(button(LABEL).width(120)).align(Align::Start)
+}
+
+#[test]
+fn a_long_label_wraps_inside_the_width_of_its_button() {
+    let mut app = testing::open(narrow_button);
+    // `bounds` gives the button for its name, so the text of the label is asked for itself.
+    let texts = app
+        .context()
+        .update(|window, _| gpui_base::test_support::texts(window));
+    let label = texts.iter().find(|text| text.text() == LABEL).unwrap();
+    assert!(
+        label.bounds().size.width <= px(120.),
+        "{:?}",
+        label.bounds()
+    );
+}

@@ -6,11 +6,11 @@ use super::{
 };
 use crate::{AnyView, Color, IntoText, Length, Read, Style, THEME, View, icons, raw};
 use gpui::{
-    Animation, AnimationExt, App, Bounds, DefiniteLength, Div, Element, ElementId, Empty,
-    GlobalElementId, Img, InspectorElementId, InteractiveElement, Interactivity, IntoElement,
-    LayoutId, ParentElement, PathBuilder, Pixels, RenderOnce, Role, SharedString, Stateful,
-    StatefulInteractiveElement, StyleRefinement, Styled, StyledImage, Window, accesskit, canvas,
-    div, img, point, px, svg,
+    AbsoluteLength, Animation, AnimationExt, App, Bounds, DefiniteLength, Div, Element, ElementId,
+    Empty, GlobalElementId, Img, InspectorElementId, InteractiveElement, Interactivity,
+    IntoElement, LayoutId, ParentElement, PathBuilder, Pixels, RenderOnce, Role, SharedString,
+    Stateful, StatefulInteractiveElement, StyleRefinement, Styled, StyledImage, Window, accesskit,
+    canvas, div, img, point, px, svg,
 };
 use gpui_base::TestSupportExt;
 use std::{f32::consts::TAU, panic::Location, path::PathBuf, time::Duration};
@@ -82,7 +82,9 @@ impl View for Image {
         // proportions when only one side is set. It is drawn over its padding, though, so with
         // padding they go on a box around it.
         let style = self.frame.style().clone();
-        let padded = style.padding.top.is_some();
+        let padding = &style.padding;
+        let sides = [padding.top, padding.right, padding.bottom, padding.left];
+        let padded = sides.iter().any(Option::is_some);
         if padded {
             *image.style() = inside_padding(&style);
         } else {
@@ -103,13 +105,13 @@ impl View for Image {
 }
 
 /// The style of an image inside a box that has `frame`'s padding. The width and height set on
-/// `frame` include that padding, so the image gets what is left.
+/// `frame` include that padding and the border, so the image gets what is left.
 fn inside_padding(frame: &StyleRefinement) -> StyleRefinement {
     let pixels = |length: DefiniteLength| length.to_pixels(px(0.).into(), px(0.));
-    let less = |side: Option<gpui::Length>, padding: [Option<DefiniteLength>; 2]| match side {
+    let less = |side: Option<gpui::Length>, edges: [Option<DefiniteLength>; 4]| match side {
         Some(gpui::Length::Definite(side)) => {
-            let padding = padding.into_iter().flatten().map(pixels);
-            let inside = padding.fold(pixels(side), |side, padding| side - padding);
+            let edges = edges.into_iter().flatten().map(pixels);
+            let inside = edges.fold(pixels(side), |side, edge| side - edge);
             Some(inside.max(px(0.)).into())
         }
         side => side,
@@ -117,8 +119,20 @@ fn inside_padding(frame: &StyleRefinement) -> StyleRefinement {
     let padding = &frame.padding;
     let mut inside = div().flex_none();
     let style = inside.style();
-    let across = [padding.left, padding.right];
-    let down = [padding.top, padding.bottom];
+    let border = |width: Option<AbsoluteLength>| width.map(DefiniteLength::Absolute);
+    let widths = &frame.border_widths;
+    let across = [
+        padding.left,
+        padding.right,
+        border(widths.left),
+        border(widths.right),
+    ];
+    let down = [
+        padding.top,
+        padding.bottom,
+        border(widths.top),
+        border(widths.bottom),
+    ];
     for (inner, outer) in [
         (&mut style.size, &frame.size),
         (&mut style.min_size, &frame.min_size),

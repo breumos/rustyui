@@ -8,7 +8,7 @@ use gpui_base::ThemeAppearance;
 /// `THEME.set(Theme::dark())`.
 pub static THEME: Atom<Theme> = atom(Theme::light);
 
-/// The colours, the font and the corner size of the built-in widgets.
+/// The colours, the font, the text size and the corner size of the built-in widgets.
 ///
 /// Change part of a theme with `Theme { primary: 0x0f766e.into(), ..Theme::light() }`.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -17,7 +17,8 @@ pub struct Theme {
     pub background: Color,
     /// Behind controls and panels.
     pub surface: Color,
-    /// Behind a secondary or plain button under the pointer.
+    /// Behind a secondary or plain button under the pointer. Where `text` on it has a contrast
+    /// under 4.5 to 1, a tint of `text` takes its place.
     pub surface_hover: Color,
     /// The usual text.
     pub text: Color,

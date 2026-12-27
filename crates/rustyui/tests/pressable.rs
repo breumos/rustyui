@@ -75,3 +75,14 @@ fn its_looks_change_without_moving_anything() {
     app.context().run_until_parked();
     assert_eq!(places(&mut app), rest);
 }
+
+fn tall() -> impl View {
+    column(pressable("Tall", row(text("Top"))).height(120))
+}
+
+#[test]
+fn content_starts_at_the_top_and_fills_the_width() {
+    let mut app = testing::open(tall);
+    let (card, text) = (app.bounds("Tall"), app.bounds("Top"));
+    assert_eq!(text.origin, card.origin);
+}

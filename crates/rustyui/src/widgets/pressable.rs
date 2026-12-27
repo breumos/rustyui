@@ -86,7 +86,7 @@ impl Pressable {
         self
     }
 
-    /// How it looks under the pointer.
+    /// How it looks under the pointer. This does not show while the keyboard is in use.
     ///
     /// ```
     /// # use rustyui::prelude::*;
@@ -136,6 +136,8 @@ impl Pressable {
             .on_click(move |_, _, _| on_press.call(()))
             .flex_col()
             .items_stretch()
+            // `gpui-base` centres the content of a button; here it starts at the top, as in a column.
+            .justify_start()
             // `gpui-base` sets the lines of a button close; content keeps its usual lines.
             .line_height(phi())
             .rounded(px(theme.radius))

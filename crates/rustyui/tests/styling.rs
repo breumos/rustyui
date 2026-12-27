@@ -43,3 +43,32 @@ fn an_image_keeps_padding_on_one_side() {
     let mut app = testing::open(padded);
     assert_eq!(app.bounds("Picture").size.width, px(80.));
 }
+
+fn framed() -> impl View {
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fixtures/blue.png");
+    column(
+        image(file, "Framed")
+            .width(100)
+            .padding(8)
+            .border(4, 0x000000),
+    )
+}
+
+#[test]
+fn an_image_stays_inside_its_padding_and_border() {
+    let mut app = testing::open(framed);
+    // 100 less 8 of padding and 4 of border on each side, at the proportions of the file.
+    assert_eq!(app.bounds("Framed").size, gpui::size(px(76.), px(38.)));
+}
+
+/// Bug: `Text` and `PressableStyle` cannot be named with the prelude alone.
+#[test]
+fn a_helper_can_name_its_text_and_its_look_with_the_prelude() {
+    fn clamp(it: Text) -> Text {
+        it.max_lines(1)
+    }
+    fn lifted(it: PressableStyle) -> PressableStyle {
+        it.shadow(Shadow::Medium)
+    }
+    let _ = pressable("Card", clamp(text("Card"))).hover(lifted);
+}

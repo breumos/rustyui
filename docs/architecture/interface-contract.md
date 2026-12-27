@@ -37,7 +37,8 @@ picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICEN
 `State`, an atom or a bound field works. Every control has `.disabled(bool)`.
 
 The type that each function returns, such as `Button` or `Select`, is exported from the crate root, so that rustdoc
-lists its methods. Apps do not need to name it, so it is not in the prelude.
+lists its methods. Apps do not need to name it, so it is not in the prelude,
+except `Text` and `PressableStyle`, which a helper function of an app names.
 
 | File | Signature | Optional methods and behaviour |
 |---|---|---|
@@ -62,7 +63,7 @@ lists its methods. Apps do not need to name it, so it is not in the prelude.
 | `dialog.rs` | `dialog(bind bool, title text, children)` | Drawn over the window from wherever it is placed. Closes on Escape and on a press outside. Scrolls with the wheel and the keys, with a thin scrollbar, when it does not fit the window. Nothing behind it scrolls |
 | `feedback.rs` | `tooltip(text, child)` | Appears on hover and on keyboard focus |
 | | `toast(text)`, `toast_error(text)` | Called from an event. Leaves after 4 seconds; at most 3 show at once. Announced to screen readers |
-| `list.rs` | `list(items, key, view)` | Same arguments as `each`. `Style` methods, `.label(text)` for screen readers. Rows may differ in height. Tab goes on to the next row also when it does not show yet. With no bounded height it is 120 pixels tall, or its `max_height` if that is less; `min_height` raises that. A row's own `use_state` is dropped when it scrolls away, except in the row that has the keyboard, also through a dialog of that row: keep lasting state in the item or an atom |
+| `list.rs` | `list(items, key, view)` | Same arguments as `each`. `Style` methods, `.label(text)` for screen readers. Rows may differ in height. Tab goes on to the next row also when it does not show yet. With no bounded height it is 120 pixels tall, or its `max_height` if that is less; `min_height` takes the place of those 120 pixels. A row's own `use_state` is dropped when it scrolls away, except in the row that has the keyboard, also through a dialog of that row: keep lasting state in the item or an atom |
 | `tabs.rs` | `tabs(name text, bind usize, (tab(text, \|\| view), ...))` | Arrow keys move between tabs. Only the open panel is built, so its own state resets when it is reopened. An index past the end shows the last tab |
 
 Icon names: check, x, plus, minus, search, menu, settings, trash, edit, info, warning, sun, moon,
@@ -72,8 +73,10 @@ chevron_up, chevron_down, chevron_left, chevron_right. Drawn for this project, e
 
 The heights of controls are for a `text_size` of 14 or less. A larger `text_size` makes them taller in step.
 
-`.grow()` on `button`, `icon_button`, `text_field`, `text_area` and `select` takes the free room of a row. Outside a
-row it takes only the width, if the control has none of its own. The height stays.
+`.grow()` on `button`, `icon_button`, `text_field`, `text_area` and `select` takes the free room of a row, also
+through a `tooltip` directly around the control. Outside a row it takes only the width, if the control has none of its
+own. The height stays. With a width too, a row treats it as CSS `flex-grow` with a `width`: the control starts there,
+and shrinks when the row is tight. A button of a set size wraps a label that does not fit.
 
 ## Pressable
 
@@ -128,7 +131,6 @@ other controls do not implement it. `Length` comes from `i32`, `f32` or `f64` pi
 - A box has one border colour: the last border call sets it for every side.
 - There is no margin. `gap` does that.
 - `max_height` does not clip. `opacity` is kept between 0 and 1.
-- `list` does not use `min_width`.
 - A look used in several places is a function `fn name<S: Style>(it: S) -> S`.
 
 ## Theme
@@ -141,8 +143,8 @@ other controls do not implement it. `Length` comes from `i32`, `f32` or `f64` pi
 | `f32`, pixels | `radius`, `text_size` |
 | `&'static str` | `font`. Empty means the system font |
 
-`surface_hover` is behind a secondary button, an icon button or a tab under the pointer. `checkbox`, `radio_group`
-and `select` do not use it.
+`surface_hover` is behind a secondary button, an icon button or a tab under the pointer, unless `text` on it has a
+contrast under 4.5 to 1: then a tint of `text` is. `checkbox`, `radio_group` and `select` do not use it.
 
 No built-in widget uses `success`, `on_success`, `warning` or `on_warning`. Headings keep their own sizes, whatever
 `text_size` is. Built-in widgets read `THEME` when drawn. The runtime also passes it to `gpui-base`.

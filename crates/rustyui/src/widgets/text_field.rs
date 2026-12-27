@@ -2,14 +2,14 @@
 
 use super::{
     cover::cover,
-    layout::grown,
-    shared::{field, field_box, keep_scroll_keys, native, ring_if, use_native, visual_text},
+    shared::{
+        Extent, field, field_box, keep_scroll_keys, native, ring_if, use_native, visual_text,
+    },
 };
 use crate::{AnyView, Bind, Callback, IntoText, Length, Read, THEME, View, raw};
 use gpui::{
-    AnyElement, App, AppContext, Context, Div, Entity, EntityInputHandler, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Pixels, Role, StatefulInteractiveElement, Styled,
-    Window, px,
+    App, AppContext, Context, Div, Entity, EntityInputHandler, InteractiveElement, MouseButton,
+    ParentElement, Pixels, Role, StatefulInteractiveElement, Styled, Window, px,
 };
 use gpui_base::{
     A11yDisabledExt, TestSupportExt,
@@ -19,32 +19,6 @@ use gpui_base::{
     },
 };
 use std::{cell::RefCell, rc::Rc};
-
-/// How wide a field is, as `.width()` and `.grow()` ask.
-#[derive(Clone, Copy, Default)]
-pub(super) struct Extent {
-    pub(super) width: Option<Length>,
-    pub(super) grow: bool,
-}
-
-impl Extent {
-    /// Puts the size on the outer box of a field.
-    pub(super) fn apply<E>(self, mut field: E) -> AnyElement
-    where
-        E: Styled + IntoElement + 'static,
-    {
-        if let Some(width) = self.width {
-            let width = width.pixels();
-            // Also narrower than a field is by itself.
-            field = field.w(width).min_w(width).flex_shrink_0();
-        }
-        if self.grow {
-            grown(field.min_w_0(), self.width.is_some()).into_any_element()
-        } else {
-            field.into_any_element()
-        }
-    }
-}
 
 /// A field for one line of text. The label is shown above it.
 pub fn text_field<Kind>(label: impl IntoText<Kind>, value: impl Into<Bind<String>>) -> TextField {
@@ -119,6 +93,7 @@ impl TextField {
 
 impl View for TextField {
     fn view(self) -> AnyView {
+        self.extent.announce();
         native(move |window, cx| {
             let editor = use_native(|| cx.new(|cx| InputState::new(window, cx)));
             if editor.read(cx).presentation().is_masked() != self.password {
@@ -206,6 +181,7 @@ impl TextArea {
 
 impl View for TextArea {
     fn view(self) -> AnyView {
+        self.extent.announce();
         native(move |window, cx| {
             let editor = use_native(|| cx.new(|cx| TextareaState::new(window, cx)));
             let lines = window.line_height() * self.rows.max(1);

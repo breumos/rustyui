@@ -37,7 +37,7 @@ pub trait Style: Sized {
     /// The space between the edge and the content, left and right.
     fn padding_x(self, padding: impl Into<Length>) -> Self {
         let padding = padding.into().pixels();
-        self.map_frame(|frame| sides(frame.px(padding)))
+        self.map_frame(|frame| frame.px(padding))
     }
 
     /// The space between the edge and the content, above and below.
@@ -55,19 +55,19 @@ pub trait Style: Sized {
     /// The space between the bottom edge and the content.
     fn padding_bottom(self, padding: impl Into<Length>) -> Self {
         let padding = padding.into().pixels();
-        self.map_frame(|frame| sides(frame.pb(padding)))
+        self.map_frame(|frame| frame.pb(padding))
     }
 
     /// The space between the left edge and the content.
     fn padding_left(self, padding: impl Into<Length>) -> Self {
         let padding = padding.into().pixels();
-        self.map_frame(|frame| sides(frame.pl(padding)))
+        self.map_frame(|frame| frame.pl(padding))
     }
 
     /// The space between the right edge and the content.
     fn padding_right(self, padding: impl Into<Length>) -> Self {
         let padding = padding.into().pixels();
-        self.map_frame(|frame| sides(frame.pr(padding)))
+        self.map_frame(|frame| frame.pr(padding))
     }
 
     /// Sets the width, which a parent then does not shrink.
@@ -82,19 +82,19 @@ pub trait Style: Sized {
         self.map_frame(|frame| frame.h(height).flex_shrink_0())
     }
 
-    /// The least width the box can have.
+    /// The box is never narrower than this, also where its parent has less room.
     fn min_width(self, width: impl Into<Length>) -> Self {
         let width = width.into().pixels();
         self.map_frame(|frame| frame.min_w(width))
     }
 
-    /// The most width the box can have.
+    /// The box is never wider than this, also where its parent has more room.
     fn max_width(self, width: impl Into<Length>) -> Self {
         let width = width.into().pixels();
         self.map_frame(|frame| frame.max_w(width))
     }
 
-    /// The least height the box can have.
+    /// The box is never shorter than this, also where its parent has less room.
     fn min_height(self, height: impl Into<Length>) -> Self {
         let height = height.into().pixels();
         self.map_frame(|frame| frame.min_h(height))
@@ -196,10 +196,10 @@ pub trait Style: Sized {
         self.map_frame(|frame| frame.font_weight(FontWeight::BOLD))
     }
 
-    /// How heavy the text inside is, from 100 to 900: 400 is usual and 700 is bold. A font without
-    /// that weight uses the nearest one it has.
+    /// How heavy the text inside is, kept between 100 and 900: 400 is usual and 700 is bold. A font
+    /// without that weight uses the nearest one it has.
     fn weight(self, weight: u16) -> Self {
-        self.map_frame(|frame| frame.font_weight(FontWeight(weight.into())))
+        self.map_frame(|frame| frame.font_weight(FontWeight(weight.clamp(100, 900).into())))
     }
 
     /// Slants the text inside.
@@ -242,20 +242,12 @@ pub trait Style: Sized {
     }
 }
 
-/// Gives `it` the shadow of a [`Shadow`].
 pub(crate) fn shadowed<S: Styled>(it: S, shadow: Shadow) -> S {
     match shadow {
         Shadow::Small => it.shadow_sm(),
         Shadow::Medium => it.shadow_md(),
         Shadow::Large => it.shadow_lg(),
     }
-}
-
-/// An image puts its padding on a box around it only when the top one is set.
-fn sides(mut frame: Div) -> Div {
-    let padding = &mut frame.style().padding;
-    padding.top.get_or_insert(px(0.).into());
-    frame
 }
 
 /// Where children stand across a layout, or lines of text in their box.
@@ -338,6 +330,12 @@ impl Color {
         gpui::rgb(self.0).into()
     }
 
+    /// The contrast of two colours, from 1 to 21, as defined by WCAG 2.
+    pub(crate) fn contrast(self, other: Self) -> f32 {
+        let (a, b) = (self.luminance() + 0.05, other.luminance() + 0.05);
+        a.max(b) / a.min(b)
+    }
+
     /// How bright the colour looks, from 0 for black to 1 for white, as defined by WCAG 2.
     pub(crate) fn luminance(self) -> f32 {
         let gpui::Rgba { r, g, b, .. } = gpui::rgb(self.0);
@@ -355,5 +353,25 @@ impl Color {
 impl From<u32> for Color {
     fn from(rgb: u32) -> Self {
         Self::new(rgb)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Frame(Div);
+
+    impl Style for Frame {
+        fn map_frame(self, f: impl FnOnce(Div) -> Div) -> Self {
+            Self(f(self.0))
+        }
+    }
+
+    #[test]
+    fn a_weight_is_kept_between_100_and_900() {
+        let weight = |weight| Frame(gpui::div()).weight(weight).0.style().text.font_weight;
+        assert_eq!(weight(0), Some(FontWeight(100.)));
+        assert_eq!(weight(u16::MAX), Some(FontWeight(900.)));
     }
 }

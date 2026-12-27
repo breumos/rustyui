@@ -97,7 +97,7 @@ impl View for Text {
         let letters = Letters {
             text: text.clone(),
             // A heading itself carries the text for screen readers.
-            named: heading_level.is_none(),
+            read_aloud: heading_level.is_none(),
             max_lines,
         };
         let Some(frame) = frame else {
@@ -126,8 +126,7 @@ impl View for Text {
 /// set around a text. A built-in widget that does must not use it.
 struct Letters {
     text: SharedString,
-    /// Whether screen readers find it.
-    named: bool,
+    read_aloud: bool,
     max_lines: Option<usize>,
 }
 
@@ -184,7 +183,8 @@ impl Shape {
     }
 
     /// Makes each wrapped part a line of its own. GPUI 0.3.0 starts the line under, or through, a
-    /// wrapped part of centered or right aligned text at the left edge.
+    /// wrapped part of centered or right aligned text at the left edge. The letters are placed
+    /// right, so only underlined or struck text needs this.
     fn apart(&self, lines: &Lines, window: &mut Window) -> Lines {
         let mut parts = Vec::new();
         for line in lines.0.iter().chain(&lines.1) {
@@ -254,7 +254,7 @@ impl Element for Letters {
     type PrepaintState = Placed;
 
     fn id(&self) -> Option<ElementId> {
-        self.named.then(|| "text".into())
+        self.read_aloud.then(|| "text".into())
     }
 
     fn source_location(&self) -> Option<&'static Location<'static>> {
@@ -262,7 +262,7 @@ impl Element for Letters {
     }
 
     fn a11y_role(&self) -> Option<accesskit::Role> {
-        self.named.then_some(accesskit::Role::Label)
+        self.read_aloud.then_some(accesskit::Role::Label)
     }
 
     fn write_a11y_info(&self, node: &mut accesskit::Node) {

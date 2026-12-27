@@ -582,7 +582,6 @@ pub(crate) struct Memory {
     entity: Option<EntityId>,
     /// One entry per `use_*` call, found by where the call stands in the source code.
     slots: FastMap<Vec<Place>, Kept>,
-    /// How many times the widget was built.
     builds: u64,
     /// The newest version of each callback prop.
     callbacks: FastMap<&'static str, ValueId>,

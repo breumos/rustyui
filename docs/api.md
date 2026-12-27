@@ -380,7 +380,8 @@ fn plan() -> impl View {
 - `align`, `justify` and `wrap` do nothing on `stack`, and neither does `center`. `scroll` and `list` do not have
   `align`, `justify` or `wrap`.
 - `max_height` does not clip. What does not fit still shows. Use `scroll` to scroll it.
-- `min_width` has no effect on `list`. Use `width`.
+- In a row without enough room, a text can break inside a word. Give the row more room, or use `wrap`.
+- Inside `tooltip`, `grow` reaches the row only from a control written directly in it.
 - There is no justified text. `text_align(Align::Stretch)` is the same as `Align::Start`.
 - A `font` that is not installed is replaced by another font.
 
@@ -411,7 +412,7 @@ Call `apply_brand` from an event, or in `main` before the app runs.
 |---|---|---|
 | `background` | `Color` | Behind everything |
 | `surface` | `Color` | Behind controls and panels |
-| `surface_hover` | `Color` | Behind a secondary button, an icon button or a tab under the pointer |
+| `surface_hover` | `Color` | Behind a secondary button, an icon button or a tab under the pointer. Where `text` on it has a contrast under 4.5 to 1, a tint of `text` takes its place |
 | `text` | `Color` | The usual text |
 | `muted_text` | `Color` | Less important text, such as a placeholder |
 | `border` | `Color` | Lines around and between things |
@@ -437,7 +438,9 @@ Call `apply_brand` from an event, or in `main` before the app runs.
 | `text_area` | `.width(240)`, `.grow()`, `.rows(5)` for the height |
 | `checkbox`, `switch`, `radio_group`, `link` | None |
 
-On a control, `.grow()` takes the free room of a row, or the width of a column. The height stays.
+On a control, `.grow()` takes the free room of a row, or the width of a column. The height stays. With `.width(n)`
+too, `n` is where the control starts in a row, from which it grows, and in a column the width stays `n`. A growing
+control shrinks in a tight row, and a button's label then wraps.
 
 Those heights are for a `text_size` of 14 or less. A larger `text_size` in the theme makes controls taller in step.
 

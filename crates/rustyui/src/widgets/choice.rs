@@ -3,11 +3,11 @@
 use super::{
     cover::cover,
     media::svg_icon,
+    shared::Extent,
     shared::{
         click_away, control_height, field, field_box, fit, focus_ring, keep_scroll_keys, mark,
         marked, native, panel, ring_if, scroll_bar, tints, use_native, visual_text,
     },
-    text_field::Extent,
 };
 use crate::{
     AnyView, Bind, IntoText, Length, Read, State, THEME, View, Write, icons, raw, runtime,
@@ -96,6 +96,7 @@ impl<T> Select<T> {
 
 impl<T: Clone + PartialEq + 'static> View for Select<T> {
     fn view(self) -> AnyView {
+        self.extent.announce();
         native(move |window, cx| self.build(window, cx))
     }
 }
@@ -135,10 +136,10 @@ type Options<T> = Rc<Vec<(T, String)>>;
 /// Picks the option at a position, and closes the list.
 type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
-/// A pick that arrived while the screen was out of date. It waits for the next drawing, to be checked
-/// against the options of then. The widget keeps it, so if the widget is removed before that
-/// drawing, the pick is dropped with it.
-type Waiting<T> = Rc<RefCell<Option<T>>>;
+/// A pick that arrived while the screen was out of date, with what it was picked for. It waits for
+/// the next drawing, to be checked against the options of then. The widget keeps it, so if the
+/// widget is removed before that drawing, the pick is dropped with it.
+type Waiting<T> = Rc<RefCell<Option<(T, Bind<T>)>>>;
 
 /// Writes a pick at once, unless the screen is out of date and what was picked may be gone.
 fn pick<T: Clone + 'static>(
@@ -148,29 +149,28 @@ fn pick<T: Clone + 'static>(
     window: &mut Window,
 ) {
     if runtime::out_of_date() {
-        *waiting.borrow_mut() = Some(option.clone());
-        // The change may be to nothing that this widget reads.
+        *waiting.borrow_mut() = Some((option.clone(), value.clone()));
+        // The waiting pick is not in a `State`, so it redraws nothing by itself, and what is
+        // pending may be a change to nothing that this widget reads.
         window.refresh();
     } else {
         value.set(option.clone());
     }
 }
 
-/// The bound value, or the pick that waited if its option is still listed. That is then written.
+/// The bound value. A pick that waited is written if its option is still listed, to what it was
+/// picked for: by now `value` may stand for something else. The write draws the widget again.
 fn take_pick<T: Clone + PartialEq + 'static>(
     value: &Bind<T>,
     waiting: &Waiting<T>,
     options: &[(T, String)],
     cx: &mut App,
 ) -> T {
-    let current = value.get();
-    let listed = |pick: &T| options.iter().any(|(option, _)| option == pick);
-    let Some(pick) = waiting.borrow_mut().take().filter(listed) else {
-        return current;
-    };
-    let (value, written) = (value.clone(), pick.clone());
-    cx.defer(move |_| value.set(written));
-    pick
+    let listed = |(pick, _): &(T, Bind<T>)| options.iter().any(|(option, _)| option == pick);
+    if let Some((pick, picked_for)) = waiting.borrow_mut().take().filter(listed) {
+        cx.defer(move |_| picked_for.set(pick));
+    }
+    value.get()
 }
 
 /// What was typed to find an option.

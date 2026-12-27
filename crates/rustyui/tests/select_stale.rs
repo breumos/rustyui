@@ -76,3 +76,36 @@ fn arrows_do_not_choose_a_radio_button_that_was_just_removed() {
     app.change(|| {});
     app.change(|| assert_eq!(FRUIT.get(), 2, "the removed option was chosen"));
 }
+
+static ON_SECOND: Atom<bool> = atom(|| false);
+static FIRST_DAY: Atom<u8> = atom(|| 1);
+static SECOND_DAY: Atom<u8> = atom(|| 1);
+
+#[widget]
+fn day_of_a_record() -> impl View {
+    let day = if ON_SECOND.get() {
+        &SECOND_DAY
+    } else {
+        &FIRST_DAY
+    };
+    select("Fruit", day, fruits())
+}
+
+#[test]
+fn a_waiting_pick_is_written_to_the_value_it_was_picked_for() {
+    let mut app = testing::open(day_of_a_record);
+    app.press("tab enter end");
+    app.context().update(|window, cx| {
+        ON_SECOND.set(true);
+        window.dispatch_keystroke(key("enter"), cx);
+    });
+    app.change(|| {});
+    app.change(|| {
+        let days = (FIRST_DAY.get(), SECOND_DAY.get());
+        assert_eq!(days, (3, 1), "the other value was written");
+    });
+    assert_eq!(
+        app.get("Fruit").to_string(),
+        r#"ComboBox "Fruit" value "Apple" collapsed focused"#
+    );
+}

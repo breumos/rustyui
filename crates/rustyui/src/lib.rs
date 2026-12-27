@@ -69,12 +69,13 @@ pub use widgets::{
 pub mod prelude {
     pub use crate::{
         Align, AnyView, Atom, Bind, Callback, Children, Color, Derived, IntoChildren, IntoText,
-        Justify, Length, Read, Resource, Shadow, State, Style, THEME, Theme, View, Write, app,
-        atom, button, checkbox, column, decorative_image, derived, dialog, divider, each, f,
-        heading1, heading2, heading3, heading4, heading5, heading6, hook, icon, icon_button, image,
-        link, list, on_cleanup, pressable, radio_group, raw, row, scroll, select, sleep, spacer,
-        spawn, spinner, stack, switch, tab, tabs, text, text_area, text_field, toast, toast_error,
-        tooltip, use_effect, use_memo, use_resource, use_state, use_state_with, when, widget,
+        Justify, Length, PressableStyle, Read, Resource, Shadow, State, Style, THEME, Text, Theme,
+        View, Write, app, atom, button, checkbox, column, decorative_image, derived, dialog,
+        divider, each, f, heading1, heading2, heading3, heading4, heading5, heading6, hook, icon,
+        icon_button, image, link, list, on_cleanup, pressable, radio_group, raw, row, scroll,
+        select, sleep, spacer, spawn, spinner, stack, switch, tab, tabs, text, text_area,
+        text_field, toast, toast_error, tooltip, use_effect, use_memo, use_resource, use_state,
+        use_state_with, when, widget,
     };
 }
 

@@ -3,7 +3,7 @@
 use super::{
     cover::cover,
     layout::along,
-    shared::{Tone, native, pressable, use_native, visual_text},
+    shared::{Tone, native, toned_button, use_native, visual_text},
 };
 use crate::{AnyView, Bind, IntoText, Read, THEME, View, mount::mount_fn, raw, view::for_tuples};
 use gpui::{
@@ -125,7 +125,7 @@ fn tab_button(text: &str, place: Place, selected: Bind<usize>, disabled: bool) -
     } else {
         gpui::transparent_black()
     };
-    pressable(index, Tone::Plain, disabled)
+    toned_button(theme, index, Tone::Plain, disabled)
         .rounded(px(0.))
         // Only a line below, above the line under the whole bar.
         .border_0()

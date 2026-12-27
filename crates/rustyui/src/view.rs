@@ -60,12 +60,14 @@ struct KeyedChild {
     element: AnyElement,
 }
 
-/// Bits for one position in a path. A group holds at most 20 children.
+/// Bits for one position in a path: enough for the 20 places of the largest tuple.
 const POSITION_BITS: u32 = 5;
 
 /// Adds `position` to a path of positions that may take `room` bits, if it still fits. No step is
 /// zero, so different paths stay different numbers.
 fn extend(path: u64, position: usize, room: u32) -> Option<u64> {
+    // Only `Children::add` counts positions, and no tuple has more than 20 places.
+    debug_assert!(position + 1 < 1 << POSITION_BITS);
     let fits = path >> (room - POSITION_BITS) == 0;
     fits.then(|| (path << POSITION_BITS) | (position as u64 + 1))
 }

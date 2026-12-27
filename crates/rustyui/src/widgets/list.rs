@@ -32,7 +32,7 @@ const PASSED_ROWS: usize = 20;
 ///
 /// Give the list a `.height(..)`, or put it in a column that has a height. It takes the free space
 /// there, and is 120 pixels high where nothing bounds it, or its `.max_height(..)` if that is less.
-/// `.min_height(..)` raises that. `.gap(..)` adds space between rows.
+/// `.min_height(..)` takes the place of those 120 pixels. `.gap(..)` adds space between rows.
 ///
 /// The list scrolls with the wheel. It also scrolls with the arrow keys, Page Up, Page Down, Home
 /// and End when it, or a control in one of its rows, has the keyboard. A control keeps the keys
@@ -94,6 +94,11 @@ impl List {
 }
 
 impl Style for List {
+    // A list takes the free space without this, and the least height it has by itself stays.
+    fn grow(self) -> Self {
+        self
+    }
+
     fn map_frame(mut self, f: impl FnOnce(Div) -> Div) -> Self {
         self.frame = f(self.frame);
         self
@@ -179,11 +184,19 @@ fn set(length: Option<gpui::Length>) -> Option<Pixels> {
 fn sized(mut frame: Div) -> (Div, Option<DefiniteLength>) {
     let style = frame.style();
     let (width, height, gap) = (style.size.width, style.size.height, style.gap.height);
+    let least_width = set(style.min_size.width).unwrap_or_default();
     let (least, most) = (set(style.min_size.height), set(style.max_size.height));
 
     // Growing and then limiting works in a column and in a row alike.
-    let mut frame = frame.relative().flex().flex_col().flex_1().min_w_0();
-    if let Some(width) = width {
+    let mut frame = frame
+        .relative()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(least_width);
+    if let Some(width) = set(width) {
+        // As in CSS, the least width wins over the width.
+        let width = width.max(least_width);
         frame = frame.min_w(width).max_w(width);
     }
     // As in CSS, the least height wins over the most.

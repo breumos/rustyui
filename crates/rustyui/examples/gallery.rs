@@ -478,8 +478,6 @@ fn list_row(n: i32) -> impl View {
     .align(Align::Center)
 }
 
-// ---------------------------------------------------------------------------------------- Styling
-
 #[widget]
 fn styling_page() -> impl View {
     let done = use_state(true);
@@ -497,7 +495,6 @@ fn styling_page() -> impl View {
     .gap(24)
 }
 
-/// A look used in several places is a plain function.
 fn panel<S: Style>(it: S) -> S {
     let theme = THEME.get();
     it.padding(12)
@@ -538,7 +535,6 @@ fn boxes() -> impl View {
     )
 }
 
-/// The edge of a box, to show the room around what is in it.
 fn outline<S: Style>(it: S) -> S {
     it.padding(4).border(1, THEME.get().border).radius(8)
 }
