@@ -230,3 +230,45 @@ fn a_long_label_wraps_inside_the_width_of_its_button() {
         label.bounds()
     );
 }
+
+const TIGHT: &str = "Archive every project that nobody has opened";
+const WORD: &str = "Supercalifragilisticexpialidocious";
+const DASHED: &str = "Internationalisation\u{2013}localisation";
+
+fn wrapping_buttons() -> impl View {
+    column((
+        button(LABEL).width(120),
+        row((
+            text("A long text that takes most of the row for itself").width(220),
+            button(TIGHT).small().grow(),
+        ))
+        .width(300),
+        button("Low").small().width(120),
+        button("Usual").grow(),
+        button("Tall").large().width(120),
+        button(WORD).width(60),
+        button(DASHED).width(120),
+    ))
+    .width(500)
+}
+
+#[test]
+fn a_button_grows_to_show_all_of_a_wrapped_label() {
+    let mut app = testing::open(wrapping_buttons);
+    let texts = app
+        .context()
+        .update(|window, _| gpui_base::test_support::texts(window));
+    for name in [LABEL, TIGHT, WORD, DASHED] {
+        let label = texts.iter().find(|text| text.text() == name).unwrap();
+        let (label, button) = (label.bounds(), app.bounds(name));
+        assert!(
+            label.top() > button.top() && label.bottom() < button.bottom(),
+            "{name}: label {label:?} in button {button:?}"
+        );
+    }
+    let mut height = |name| app.bounds(name).size.height;
+    assert_eq!(
+        (height("Low"), height("Usual"), height("Tall")),
+        (px(24.), px(32.), px(40.))
+    );
+}

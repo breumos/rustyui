@@ -76,7 +76,8 @@ The heights of controls are for a `text_size` of 14 or less. A larger `text_size
 `.grow()` on `button`, `icon_button`, `text_field`, `text_area` and `select` takes the free room of a row, also
 through a `tooltip` directly around the control. Outside a row it takes only the width, if the control has none of its
 own. The height stays. With a width too, a row treats it as CSS `flex-grow` with a `width`: the control starts there,
-and shrinks when the row is tight. A button of a set size wraps a label that does not fit.
+and shrinks when the row is tight. A button of a set size wraps a label that does not fit, and grows taller to show
+every line: its height is the least it can be.
 
 ## Pressable
 

@@ -145,10 +145,14 @@ impl View for Button {
                 .w(px(height))
                 .px_0()
                 .child(media::svg_icon(icon, None, icon_size)),
-            // A button of a set size can be narrower than its label, which then wraps.
-            None if extent.width.is_some() || extent.grow => {
-                button.overflow_hidden().child(visual_text(&self.name))
-            }
+            // A button of a set size can be narrower than its label, which then wraps and makes
+            // the button taller.
+            None if extent.width.is_some() || extent.grow => button
+                .h_auto()
+                .min_h(px(height))
+                .py(px(4.))
+                .overflow_hidden()
+                .child(visual_text(&self.name).text_center()),
             None => {
                 let name = SharedString::from(self.name);
                 button.child(name.clone().test_text(name))

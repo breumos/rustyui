@@ -440,7 +440,8 @@ Call `apply_brand` from an event, or in `main` before the app runs.
 
 On a control, `.grow()` takes the free room of a row, or the width of a column. The height stays. With `.width(n)`
 too, `n` is where the control starts in a row, from which it grows, and in a column the width stays `n`. A growing
-control shrinks in a tight row, and a button's label then wraps.
+control shrinks in a tight row, and a button's label then wraps. A button's height is the least it can be: one with
+a wrapped label grows to show every line.
 
 Those heights are for a `text_size` of 14 or less. A larger `text_size` in the theme makes controls taller in step.
 
