@@ -14,6 +14,18 @@ fn picker() -> impl View {
     )
 }
 
+#[widget]
+fn links() -> impl View {
+    column((
+        link("Mail", "MAILTO:ann@example.com"),
+        link("Padded", "  HTTPS://example.com/a  "),
+        link("File", "file:///etc/passwd"),
+        link("Script", "javascript:alert(1)"),
+        link("Custom", "calc://open"),
+        link("Own", "file:///etc/hosts").on_press(|| {}),
+    ))
+}
+
 /// Sends keys one after the other without letting the screen draw in between, as a busy app
 /// gets them.
 fn send_together(app: &mut testing::TestApp, keys: &[&'static str]) {
@@ -62,4 +74,22 @@ fn a_typed_letter_and_enter_that_arrive_together_choose_the_match() {
         app.get("Fruit").to_string(),
         r#"ComboBox "Fruit" value "Cherry" collapsed focused"#
     );
+}
+
+// Bug X-02: `link` handed any address to the operating system.
+#[test]
+fn link_opens_only_web_and_mail_addresses() {
+    for (name, opened) in [
+        ("Mail", Some("MAILTO:ann@example.com")),
+        ("Padded", Some("HTTPS://example.com/a")),
+        ("File", None),
+        ("Script", None),
+        ("Custom", None),
+        ("Own", None),
+    ] {
+        // A fresh app each time, because the app remembers the last address it opened.
+        let mut app = testing::open(links);
+        app.click(name);
+        assert_eq!(app.opened_url().as_deref(), opened, "{name}");
+    }
 }

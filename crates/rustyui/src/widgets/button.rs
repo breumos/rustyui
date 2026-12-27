@@ -6,8 +6,8 @@ use super::{
 };
 use crate::{AnyView, Callback, IntoText, Read, THEME, View, icons, raw};
 use gpui::{
-    InteractiveElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, phi, px,
-    transparent_black,
+    App, InteractiveElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, phi,
+    px, transparent_black,
 };
 
 /// A button with a text. Give it an action with `.on_press(f)`.
@@ -102,7 +102,9 @@ impl View for Button {
     }
 }
 
-/// A link that opens `address` in the browser.
+/// A link that opens `address` in the browser. Only `http`, `https` and `mailto` addresses open: the
+/// address is often data from someone else, and any other kind would start a file or a program.
+/// For another kind, use [`on_press`](Link::on_press).
 pub fn link<Kind>(text: impl IntoText<Kind>, address: impl Into<String>) -> Link {
     Link {
         text: text.into_text(),
@@ -122,7 +124,7 @@ pub struct Link {
 }
 
 impl Link {
-    /// Runs `f` instead of opening the address.
+    /// Runs `f` instead of opening the address. This is the way to open an address of another kind.
     pub fn on_press(mut self, f: impl Fn() + 'static) -> Self {
         self.on_press = Some(Callback::new(move |()| f()));
         self
@@ -132,6 +134,21 @@ impl Link {
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
+    }
+}
+
+/// Opens `address` if it is a web or mail address, and logs and does nothing for anything else.
+fn open(address: &str, cx: &mut App) {
+    let address = address.trim();
+    let scheme = address.split_once(':').map(|(scheme, _)| scheme);
+    if scheme.is_some_and(|scheme| {
+        ["http", "https", "mailto"]
+            .iter()
+            .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
+    }) {
+        cx.open_url(address);
+    } else {
+        eprintln!("a link to \"{address}\" was not opened: only http, https and mailto open");
     }
 }
 
@@ -165,7 +182,7 @@ impl View for Link {
             .text_color(color)
             .on_click(move |_, _, cx| match &on_press {
                 Some(on_press) => on_press.call(()),
-                None => cx.open_url(&address),
+                None => open(&address, cx),
             })
             .child(label)))
     }
