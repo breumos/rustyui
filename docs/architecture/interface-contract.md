@@ -12,7 +12,7 @@ exact widget signatures and the layout of the code.
 | `rustyui` | `crates/rustyui` | Everything an app uses |
 | `rustyui-macros` | `crates/rustyui-macros` | `#[widget]`, `#[hook]`, `f!` |
 
-Pinned: `gpui = "=0.3.0"`, `gpui_platform = "=0.3.0"` (opens real windows), `gpui-base = "=1.1.0"`. Version `0.1.0-alpha.1`, `publish = false` until the owner
+Pinned: `gpui = "=0.3.0"`, `gpui_platform = "=0.3.0"` (opens real windows), `gpui-base = "=1.1.0"`. Version `0.1.0-alpha.2`, `publish = false` until the owner
 picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICENSE`.
 
 ## Files in `crates/rustyui/src`

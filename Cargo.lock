@@ -5151,7 +5151,7 @@ dependencies = [
 
 [[package]]
 name = "rustyui"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "gpui",
  "gpui-base",
@@ -5162,7 +5162,7 @@ dependencies = [
 
 [[package]]
 name = "rustyui-macros"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "proc-macro2",
  "quote",

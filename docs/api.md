@@ -1,6 +1,6 @@
 # RustyUI API
 
-Status: final design, built in `0.1.0-alpha.1`. Exact widget signatures: `docs/architecture/interface-contract.md`.
+Status: final design, built in `0.1.0-alpha.2`. Exact widget signatures: `docs/architecture/interface-contract.md`.
 
 For developers who know TypeScript and a component library such as React, and who are new to Rust or GPUI.
 

@@ -20,3 +20,4 @@ the project uses them), constraint (scope, limits).
 | U-11 | "merge to main and report them as git issue on my name" | working | active | docs/session/state.md |
 | U-12 | "ok now first update readme with a read beautiful looking app image instead of generic one." | business | active | README.md |
 | U-13 | "and complete alpha with fixing issues." | working | active | docs/session/state.md |
+| U-14 | "today i want alpha to be completed as quick as practical" | constraint | active | docs/session/state.md |
