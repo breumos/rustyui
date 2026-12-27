@@ -3,11 +3,14 @@
 Desktop apps in Rust, with a widget API that feels familiar after React. It is built on
 [GPUI](https://crates.io/crates/gpui), and app code never touches GPUI.
 
-![The gallery example in the light theme](docs/images/gallery-light.png)
+![A week planner built with RustyUI. Projects are on the left. In the middle, five days show how full they are above the tasks of Tuesday, grouped into in progress, to do and done. On the right is the open task, with its day, time, steps and notes.](docs/images/planner-light.png)
+
+This is the [`planner`](crates/rustyui/examples/planner.rs) example, in one file of app code. Run it
+with `cargo run --example planner`.
 
 ## Status
 
-- Alpha (`0.1.0-alpha.1`). Names and behavior can change.
+- Alpha (`0.1.0-alpha.2`). Names and behavior can change.
 - Not on crates.io.
 - Tested on Linux only. CI compiles and tests it on macOS and Windows. Nobody has opened a window
   there yet.
@@ -37,6 +40,7 @@ sudo apt-get install libvulkan1 mesa-vulkan-drivers
 ```sh
 git clone https://github.com/breumos/rustyui
 cd rustyui
+cargo run --example planner
 cargo run --example counter
 cargo run --example todo
 cargo run --example gallery
@@ -44,13 +48,12 @@ cargo run --example gallery
 
 | Example | What it shows |
 |---|---|
+| [`planner`](crates/rustyui/examples/planner.rs) | A whole app: shared state, filters, dialogs, and its own light and dark theme |
 | [`counter`](crates/rustyui/examples/counter.rs) | The smallest app |
 | [`todo`](crates/rustyui/examples/todo.rs) | State shared by several widgets |
 | [`gallery`](crates/rustyui/examples/gallery.rs) | Every built-in widget, with a light and dark switch |
 
-![The gallery example in the dark theme](docs/images/gallery-dark.png)
-
-![The to-do example](docs/images/todo.png)
+![The same planner in its dark theme](docs/images/planner-dark.png)
 
 ## Add it to your project
 
