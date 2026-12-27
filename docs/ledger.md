@@ -25,3 +25,5 @@ the project uses them), constraint (scope, limits).
 | U-16 | "make a draft proposal in gpui to solve this biggest problem." | working | superseded by U-17 | - |
 | U-17 | "do not keep proposal on my repo. make it an issue in gpui repo" | constraint | active, supersedes U-16 | the gpui repo, not here |
 | U-18 | "now start working towards 2rd alpha but first give me design api and things we will build" | working | active (alpha.2 is already on main, so read as 0.1.0-alpha.3; design first, then build after the user agrees) | docs/session/state.md |
+| U-19 | "we will stay in alpha until speed on our side and design api with state management reach good maturity" | constraint | active | docs/session/state.md, ROADMAP answers |
+| U-20 | "start working but first in side md cod, explain me react old architecture vs new architecture ... full detailed paper" | working | active (go for alpha.3; the paper comes first and, by U-17, stays out of the repo) | docs/session/architecture-paper.md |
