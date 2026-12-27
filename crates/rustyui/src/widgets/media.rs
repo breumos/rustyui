@@ -49,8 +49,9 @@ impl Image {
     #[track_caller]
     fn new(src: PathBuf, description: Option<String>) -> Self {
         let address = src.to_string_lossy();
+        let lower = address.to_ascii_lowercase();
         assert!(
-            !address.starts_with("http://") && !address.starts_with("https://"),
+            !lower.starts_with("http://") && !lower.starts_with("https://"),
             "images from the web are not in the alpha: save \"{address}\" as a file and pass its path"
         );
         Self {

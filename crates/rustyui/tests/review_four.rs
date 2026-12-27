@@ -93,3 +93,10 @@ fn link_opens_only_web_and_mail_addresses() {
         assert_eq!(app.opened_url().as_deref(), opened, "{name}");
     }
 }
+
+// Bug X-04: `HTTP://` was taken for a file path, so the message about the web was skipped.
+#[test]
+#[should_panic(expected = "images from the web are not in the alpha")]
+fn an_upper_case_web_address_gets_the_web_message() {
+    let _ = image("HTTP://example.com/cat.png", "A cat");
+}
