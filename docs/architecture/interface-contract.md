@@ -1,6 +1,6 @@
 # Interface contract
 
-Rev: 4 | Updated: 2026-12-27 | Serves: `rules/alpha.md`
+Rev: 5 | Updated: 2026-12-27 | Serves: `rules/alpha.md`
 
 `docs/api.md` is the source for state, hooks, `#[widget]`, `f!`, styling and `each`/`when`. This file adds
 exact widget signatures and the layout of the code.
@@ -12,7 +12,7 @@ exact widget signatures and the layout of the code.
 | `rustyui` | `crates/rustyui` | Everything an app uses |
 | `rustyui-macros` | `crates/rustyui-macros` | `#[widget]`, `#[hook]`, `f!` |
 
-Pinned: `gpui = "=0.3.0"`, `gpui_platform = "=0.3.0"` (opens real windows), `gpui-base = "=1.1.0"`. Version `0.1.0-alpha.2`, `publish = false` until the owner
+Pinned: `gpui = "=0.3.0"`, `gpui_platform = "=0.3.0"` (opens real windows), `gpui-base = "=1.1.0"`. Version `0.1.0-alpha.3`, `publish = false` until the owner
 picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICENSE`.
 
 ## Files in `crates/rustyui/src`
@@ -50,9 +50,10 @@ lists its methods. Apps do not need to name it, so it is not in the prelude.
 | `media.rs` | `image(src, description text)`, `decorative_image(src)` | `Style` methods. `src` is a file path. A web address stops with a message: not in the alpha |
 | | `icon(name)` | `.size(Length)`, `.color(Color)`. No other `Style` methods. Hidden from screen readers. An unknown name stops and lists the valid ones |
 | | `spinner()` | `.label(text)`, default "Loading" |
-| `button.rs` | `button(text)` | `.on_press(f)`, `.primary()`, `.danger()`, `.small()`, `.large()`, `.width(Length)`, `.grow()`. Secondary by default. Heights 24, 32 (default) and 40 pixels |
+| `button.rs` | `button(text)` | `.on_press(f)`, `.primary()`, `.danger()`, `.small()`, `.large()`, `.width(Length)`, `.grow()`. Secondary by default. Heights 24, 32 (default) and 40 pixels, see Control sizes |
 | | `icon_button(icon name, name text)` | `.on_press(f)`, `.primary()`, `.danger()`, `.small()`, `.large()`, `.width(Length)`, `.grow()` |
 | | `link(text, address)` | Opens the address if it is `http`, `https` or `mailto` (case and surrounding spaces ignored). A `mailto` address whose query has an `attach` or `attachment` key (any case, percent-encoded names too) is refused. A refused address is logged with `{:?}` and does nothing. `.on_press(f)` replaces opening |
+| `pressable.rs` | `pressable(name text, child)` | Any content as one button. `.on_press(f)`, `.disabled(bool)`, `.hover(\|it\| ...)`, `.pressed(\|it\| ...)`, and the `Style` methods. See Pressable |
 | `text_field.rs` | `text_field(label text, bind String)` | `.placeholder(text)`, `.password()`, `.hide_label()`, `.on_submit(f)`, `.width(Length)`, `.grow()`. The arrow keys, Page Up, Page Down, Home and End never scroll what is around a field |
 | | `text_area(label text, bind String)` | `.placeholder(text)`, `.rows(n)`, `.hide_label()`, `.width(Length)`, `.grow()` |
 | `toggle.rs` | `checkbox(label text, bind bool)`, `switch(label text, bind bool)` | `.hide_label()` |
@@ -61,16 +62,53 @@ lists its methods. Apps do not need to name it, so it is not in the prelude.
 | `dialog.rs` | `dialog(bind bool, title text, children)` | Drawn over the window from wherever it is placed. Closes on Escape and on a press outside. Scrolls with the wheel and the keys, with a thin scrollbar, when it does not fit the window. Nothing behind it scrolls |
 | `feedback.rs` | `tooltip(text, child)` | Appears on hover and on keyboard focus |
 | | `toast(text)`, `toast_error(text)` | Called from an event. Leaves after 4 seconds; at most 3 show at once. Announced to screen readers |
-| `list.rs` | `list(items, key, view)` | Same arguments as `each`. `Style` methods, `.label(text)` for screen readers. Rows may differ in height. Tab goes on to the next row also when it does not show yet. With no bounded height it is 120 pixels tall. A row's own `use_state` is dropped when it scrolls away, except in the row that has the keyboard, also through a dialog of that row: keep lasting state in the item or an atom |
+| `list.rs` | `list(items, key, view)` | Same arguments as `each`. `Style` methods, `.label(text)` for screen readers. Rows may differ in height. Tab goes on to the next row also when it does not show yet. With no bounded height it is 120 pixels tall, or its `max_height` if that is less; `min_height` raises that. A row's own `use_state` is dropped when it scrolls away, except in the row that has the keyboard, also through a dialog of that row: keep lasting state in the item or an atom |
 | `tabs.rs` | `tabs(name text, bind usize, (tab(text, \|\| view), ...))` | Arrow keys move between tabs. Only the open panel is built, so its own state resets when it is reopened. An index past the end shows the last tab |
 
 Icon names: check, x, plus, minus, search, menu, settings, trash, edit, info, warning, sun, moon,
 chevron_up, chevron_down, chevron_left, chevron_right. Drawn for this project, embedded in the binary.
 
+## Control sizes
+
+The heights of controls are for a `text_size` of 14 or less. A larger `text_size` makes them taller in step.
+
+`.grow()` on `button`, `icon_button`, `text_field`, `text_area` and `select` takes the free room of a row. Outside a
+row it takes only the width, if the control has none of its own. The height stays.
+
+## Pressable
+
+```rust
+pub fn pressable<Kind>(name: impl IntoText<Kind>, child: impl View) -> Pressable;
+
+impl Pressable {
+    pub fn on_press(self, f: impl Fn() + 'static) -> Self;
+    pub fn disabled(self, disabled: bool) -> Self;
+    pub fn hover(self, style: impl FnOnce(PressableStyle) -> PressableStyle) -> Self;
+    pub fn pressed(self, style: impl FnOnce(PressableStyle) -> PressableStyle) -> Self;
+}
+
+impl PressableStyle {
+    pub fn background(self, color: impl Into<Color>) -> Self;
+    pub fn color(self, color: impl Into<Color>) -> Self;
+    pub fn border_color(self, color: impl Into<Color>) -> Self;
+    pub fn shadow(self, shadow: Shadow) -> Self;
+    pub fn opacity(self, opacity: f32) -> Self;
+}
+```
+
+- A click, Enter or Space presses it. Tab reaches it. Disabled, it ignores both and is skipped by Tab.
+- `hover` and `pressed` change only colours, shadow and opacity, so nothing moves. `pressed` goes over `hover`.
+  `PressableStyle` has no other method.
+- There is no default hover look. The only looks of its own are the pointer cursor, rounded corners (`radius`), the
+  focus ring and fading while disabled. The hover look does not show while the keyboard is in use.
+- Screen readers say `name`. The content is not announced separately.
+- Do not put a control inside.
+- It is laid out as a column. It has the `Style` methods, and no `align`, `justify` or `wrap`.
+
 ## Style methods
 
-`Style` is implemented by `Layout` (`column`, `row`, `stack`), `Scroll`, `List`, `Text` and `Image`. Controls do not
-implement it. `Length` comes from `i32`, `f32` or `f64` pixels. `Color` comes from a `u32` as `0xRRGGBB`, or
+`Style` is implemented by `Layout` (`column`, `row`, `stack`), `Scroll`, `List`, `Text`, `Image` and `Pressable`. The
+other controls do not implement it. `Length` comes from `i32`, `f32` or `f64` pixels. `Color` comes from a `u32` as `0xRRGGBB`, or
 `Color::new(0xRRGGBB)`. Below, `n`, `width` and the like are `impl Into<Length>`, and `color` is
 `impl Into<Color>`.
 
@@ -90,7 +128,7 @@ implement it. `Length` comes from `i32`, `f32` or `f64` pixels. `Color` comes fr
 - A box has one border colour: the last border call sets it for every side.
 - There is no margin. `gap` does that.
 - `max_height` does not clip. `opacity` is kept between 0 and 1.
-- `list` does not use `min_width` or `min_height`.
+- `list` does not use `min_width`.
 - A look used in several places is a function `fn name<S: Style>(it: S) -> S`.
 
 ## Theme
@@ -102,6 +140,9 @@ implement it. `Length` comes from `i32`, `f32` or `f64` pixels. `Color` comes fr
 | `Color` | `background`, `surface`, `surface_hover`, `text`, `muted_text`, `border`, `primary`, `on_primary`, `danger`, `on_danger`, `success`, `on_success`, `warning`, `on_warning`, `focus` |
 | `f32`, pixels | `radius`, `text_size` |
 | `&'static str` | `font`. Empty means the system font |
+
+`surface_hover` is behind a secondary button, an icon button or a tab under the pointer. `checkbox`, `radio_group`
+and `select` do not use it.
 
 No built-in widget uses `success`, `on_success`, `warning` or `on_warning`. Headings keep their own sizes, whatever
 `text_size` is. Built-in widgets read `THEME` when drawn. The runtime also passes it to `gpui-base`.

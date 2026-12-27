@@ -1,7 +1,8 @@
 # RustyUI API
 
-Status: final design, built in `0.1.0-alpha.2`. The [styling](#styling) on this page, with control sizes and the
-full theme, comes with `0.1.0-alpha.3`. Exact widget signatures: `docs/architecture/interface-contract.md`.
+Status: final design, built in `0.1.0-alpha.3`. [Styling](#styling), [control sizes](#control-sizes),
+[`pressable`](#pressable-a-box-you-can-press) and the full [theme](#theme) are new in it. Exact widget signatures:
+`docs/architecture/interface-contract.md`.
 
 For developers who know TypeScript and a component library such as React, and who are new to Rust or GPUI.
 
@@ -233,7 +234,8 @@ Hooks may be called inside an `if`. In a loop, make each item its own widget ins
 
 ## Styling
 
-A style is a method call. It works on `column`, `row`, `stack`, `scroll`, `list`, `text`, headings and images.
+A style is a method call. It works on `column`, `row`, `stack`, `scroll`, `list`, `text`, headings, images and
+[`pressable`](#pressable-a-box-you-can-press).
 Numbers are pixels and colours are `0xRRGGBB`. A colour method also takes a `Color`, such as one from the theme.
 An `icon` is the exception: it has only `.size()` and `.color()`.
 
@@ -378,7 +380,7 @@ fn plan() -> impl View {
 - `align`, `justify` and `wrap` do nothing on `stack`, and neither does `center`. `scroll` and `list` do not have
   `align`, `justify` or `wrap`.
 - `max_height` does not clip. What does not fit still shows. Use `scroll` to scroll it.
-- `min_width` and `min_height` have no effect on `list`. Use `width` and `height`.
+- `min_width` has no effect on `list`. Use `width`.
 - There is no justified text. `text_align(Align::Stretch)` is the same as `Align::Start`.
 - A `font` that is not installed is replaced by another font.
 
@@ -409,7 +411,7 @@ Call `apply_brand` from an event, or in `main` before the app runs.
 |---|---|---|
 | `background` | `Color` | Behind everything |
 | `surface` | `Color` | Behind controls and panels |
-| `surface_hover` | `Color` | Behind a plain button or an option under the pointer |
+| `surface_hover` | `Color` | Behind a secondary button, an icon button or a tab under the pointer |
 | `text` | `Color` | The usual text |
 | `muted_text` | `Color` | Less important text, such as a placeholder |
 | `border` | `Color` | Lines around and between things |
@@ -424,19 +426,23 @@ Call `apply_brand` from an event, or in `main` before the app runs.
 | `focus` | `Color` | The ring around the control that has the keyboard |
 | `radius` | `f32` | How round corners are, in pixels |
 | `font` | `&'static str` | The font of the app. An empty name means the system font |
-| `text_size` | `f32` | The size of the usual text, in pixels. Headings keep their own sizes |
+| `text_size` | `f32` | The size of the usual text, in pixels. Above 14, controls get taller too. Headings keep their own sizes |
 
 ## Control sizes
 
 | Control | Size methods |
 |---|---|
-| `button`, `icon_button` | `.small()` is 24 pixels high, the default is 32, `.large()` is 40. `.width(120)`, `.grow()` |
+| `button`, `icon_button` | `.small()`, `.large()`, `.width(120)`, `.grow()`. Heights: small 24, default 32, large 40 pixels |
 | `text_field`, `select` | `.width(240)`, `.grow()` |
 | `text_area` | `.width(240)`, `.grow()`, `.rows(5)` for the height |
 | `checkbox`, `switch`, `radio_group`, `link` | None |
 
-`.grow()` takes the free space of a row. `.hide_label()` on a field, `select`, `checkbox`, `switch` or
-`radio_group` hides the label and keeps it for screen readers.
+On a control, `.grow()` takes the free room of a row, or the width of a column. The height stays.
+
+Those heights are for a `text_size` of 14 or less. A larger `text_size` in the theme makes controls taller in step.
+
+`.hide_label()` on a field, `select`, `checkbox`, `switch` or `radio_group` hides the label and keeps it for screen
+readers.
 
 ```rust
 static QUERY: Atom<String> = atom(String::new);
@@ -453,7 +459,48 @@ fn search_bar() -> impl View {
 
 Controls have no `Style` methods. For padding or a background around one, put it in a `column` and style that.
 
-<!-- pressable -->
+## Pressable: a box you can press
+
+`pressable` makes any content one button, such as a clickable card or row.
+
+| Call | What it does |
+|---|---|
+| `pressable(name, child)` | `name` is a text. `child` is any widget |
+| `.on_press(f)` | Runs `f` on a click, Enter or Space |
+| `.disabled(bool)` | Disabled, it ignores mouse and keyboard, is skipped by Tab and fades |
+| `.hover(\|it\| ...)` | The look under the pointer |
+| `.pressed(\|it\| ...)` | The look while the mouse button is held down on it. It goes over the hover look |
+
+```rust
+#[widget]
+fn invoice_card(number: u32, due: String, #[prop] on_open: Callback) -> impl View {
+    let theme = THEME.get();
+    let card = column((
+        text(f!("Invoice {number}")).bold(),
+        text(due.clone()).color(theme.muted_text),
+    ))
+    .gap(4);
+
+    pressable(f!("Open invoice {number}, {due}"), card)
+        .on_press(on_open)
+        .padding(16)
+        .width(320)
+        .border(1, theme.border)
+        .hover(|it| it.background(theme.surface).shadow(Shadow::Medium))
+        .pressed(|it| it.opacity(0.8))
+}
+```
+
+- Tab reaches it. Enter or Space presses it.
+- Screen readers say the name. The content is not announced separately, so put what matters in the name.
+- Do not put a control inside, such as a button or a field.
+- `hover` and `pressed` change only `background`, `color`, `border_color`, `shadow` and `opacity`, so nothing moves.
+  Any other method there does not compile.
+- There is no hover look until you give one. By itself it has the pointer cursor, rounded corners, the focus ring
+  and fading while disabled.
+- While the keyboard is in use, the hover look does not show.
+- It is a box like a `column`, with the [styling](#styling) methods. It has no `align`, `justify` or `wrap`. Lay out
+  the content in a `column` or `row` inside it.
 
 ## Widgets
 
@@ -463,7 +510,7 @@ A widget that a user can operate requires a name for screen readers.
 |---|---|
 | Layout | `column`, `row`, `stack`, `scroll`, `spacer`, `divider` |
 | Content | `text`, `heading1` to `heading6`, `image(src, "description")`, `decorative_image(src)`, `icon`, `spinner` |
-| Actions | `button("Save")`, `icon_button("trash", "Delete")`, `link("Docs", "https://...")` |
+| Actions | `button("Save")`, `icon_button("trash", "Delete")`, `link("Docs", "https://...")`, `pressable("Open", content)` |
 | Input | `text_field`, `text_area`, `checkbox`, `switch`, `radio_group`, `select` |
 | Overlay | `dialog(open, "Title", children)`, `tooltip("Hint", child)`, `toast("Saved")`, `toast_error("Failed")` |
 | Data | `list(items, key, view)`, which draws only visible rows; `tabs` |

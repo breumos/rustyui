@@ -10,12 +10,19 @@ with `cargo run --example planner`.
 
 ## Status
 
-- Alpha (`0.1.0-alpha.2`). Names and behavior can change.
+- Alpha (`0.1.0-alpha.3`). Names and behavior can change.
 - Not on crates.io.
 - Tested on Linux only. CI compiles and tests it on macOS and Windows. Nobody has opened a window
   there yet.
 - Not in the alpha: slider, date picker, table, menu, grid, combobox, navigation, animation, web,
   and mobile.
+
+## What is in it
+
+- Layouts, text, images, buttons, inputs, dialogs, tabs and long lists, ready to use.
+- [`pressable`](docs/api.md#pressable-a-box-you-can-press): any content as one button, such as a clickable card.
+- [Styling](docs/api.md#styling) with method calls, such as `.padding(16).radius(8).shadow(Shadow::Small)`.
+- A light and a dark [theme](docs/api.md#theme) that you can change.
 
 ## Set up Ubuntu
 
