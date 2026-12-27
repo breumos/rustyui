@@ -18,3 +18,5 @@ the project uses them), constraint (scope, limits).
 | U-09 | "yes keep this. (#[widget] only for widgets with state or optional props)" | business | active | docs/api.md, Widgets you write |
 | U-10 | "now start building it yourself and i m going to sleep." | working | active | docs/session/state.md |
 | U-11 | "merge to main and report them as git issue on my name" | working | active | docs/session/state.md |
+| U-12 | "ok now first update readme with a read beautiful looking app image instead of generic one." | business | active | README.md |
+| U-13 | "and complete alpha with fixing issues." | working | active | docs/session/state.md |
