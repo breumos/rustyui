@@ -142,14 +142,23 @@ fn copy_text(rest: &mut Peekable<Chars>, into: &mut String) -> Option<()> {
     }
 }
 
-/// Copies the rest of a quoted character such as `'}'`. A lifetime has no closing quote, so
-/// nothing is copied for it.
+/// Copies the rest of a quoted character such as `'}'`, `'\n'` or `'\u{7d}'`. A lifetime has no
+/// closing quote, so nothing is copied for it.
 fn copy_character(rest: &mut Peekable<Chars>, into: &mut String) {
     let mut ahead = rest.clone();
-    let length = match (ahead.next(), ahead.next()) {
-        (Some('\\'), _) => 3,
-        (_, Some('\'')) => 2,
-        _ => 0,
-    };
-    into.extend(rest.take(length));
+    match (ahead.next(), ahead.next()) {
+        (Some('\\'), _) => {
+            // Whatever follows the backslash belongs to the escape, even a quote: `'\''`. The rest
+            // of it (`u{7d}`, `x7d`) holds no quote, so the next quote closes the character.
+            into.extend(rest.take(2));
+            for letter in rest.by_ref() {
+                into.push(letter);
+                if letter == '\'' {
+                    break;
+                }
+            }
+        }
+        (_, Some('\'')) => into.extend(rest.take(2)),
+        _ => {}
+    }
 }
