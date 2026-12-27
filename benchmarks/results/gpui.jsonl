@@ -1,48 +1,48 @@
-{"impl":"rustyui","scenario":"mount","n":100,"median_ms":5.3692,"p95_ms":5.6083,"samples":20,"note":"100 item renders per sample"}
-{"impl":"rustyui","scenario":"update_one","n":100,"median_ms":3.1948,"p95_ms":4.0176,"samples":100,"note":"100 item renders per sample"}
-{"impl":"rustyui","scenario":"update_header","n":100,"median_ms":3.1414,"p95_ms":3.4711,"samples":100,"note":"100 item renders per sample"}
-{"impl":"rustyui","scenario":"update_all","n":100,"median_ms":4.2108,"p95_ms":6.6319,"samples":100,"note":"100 item renders per sample"}
-{"impl":"rustyui","scenario":"remove_insert","n":100,"median_ms":4.3685,"p95_ms":6.1612,"samples":100,"note":"removes and inserts together; 99 item renders per remove and 100 per insert"}
-{"impl":"rustyui","scenario":"mount","n":1000,"median_ms":108.5284,"p95_ms":149.3772,"samples":20,"note":"1000 item renders per sample"}
-{"impl":"rustyui","scenario":"update_one","n":1000,"median_ms":76.5082,"p95_ms":104.2040,"samples":100,"note":"1000 item renders per sample"}
-{"impl":"rustyui","scenario":"update_header","n":1000,"median_ms":75.7062,"p95_ms":87.1467,"samples":100,"note":"1000 item renders per sample"}
-{"impl":"rustyui","scenario":"update_all","n":1000,"median_ms":88.1651,"p95_ms":96.5646,"samples":100,"note":"1000 item renders per sample"}
-{"impl":"rustyui","scenario":"remove_insert","n":1000,"median_ms":81.0828,"p95_ms":157.3583,"samples":100,"note":"removes and inserts together; 999 item renders per remove and 1000 per insert"}
-{"impl":"rustyui","scenario":"mount","n":5000,"median_ms":600.9898,"p95_ms":780.2788,"samples":30,"note":"5000 item renders per sample"}
-{"impl":"rustyui","scenario":"update_one","n":5000,"median_ms":396.1931,"p95_ms":545.5866,"samples":30,"note":"5000 item renders per sample"}
-{"impl":"rustyui","scenario":"update_header","n":5000,"median_ms":500.3282,"p95_ms":669.4048,"samples":30,"note":"5000 item renders per sample"}
-{"impl":"rustyui","scenario":"update_all","n":5000,"median_ms":717.5739,"p95_ms":812.9105,"samples":30,"note":"5000 item renders per sample"}
-{"impl":"rustyui","scenario":"remove_insert","n":5000,"median_ms":467.9031,"p95_ms":512.6161,"samples":30,"note":"removes and inserts together; 4999 item renders per remove and 5000 per insert"}
-{"impl":"rustyui","scenario":"list_scroll","n":10000,"median_ms":2.9696,"p95_ms":3.0693,"samples":100,"note":"rustyui list (gpui::list, 200 px overdraw); 25 item renders per sample"}
-{"impl":"gpui_raw","scenario":"mount","n":100,"median_ms":1.9717,"p95_ms":2.0172,"samples":20,"note":"100 item renders per sample"}
-{"impl":"gpui_raw","scenario":"update_one","n":100,"median_ms":0.6402,"p95_ms":0.6790,"samples":100,"note":"100 item renders per sample"}
-{"impl":"gpui_raw","scenario":"update_header","n":100,"median_ms":0.6150,"p95_ms":0.6646,"samples":100,"note":"100 item renders per sample"}
-{"impl":"gpui_raw","scenario":"update_all","n":100,"median_ms":0.9666,"p95_ms":1.0430,"samples":100,"note":"100 item renders per sample"}
-{"impl":"gpui_raw","scenario":"remove_insert","n":100,"median_ms":0.6312,"p95_ms":0.6782,"samples":100,"note":"removes and inserts together; 99 item renders per remove and 100 per insert"}
-{"impl":"gpui_raw","scenario":"mount","n":1000,"median_ms":27.5925,"p95_ms":29.9695,"samples":20,"note":"1000 item renders per sample"}
-{"impl":"gpui_raw","scenario":"update_one","n":1000,"median_ms":9.5536,"p95_ms":10.4224,"samples":100,"note":"1000 item renders per sample"}
-{"impl":"gpui_raw","scenario":"update_header","n":1000,"median_ms":9.2438,"p95_ms":11.0858,"samples":100,"note":"1000 item renders per sample"}
-{"impl":"gpui_raw","scenario":"update_all","n":1000,"median_ms":13.3217,"p95_ms":17.1496,"samples":100,"note":"1000 item renders per sample"}
-{"impl":"gpui_raw","scenario":"remove_insert","n":1000,"median_ms":9.2135,"p95_ms":10.9403,"samples":100,"note":"removes and inserts together; 999 item renders per remove and 1000 per insert"}
-{"impl":"gpui_raw","scenario":"mount","n":5000,"median_ms":187.5156,"p95_ms":193.7749,"samples":30,"note":"5000 item renders per sample"}
-{"impl":"gpui_raw","scenario":"update_one","n":5000,"median_ms":96.0199,"p95_ms":101.3130,"samples":30,"note":"5000 item renders per sample"}
-{"impl":"gpui_raw","scenario":"update_header","n":5000,"median_ms":92.6185,"p95_ms":97.6650,"samples":30,"note":"5000 item renders per sample"}
-{"impl":"gpui_raw","scenario":"update_all","n":5000,"median_ms":133.7605,"p95_ms":140.1422,"samples":30,"note":"5000 item renders per sample"}
-{"impl":"gpui_raw","scenario":"remove_insert","n":5000,"median_ms":95.5195,"p95_ms":99.3513,"samples":30,"note":"removes and inserts together; 4999 item renders per remove and 5000 per insert"}
-{"impl":"gpui_raw","scenario":"list_scroll","n":10000,"median_ms":0.2912,"p95_ms":0.3702,"samples":100,"note":"gpui uniform_list; 22 item renders per sample"}
-{"impl":"gpui_cached","scenario":"mount","n":100,"median_ms":1.9899,"p95_ms":2.0367,"samples":20,"note":"100 item renders per sample"}
-{"impl":"gpui_cached","scenario":"update_one","n":100,"median_ms":0.1666,"p95_ms":0.2179,"samples":100,"note":"1 item renders per sample"}
-{"impl":"gpui_cached","scenario":"update_header","n":100,"median_ms":0.1654,"p95_ms":0.2134,"samples":100,"note":"0 item renders per sample"}
-{"impl":"gpui_cached","scenario":"update_all","n":100,"median_ms":0.9685,"p95_ms":1.0314,"samples":100,"note":"100 item renders per sample"}
-{"impl":"gpui_cached","scenario":"remove_insert","n":100,"median_ms":0.4584,"p95_ms":0.5108,"samples":100,"note":"removes and inserts together; 49 item renders per remove and 50 per insert"}
-{"impl":"gpui_cached","scenario":"mount","n":1000,"median_ms":24.3121,"p95_ms":27.3453,"samples":20,"note":"1000 item renders per sample"}
-{"impl":"gpui_cached","scenario":"update_one","n":1000,"median_ms":1.8745,"p95_ms":1.9260,"samples":100,"note":"1 item renders per sample"}
-{"impl":"gpui_cached","scenario":"update_header","n":1000,"median_ms":1.8618,"p95_ms":1.9207,"samples":100,"note":"0 item renders per sample"}
-{"impl":"gpui_cached","scenario":"update_all","n":1000,"median_ms":14.7784,"p95_ms":24.5124,"samples":100,"note":"1000 item renders per sample"}
-{"impl":"gpui_cached","scenario":"remove_insert","n":1000,"median_ms":10.1766,"p95_ms":12.8076,"samples":100,"note":"removes and inserts together; 499 item renders per remove and 500 per insert"}
-{"impl":"gpui_cached","scenario":"mount","n":5000,"median_ms":170.0876,"p95_ms":269.1831,"samples":30,"note":"5000 item renders per sample"}
-{"impl":"gpui_cached","scenario":"update_one","n":5000,"median_ms":40.9684,"p95_ms":46.7769,"samples":30,"note":"1 item renders per sample"}
-{"impl":"gpui_cached","scenario":"update_header","n":5000,"median_ms":31.4601,"p95_ms":35.7993,"samples":30,"note":"0 item renders per sample"}
-{"impl":"gpui_cached","scenario":"update_all","n":5000,"median_ms":173.0255,"p95_ms":207.0144,"samples":30,"note":"5000 item renders per sample"}
-{"impl":"gpui_cached","scenario":"remove_insert","n":5000,"median_ms":77.9602,"p95_ms":81.5282,"samples":30,"note":"removes and inserts together; 2499 item renders per remove and 2500 per insert"}
-{"impl":"gpui_cached","scenario":"list_scroll","n":10000,"median_ms":0.3061,"p95_ms":0.3741,"samples":100,"note":"gpui uniform_list; every visible row moves, so no cached view can be reused; 20 item renders per sample"}
+{"impl":"rustyui","scenario":"mount","n":100,"median_ms":5.0427,"p95_ms":5.1703,"samples":20,"note":"100 item renders per sample"}
+{"impl":"rustyui","scenario":"update_one","n":100,"median_ms":2.7440,"p95_ms":3.0281,"samples":100,"note":"100 item renders per sample"}
+{"impl":"rustyui","scenario":"update_header","n":100,"median_ms":2.9248,"p95_ms":3.0269,"samples":100,"note":"100 item renders per sample"}
+{"impl":"rustyui","scenario":"update_all","n":100,"median_ms":2.6023,"p95_ms":3.7982,"samples":100,"note":"100 item renders per sample"}
+{"impl":"rustyui","scenario":"remove_insert","n":100,"median_ms":3.0148,"p95_ms":4.1038,"samples":100,"note":"removes and inserts together; 99 item renders per remove and 100 per insert"}
+{"impl":"rustyui","scenario":"mount","n":1000,"median_ms":64.4875,"p95_ms":68.1269,"samples":20,"note":"1000 item renders per sample"}
+{"impl":"rustyui","scenario":"update_one","n":1000,"median_ms":53.4293,"p95_ms":56.8024,"samples":100,"note":"1000 item renders per sample"}
+{"impl":"rustyui","scenario":"update_header","n":1000,"median_ms":49.9831,"p95_ms":66.2588,"samples":100,"note":"1000 item renders per sample"}
+{"impl":"rustyui","scenario":"update_all","n":1000,"median_ms":59.2765,"p95_ms":72.6056,"samples":100,"note":"1000 item renders per sample"}
+{"impl":"rustyui","scenario":"remove_insert","n":1000,"median_ms":47.1172,"p95_ms":55.6538,"samples":100,"note":"removes and inserts together; 999 item renders per remove and 1000 per insert"}
+{"impl":"rustyui","scenario":"mount","n":5000,"median_ms":323.3879,"p95_ms":417.4064,"samples":30,"note":"5000 item renders per sample"}
+{"impl":"rustyui","scenario":"update_one","n":5000,"median_ms":269.9252,"p95_ms":328.3132,"samples":30,"note":"5000 item renders per sample"}
+{"impl":"rustyui","scenario":"update_header","n":5000,"median_ms":267.1448,"p95_ms":273.6320,"samples":30,"note":"5000 item renders per sample"}
+{"impl":"rustyui","scenario":"update_all","n":5000,"median_ms":345.3924,"p95_ms":381.4676,"samples":30,"note":"5000 item renders per sample"}
+{"impl":"rustyui","scenario":"remove_insert","n":5000,"median_ms":273.6446,"p95_ms":322.5882,"samples":30,"note":"removes and inserts together; 4999 item renders per remove and 5000 per insert"}
+{"impl":"rustyui","scenario":"list_scroll","n":10000,"median_ms":2.2246,"p95_ms":2.3311,"samples":100,"note":"rustyui list (gpui::list, 200 px overdraw); 25 item renders per sample"}
+{"impl":"gpui_raw","scenario":"mount","n":100,"median_ms":1.9832,"p95_ms":2.0607,"samples":20,"note":"100 item renders per sample"}
+{"impl":"gpui_raw","scenario":"update_one","n":100,"median_ms":0.6283,"p95_ms":0.7008,"samples":100,"note":"100 item renders per sample"}
+{"impl":"gpui_raw","scenario":"update_header","n":100,"median_ms":0.6091,"p95_ms":0.6674,"samples":100,"note":"100 item renders per sample"}
+{"impl":"gpui_raw","scenario":"update_all","n":100,"median_ms":0.9573,"p95_ms":1.4354,"samples":100,"note":"100 item renders per sample"}
+{"impl":"gpui_raw","scenario":"remove_insert","n":100,"median_ms":0.6144,"p95_ms":0.7044,"samples":100,"note":"removes and inserts together; 99 item renders per remove and 100 per insert"}
+{"impl":"gpui_raw","scenario":"mount","n":1000,"median_ms":23.6605,"p95_ms":26.0200,"samples":20,"note":"1000 item renders per sample"}
+{"impl":"gpui_raw","scenario":"update_one","n":1000,"median_ms":8.7483,"p95_ms":12.5463,"samples":100,"note":"1000 item renders per sample"}
+{"impl":"gpui_raw","scenario":"update_header","n":1000,"median_ms":8.0409,"p95_ms":8.6645,"samples":100,"note":"1000 item renders per sample"}
+{"impl":"gpui_raw","scenario":"update_all","n":1000,"median_ms":11.8856,"p95_ms":13.9453,"samples":100,"note":"1000 item renders per sample"}
+{"impl":"gpui_raw","scenario":"remove_insert","n":1000,"median_ms":8.0520,"p95_ms":11.8781,"samples":100,"note":"removes and inserts together; 999 item renders per remove and 1000 per insert"}
+{"impl":"gpui_raw","scenario":"mount","n":5000,"median_ms":186.8605,"p95_ms":190.4152,"samples":30,"note":"5000 item renders per sample"}
+{"impl":"gpui_raw","scenario":"update_one","n":5000,"median_ms":111.4647,"p95_ms":158.0223,"samples":30,"note":"5000 item renders per sample"}
+{"impl":"gpui_raw","scenario":"update_header","n":5000,"median_ms":145.2059,"p95_ms":151.6986,"samples":30,"note":"5000 item renders per sample"}
+{"impl":"gpui_raw","scenario":"update_all","n":5000,"median_ms":219.1442,"p95_ms":224.2059,"samples":30,"note":"5000 item renders per sample"}
+{"impl":"gpui_raw","scenario":"remove_insert","n":5000,"median_ms":155.4160,"p95_ms":159.4189,"samples":30,"note":"removes and inserts together; 4999 item renders per remove and 5000 per insert"}
+{"impl":"gpui_raw","scenario":"list_scroll","n":10000,"median_ms":0.2940,"p95_ms":0.3946,"samples":100,"note":"gpui uniform_list; 22 item renders per sample"}
+{"impl":"gpui_cached","scenario":"mount","n":100,"median_ms":2.0391,"p95_ms":2.1155,"samples":20,"note":"100 item renders per sample"}
+{"impl":"gpui_cached","scenario":"update_one","n":100,"median_ms":0.1888,"p95_ms":0.3361,"samples":100,"note":"1 item renders per sample"}
+{"impl":"gpui_cached","scenario":"update_header","n":100,"median_ms":0.1702,"p95_ms":0.2322,"samples":100,"note":"0 item renders per sample"}
+{"impl":"gpui_cached","scenario":"update_all","n":100,"median_ms":0.9759,"p95_ms":1.0482,"samples":100,"note":"100 item renders per sample"}
+{"impl":"gpui_cached","scenario":"remove_insert","n":100,"median_ms":0.4629,"p95_ms":0.5353,"samples":100,"note":"removes and inserts together; 49 item renders per remove and 50 per insert"}
+{"impl":"gpui_cached","scenario":"mount","n":1000,"median_ms":24.3891,"p95_ms":25.8277,"samples":20,"note":"1000 item renders per sample"}
+{"impl":"gpui_cached","scenario":"update_one","n":1000,"median_ms":1.8582,"p95_ms":1.9048,"samples":100,"note":"1 item renders per sample"}
+{"impl":"gpui_cached","scenario":"update_header","n":1000,"median_ms":1.8450,"p95_ms":1.9014,"samples":100,"note":"0 item renders per sample"}
+{"impl":"gpui_cached","scenario":"update_all","n":1000,"median_ms":14.4639,"p95_ms":16.8593,"samples":100,"note":"1000 item renders per sample"}
+{"impl":"gpui_cached","scenario":"remove_insert","n":1000,"median_ms":5.5437,"p95_ms":5.7111,"samples":100,"note":"removes and inserts together; 499 item renders per remove and 500 per insert"}
+{"impl":"gpui_cached","scenario":"mount","n":5000,"median_ms":164.5899,"p95_ms":194.7850,"samples":30,"note":"5000 item renders per sample"}
+{"impl":"gpui_cached","scenario":"update_one","n":5000,"median_ms":28.5592,"p95_ms":32.5733,"samples":30,"note":"1 item renders per sample"}
+{"impl":"gpui_cached","scenario":"update_header","n":5000,"median_ms":22.4134,"p95_ms":25.9888,"samples":30,"note":"0 item renders per sample"}
+{"impl":"gpui_cached","scenario":"update_all","n":5000,"median_ms":131.4748,"p95_ms":135.7240,"samples":30,"note":"5000 item renders per sample"}
+{"impl":"gpui_cached","scenario":"remove_insert","n":5000,"median_ms":84.1265,"p95_ms":91.7745,"samples":30,"note":"removes and inserts together; 2499 item renders per remove and 2500 per insert"}
+{"impl":"gpui_cached","scenario":"list_scroll","n":10000,"median_ms":0.3141,"p95_ms":0.3965,"samples":100,"note":"gpui uniform_list; every visible row moves, so no cached view can be reused; 20 item renders per sample"}
