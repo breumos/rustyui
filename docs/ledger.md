@@ -32,3 +32,4 @@ the project uses them), constraint (scope, limits).
 | U-23 | "answer of fourth: we need to add this." | business | active (alpha.5: urgent and less urgent updates, like React's transitions) | docs/session/state.md, then docs/api.md when designed |
 | U-24 | "Merge alpha.3" | working | done 2026-12-27 | main |
 | U-25 | "our docs will be published in nextjs app. build that docs in repo." | business | active | website/ |
+| U-26 | "Merge docs to main" | working | done 2026-12-27 | main |
