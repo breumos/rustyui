@@ -1,6 +1,6 @@
 //! Every widget and every variant, grouped in tabs. Run it with `cargo run --example gallery`.
 
-use rustyui::prelude::*;
+use rustyui::{Text, prelude::*};
 
 /// Image paths are relative to where the program is started, so this one is made absolute.
 const PICTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/images/sample.png");
@@ -23,6 +23,10 @@ const ICONS: [&str; 17] = [
     "chevron_down",
     "chevron_left",
     "chevron_right",
+];
+
+const TAGS: [&str; 9] = [
+    "wrap", "starts", "a", "new", "line", "when", "the", "row", "is full",
 ];
 
 const FRUITS: [(&str, &str); 3] = [
@@ -77,12 +81,9 @@ fn gallery() -> impl View {
     });
 
     column((
-        row((
-            heading1("Gallery").size(24),
-            spacer(),
-            switch("Dark mode", dark),
-        ))
-        .center(),
+        row((heading1("Gallery").size(24), switch("Dark mode", dark)))
+            .justify(Justify::Between)
+            .align(Align::Center),
         // In a small window the page scrolls both ways, under the header.
         scroll(
             scroll(
@@ -96,6 +97,7 @@ fn gallery() -> impl View {
                         tab("Inputs", move || inputs_page(form)),
                         tab("Overlays", overlays_page),
                         tab("Lists", lists_page),
+                        tab("Styling", styling_page),
                     ),
                 ))
                 .width(PAGE_WIDTH),
@@ -115,9 +117,8 @@ fn section(title: &str, children: impl IntoChildren) -> impl View {
 }
 
 /// A label on a panel, to make the shape of a layout visible.
-/// `use<>` says that the view does not borrow `label`, so it can be a temporary.
-fn chip(label: &str) -> impl View + use<> {
-    column(text(label))
+fn chip(label: &str) -> Text {
+    text(label)
         .padding(8)
         .radius(6)
         .background(THEME.get().surface)
@@ -154,7 +155,8 @@ fn layout_page() -> impl View {
                 "stack",
                 stack((
                     column(()).height(48).radius(8).background(theme.primary),
-                    column(text("The last child is on top").bold())
+                    text("The last child is on top")
+                        .bold()
                         .padding(14)
                         .color(theme.on_primary),
                 )),
@@ -377,14 +379,14 @@ fn overlays_page() -> impl View {
                 text("This cannot be undone."),
                 text_field("Reason", reason).placeholder("Optional"),
                 row((
-                    spacer(),
                     button("Cancel").on_press(move || open.set(false)),
                     button("Delete").danger().on_press(move || {
                         open.set(false);
                         toast("Project deleted");
                     }),
                 ))
-                .gap(8),
+                .gap(8)
+                .justify(Justify::End),
             ),
         ),
         section(
@@ -434,12 +436,12 @@ fn lists_page() -> impl View {
                         move |id| {
                             row((
                                 text(("Item ", id)),
-                                spacer(),
                                 icon_button("x", ("Remove item ", id)).on_press(move || {
                                     items.update(|all| all.retain(|other| *other != id));
                                 }),
                             ))
-                            .center()
+                            .justify(Justify::Between)
+                            .align(Align::Center)
                         },
                     ),
                     when(items.get().is_empty(), || {
@@ -470,10 +472,207 @@ fn lists_page() -> impl View {
 fn list_row(n: i32) -> impl View {
     row((
         text(("Row ", n)),
-        spacer(),
         button("Open").on_press(move || toast(("Opened row ", n))),
     ))
-    .center()
+    .justify(Justify::Between)
+    .align(Align::Center)
+}
+
+// ---------------------------------------------------------------------------------------- Styling
+
+#[widget]
+fn styling_page() -> impl View {
+    let done = use_state(true);
+    let opened = use_state(0);
+    let query = use_state(String::new());
+
+    row((
+        column((boxes(), alignment(), state_colors()))
+            .gap(16)
+            .width(410),
+        column((text_styles(done), pressables(opened), control_sizes(query)))
+            .gap(16)
+            .grow(),
+    ))
+    .gap(24)
+}
+
+/// A look used in several places is a plain function.
+fn panel<S: Style>(it: S) -> S {
+    let theme = THEME.get();
+    it.padding(12)
+        .background(theme.background)
+        .border(1, theme.border)
+        .radius(theme.radius)
+}
+
+fn boxes() -> impl View {
+    let theme = THEME.get();
+
+    section(
+        "boxes: padding, borders, shadows and opacity",
+        (
+            row((
+                panel(text("Small")).shadow(Shadow::Small).grow(),
+                panel(text("Medium")).shadow(Shadow::Medium).grow(),
+                panel(text("Large")).shadow(Shadow::Large).grow(),
+                panel(text("Faded")).opacity(0.5).grow(),
+            ))
+            .gap(12),
+            row((
+                text("border_left")
+                    .padding_left(10)
+                    .padding_y(4)
+                    .border_left(3, theme.primary),
+                text("border_bottom")
+                    .padding_y(4)
+                    .border_bottom(3, theme.primary),
+                text("padding_x(20)")
+                    .padding_x(20)
+                    .padding_y(4)
+                    .background(theme.surface),
+            ))
+            .gap(16)
+            .align(Align::Center),
+        ),
+    )
+}
+
+/// The edge of a box, to show the room around what is in it.
+fn outline<S: Style>(it: S) -> S {
+    it.padding(4).border(1, THEME.get().border).radius(8)
+}
+
+fn alignment() -> impl View {
+    let along = |name, justify| outline(row((chip(name), chip("two"))).gap(8).justify(justify));
+    let across = |name, align| outline(row(chip(name)).align(align).height(72).grow());
+
+    section(
+        "alignment: justify, align and wrap",
+        (
+            along("justify Start", Justify::Start),
+            along("Center", Justify::Center),
+            along("End", Justify::End),
+            along("Between", Justify::Between),
+            row((
+                across("Start", Align::Start),
+                across("Center", Align::Center),
+                across("End", Align::End),
+                across("Stretch", Align::Stretch),
+            ))
+            .gap(8),
+            row(each(TAGS, |tag| *tag, chip)).gap(8).wrap(),
+        ),
+    )
+}
+
+fn text_styles(done: State<bool>) -> impl View {
+    let muted = THEME.get().muted_text;
+
+    section(
+        "text styles",
+        (
+            row((
+                text("weight(300)").weight(300),
+                text("weight(600)").weight(600),
+                text("italic").italic(),
+                text("underline").underline(),
+                text("strikethrough").strikethrough(),
+            ))
+            .gap(12),
+            text("A font by its name: Menlo").font("Menlo"),
+            text("text_align(Align::Center)").text_align(Align::Center),
+            text("text_align(Align::End)").text_align(Align::End),
+            text(
+                "max_lines(2): a long note about the slipway, the rails, the winch and the two \
+                 sleepers at the river end ends in an ellipsis after its second line, however \
+                 much more there is to say.",
+            )
+            .max_lines(2),
+            checkbox("Done, which style_if strikes through", done),
+            text("Water the herb beds").style_if(done.get(), |it| it.strikethrough().color(muted)),
+        ),
+    )
+}
+
+fn pressables(opened: State<i32>) -> impl View {
+    let theme = THEME.get();
+    let card = move |title, detail| {
+        let content = column((text(title).bold(), text(detail).color(theme.muted_text))).gap(2);
+        pressable(title, content)
+            .padding(12)
+            .border(1, theme.border)
+            .grow()
+            .hover(|it| it.background(theme.surface_hover).shadow(Shadow::Small))
+            .pressed(|it| it.opacity(0.7))
+    };
+
+    section(
+        "pressable: any content as one button",
+        (
+            row((
+                card("Invoices", "3 to pay").on_press(move || opened.update(|n| *n += 1)),
+                card("Archive", "Disabled").disabled(true),
+            ))
+            .gap(8),
+            text(("Invoices opened: ", opened.get())).color(theme.muted_text),
+        ),
+    )
+}
+
+fn control_sizes(query: State<String>) -> impl View {
+    section(
+        "control sizes: small, default, large, width and grow",
+        (
+            row((
+                button("Small").small(),
+                button("Default"),
+                button("Large").large(),
+                icon_button("plus", "Add, small").primary().small(),
+                icon_button("plus", "Add").primary(),
+                icon_button("plus", "Add, large").primary().large(),
+            ))
+            .gap(8)
+            .align(Align::Center),
+            row((
+                button("width(120)").width(120),
+                button("grow").primary().grow(),
+            ))
+            .gap(8),
+            row((
+                text_field("Find", query)
+                    .placeholder("A field that grows")
+                    .hide_label()
+                    .grow(),
+                button("Find"),
+            ))
+            .gap(8),
+        ),
+    )
+}
+
+fn state_colors() -> impl View {
+    let theme = THEME.get();
+    let badge = |label, background, color| {
+        text(label)
+            .padding_x(10)
+            .padding_y(2)
+            .radius(12)
+            .background(background)
+            .color(color)
+    };
+
+    section(
+        "success and warning colors",
+        (row((
+            badge("Paid", theme.success, theme.on_success),
+            badge("Due soon", theme.warning, theme.on_warning),
+            text("Saved").color(theme.success),
+            text("The disk is almost full").color(theme.warning),
+        ))
+        .gap(12)
+        .align(Align::Center),),
+    )
 }
 
 fn main() {

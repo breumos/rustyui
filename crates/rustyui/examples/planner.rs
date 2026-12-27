@@ -1,7 +1,7 @@
 //! A week planner: projects on the left, the tasks of a day in the middle, the open task on the
 //! right. Run it with `cargo run --example planner`.
 
-use rustyui::prelude::*;
+use rustyui::{Text, prelude::*};
 
 const PROJECTS: [&str; 4] = [
     "Boathouse refit",
@@ -101,6 +101,7 @@ fn part_of<T: Clone + 'static>(id: u32, part: impl Fn(&mut Task) -> &mut T + 'st
 const LIGHT: Theme = Theme {
     background: Color::new(0xffffff),
     surface: Color::new(0xf3f5f4),
+    surface_hover: Color::new(0xe7ebe9),
     text: Color::new(0x15201b),
     muted_text: Color::new(0x5c6963),
     border: Color::new(0xe1e6e3),
@@ -114,6 +115,7 @@ const LIGHT: Theme = Theme {
 const DARK: Theme = Theme {
     background: Color::new(0x121715),
     surface: Color::new(0x1a211e),
+    surface_hover: Color::new(0x232c28),
     text: Color::new(0xe9efec),
     muted_text: Color::new(0x9aa8a1),
     border: Color::new(0x2b3531),
@@ -168,7 +170,7 @@ fn open_task() -> Option<Task> {
 }
 
 /// Small text that is less important than what is around it.
-fn caption(words: impl Into<String>) -> impl View {
+fn caption(words: impl Into<String>) -> Text {
     text(words.into()).size(12).color(THEME.get().muted_text)
 }
 
@@ -194,9 +196,14 @@ fn sidebar() -> impl View {
     use_effect(dark.get(), |dark| {
         THEME.set(if dark { DARK } else { LIGHT })
     });
+    let theme = THEME.get();
 
     column((
-        row((logo(), heading1("Planner").size(16))).gap(10).center(),
+        row((logo(), heading1("Planner").size(16)))
+            .gap(10)
+            .padding_x(8)
+            .height(40)
+            .center(),
         column((
             project_link("All projects", None),
             each(
@@ -209,12 +216,14 @@ fn sidebar() -> impl View {
         spacer(),
         week_total(),
         divider(),
-        switch("Dark mode", dark),
+        column(switch("Dark mode", dark)).padding_x(8),
     ))
     .gap(24)
-    .padding(16)
+    .padding_x(12)
+    .padding_y(24)
     .width(216)
-    .background(THEME.get().surface)
+    .background(theme.surface)
+    .border_right(1, theme.border)
 }
 
 /// Three hours of a day.
@@ -244,10 +253,11 @@ fn week_total() -> impl View {
         caption(f!("{duration(done)} done")),
     ))
     .gap(4)
+    .padding_x(8)
 }
 
 fn project_link(name: &'static str, project: Option<&'static str>) -> impl View {
-    let theme = THEME.get();
+    let (theme, tint) = (THEME.get(), ACCENT.get().tint);
     let chosen = PROJECT.get() == project;
     let left = TASKS.with(|tasks| {
         let open = tasks.iter().filter(|task| !task.done);
@@ -255,19 +265,21 @@ fn project_link(name: &'static str, project: Option<&'static str>) -> impl View 
             .count()
     });
 
-    row((
-        link(name, "").on_press(move || PROJECT.set(project)),
-        spacer(),
+    let content = row((
+        text(name)
+            .max_lines(1)
+            .style_if(chosen, |it| it.weight(600)),
         caption(left.to_string()),
     ))
-    .center()
-    .padding(8)
-    .radius(7)
-    .background(if chosen {
-        ACCENT.get().tint
-    } else {
-        theme.surface
-    })
+    .justify(Justify::Between)
+    .align(Align::Center)
+    .gap(8);
+
+    pressable(f!("{name}, {left} to do"), content)
+        .on_press(move || PROJECT.set(project))
+        .padding(8)
+        .style_if(chosen, |it| it.background(tint))
+        .hover(move |it| it.background(if chosen { tint } else { theme.surface_hover }))
 }
 
 // --------------------------------------------------------------------------------------- The day
@@ -275,21 +287,26 @@ fn project_link(name: &'static str, project: Option<&'static str>) -> impl View 
 fn day_page() -> impl View {
     let (day, date) = DAYS[DAY.get()];
 
-    scroll((
-        row((
-            heading2(day).size(24),
-            text(date).size(24).color(THEME.get().muted_text),
-            spacer(),
-            column(
-                text_field("Find a task", &SEARCH)
-                    .placeholder("Find a task")
-                    .hide_label(),
-            )
+    let title = row((
+        heading2(day).size(24),
+        text(date).size(24).color(THEME.get().muted_text),
+    ))
+    .gap(8)
+    .align(Align::Center);
+    let actions = row((
+        text_field("Find a task", &SEARCH)
+            .placeholder("Find a task")
+            .hide_label()
             .width(200),
-            button("New task").primary().on_press(|| ADDING.set(true)),
-        ))
-        .gap(8)
-        .center(),
+        button("New task").primary().on_press(|| ADDING.set(true)),
+    ))
+    .gap(8)
+    .align(Align::Center);
+
+    scroll((
+        row((title, actions))
+            .justify(Justify::Between)
+            .align(Align::Center),
         row(each(0..DAYS.len(), |day| *day, day_card)).gap(8),
         task_group("In progress", Group::InProgress),
         task_group("To do", Group::ToDo),
@@ -305,45 +322,56 @@ fn day_page() -> impl View {
 /// A day of the week, with a mark for each half hour: done, planned or free.
 fn day_card(day: usize) -> impl View {
     let (theme, accent) = (THEME.get(), ACCENT.get());
-    let (name, _) = DAYS[day];
+    let (name, date) = DAYS[day];
+    let chosen = DAY.get() == day;
     let (planned, done) = IN_PROJECT.with(|tasks| {
         let on_day = || tasks.iter().filter(|task| task.day == day);
         (minutes(on_day(), false), minutes(on_day(), true))
     });
 
-    column((
-        row((
-            link(&name[..3], "").on_press(move || DAY.set(day)),
-            spacer(),
-            date_mark(day),
-        ))
-        .center(),
-        row(each(
-            0..HALF_HOURS_IN_A_DAY,
-            |n| *n,
-            move |n| {
-                let color = if n * 30 < done {
-                    accent.strong
-                } else if n * 30 < planned {
-                    accent.soft
-                } else {
-                    theme.border
-                };
-                column(()).grow().height(12).radius(1).background(color)
-            },
-        ))
-        .gap(2),
+    let marks = row(each(
+        0..HALF_HOURS_IN_A_DAY,
+        |n| *n,
+        move |n| {
+            let color = if n * 30 < done {
+                accent.strong
+            } else if n * 30 < planned {
+                accent.soft
+            } else {
+                theme.border
+            };
+            column(()).grow().height(12).radius(1).background(color)
+        },
+    ))
+    .gap(2);
+    let content = column((
+        row((text(&name[..3]).weight(600), date_mark(day)))
+            .justify(Justify::Between)
+            .align(Align::Center),
+        marks,
         caption(duration(planned)),
     ))
-    .gap(8)
-    .padding(12)
-    .radius(8)
-    .grow()
-    .background(if DAY.get() == day {
-        accent.tint
+    .gap(8);
+
+    let (background, line) = if chosen {
+        (accent.tint, accent.strong)
     } else {
-        theme.surface
-    })
+        (theme.surface, theme.surface)
+    };
+    pressable(f!("{name} {date}, {duration(planned)} planned"), content)
+        .on_press(move || DAY.set(day))
+        .padding(11)
+        .border(1, line)
+        .radius(8)
+        .grow()
+        .background(background)
+        .hover(move |it| {
+            if chosen {
+                it
+            } else {
+                it.background(theme.surface_hover).border_color(accent.soft)
+            }
+        })
 }
 
 /// The number of the day, which stands out for today.
@@ -365,45 +393,50 @@ fn task_group(title: &str, group: Group) -> Option<impl View + use<>> {
         column((
             row((heading3(title).size(13), caption(tasks.len().to_string())))
                 .gap(8)
-                .center()
-                .padding(6),
-            divider(),
+                .align(Align::Center)
+                .padding_x(8)
+                .padding_y(6)
+                .border_bottom(1, THEME.get().border),
             each(tasks, |task| task.id, task_row),
         ))
         .gap(2)
     })
 }
 
+/// The box ticks the task off. A press anywhere else in the row opens it.
 fn task_row(task: Task) -> impl View {
-    let theme = THEME.get();
+    let (theme, tint) = (THEME.get(), ACCENT.get().tint);
     let id = task.id;
     let open = OPEN_TASK.get() == Some(id);
 
-    row((
-        row(checkbox(
-            task.title.clone(),
-            part_of(id, |task| &mut task.done),
-        ))
-        .grow()
-        .color(if task.done {
-            theme.muted_text
-        } else {
-            theme.text
-        }),
-        column(caption(task.project)).width(104),
-        row((spacer(), caption(duration(task.minutes)))).width(48),
-        icon_button("chevron_right", f!("Open {task.title}"))
-            .on_press(move || OPEN_TASK.set(Some(id))),
+    let content = row((
+        text(task.title.as_str())
+            .max_lines(1)
+            .grow()
+            .style_if(task.done, |it| it.strikethrough().color(theme.muted_text)),
+        caption(task.project).max_lines(1).width(112),
+        caption(duration(task.minutes))
+            .width(48)
+            .text_align(Align::End),
+        icon("chevron_right").size(16).color(theme.muted_text),
     ))
     .gap(16)
-    .center()
-    .padding(6)
+    .align(Align::Center);
+
+    row((
+        checkbox(task.title.as_str(), part_of(id, |task| &mut task.done)).hide_label(),
+        pressable(f!("Open {task.title}"), content)
+            .on_press(move || OPEN_TASK.set(Some(id)))
+            .padding_x(8)
+            .padding_y(11)
+            .grow()
+            .hover(move |it| it.background(if open { tint } else { theme.surface_hover })),
+    ))
+    .gap(4)
+    .align(Align::Center)
+    .padding_left(8)
     .radius(8)
-    .background(if open {
-        ACCENT.get().tint
-    } else {
-        theme.background
-    })
+    .style_if(open, |it| it.background(tint))
 }
 
 fn nothing_here() -> impl View {
@@ -423,16 +456,17 @@ fn task_panel(task: Task) -> impl View {
     let deleting = use_state(false);
     let (id, done) = (task.id, task.done);
 
-    let content = column((
-        column((
-            row((
-                caption(task.project),
-                spacer(),
-                icon_button("x", "Close the task").on_press(|| OPEN_TASK.set(None)),
-            ))
-            .center(),
-            heading2(task.title.as_str()).size(20),
-        )),
+    let header = row((
+        caption(task.project),
+        icon_button("x", "Close the task")
+            .small()
+            .on_press(|| OPEN_TASK.set(None)),
+    ))
+    .justify(Justify::Between)
+    .align(Align::Center);
+
+    column((
+        column((header, heading2(task.title.as_str()).size(20))).gap(4),
         switch("In progress", part_of(id, |task| &mut task.started)).disabled(done),
         select("Day", part_of(id, |task| &mut task.day), day_options()),
         select(
@@ -444,19 +478,22 @@ fn task_panel(task: Task) -> impl View {
         text_area("Notes", part_of(id, |task| &mut task.notes)).rows(5),
         spacer(),
         row((
-            button("Delete").on_press(move || deleting.set(true)),
-            spacer(),
+            button("Delete")
+                .large()
+                .on_press(move || deleting.set(true)),
             button(if done { "Reopen" } else { "Mark as done" })
                 .primary()
+                .large()
+                .grow()
                 .on_press(move || TASKS.update(|tasks| task_mut(tasks, id).done = !done)),
-        )),
+        ))
+        .gap(8),
         dialog(
             deleting,
             "Delete this task?",
             (
                 text("Its steps and notes are deleted too."),
                 row((
-                    spacer(),
                     button("Keep it").on_press(move || deleting.set(false)),
                     button("Delete").danger().on_press(move || {
                         TASKS.update(|tasks| tasks.retain(|task| task.id != id));
@@ -464,15 +501,16 @@ fn task_panel(task: Task) -> impl View {
                         toast("Task deleted");
                     }),
                 ))
-                .gap(8),
+                .gap(8)
+                .justify(Justify::End),
             ),
         ),
     ))
     .gap(16)
     .padding(20)
-    .grow();
-
-    row((divider().vertical(), content)).width(321)
+    .padding_top(32)
+    .width(321)
+    .border_left(1, THEME.get().border)
 }
 
 fn steps(task: Task) -> impl View {
@@ -482,10 +520,10 @@ fn steps(task: Task) -> impl View {
     column((
         row((
             heading3("Steps").size(14),
-            spacer(),
             caption(f!("{done} of {task.steps.len()}")),
         ))
-        .center(),
+        .justify(Justify::Between)
+        .align(Align::Center),
         each(
             task.steps.into_iter().enumerate(),
             |(n, _)| *n,
@@ -551,14 +589,14 @@ fn new_task_form() -> impl View {
         select("Day", draft.bind(|task| &mut task.day), day_options()),
         select("Time", draft.bind(|task| &mut task.minutes), time_options()),
         row((
-            spacer(),
             button("Cancel").on_press(|| ADDING.set(false)),
             button("Add task")
                 .primary()
                 .disabled(draft.with(|task| task.title.trim().is_empty()))
                 .on_press(add),
         ))
-        .gap(8),
+        .gap(8)
+        .justify(Justify::End),
     ))
     .gap(16)
 }
