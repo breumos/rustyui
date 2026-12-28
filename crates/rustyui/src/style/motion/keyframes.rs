@@ -12,7 +12,7 @@ use crate::{
 };
 use std::time::Duration;
 
-/// Looks that a widget goes through, for [`animate`](MotionStyle::animate). Made with
+/// Looks that a widget goes through, for [`animate`](crate::MotionStyle::animate). Made with
 /// [`keyframes`].
 #[derive(Clone)]
 #[must_use = "keyframes do nothing until they are given to `.animate(..)`"]

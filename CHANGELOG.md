@@ -4,7 +4,7 @@
 
 Speed
 
-- A screen takes less time to draw. The row of texts and a button went from 2.68 to 1.12 times the instructions of plain GPUI, and the cards from 2.34 to 0.99. In time, about 1.15 and 1.1 times. Measured on Linux.
+- A screen takes less time to draw. The row of texts and a button went from 2.68 to 1.07 times the instructions of plain GPUI, and the cards from 2.34 to 0.97. In time, about 1.25 and 1.1 times. Measured on Linux.
 
 Styling
 

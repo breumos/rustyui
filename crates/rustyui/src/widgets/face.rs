@@ -205,14 +205,19 @@ impl Face {
         if disabled {
             interactivity.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         } else {
-            interactivity.on_key_down(claim_enter);
+            // With only a text in it, nothing but the button itself can have the focus.
+            if label.is_none() {
+                interactivity.on_key_down(claim_enter);
+            }
             interactivity.on_click(on_click);
         }
+        let claims = !disabled && label.is_some();
         let plate = Plate {
             frame: self.frame,
             label,
         };
         Control {
+            claims,
             inner: Some(plate.test_support().a11y_disabled(disabled)),
             disabled,
             states,
@@ -238,6 +243,8 @@ fn claim_enter(event: &KeyDownEvent, window: &mut Window, _: &mut App) {
 pub(super) struct Control {
     inner: Option<Body>,
     disabled: bool,
+    /// Whether it still has to keep Enter for itself while it has the focus.
+    claims: bool,
     /// How it looks under the pointer, pressed and with the keyboard on it. None while disabled.
     states: Option<Box<More>>,
     /// The style the control was made with, kept because `inner` is given the one that applies.
@@ -294,6 +301,9 @@ impl Element for Control {
                 }
             };
             let focused = handle.is_focused(window);
+            if focused && self.claims {
+                inner.interactivity().on_key_down(claim_enter);
+            }
             if !self.disabled || focused {
                 inner = inner.track_focus(&handle.tab_index(0).tab_stop(stop && !self.disabled));
             }

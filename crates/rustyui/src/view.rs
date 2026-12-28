@@ -61,8 +61,9 @@ pub struct Children {
     reordered: bool,
 }
 
-/// How many children are built, then laid out. Measured (docs/session/t1-log.md): 16 at a time is
-/// faster than one by one, and 8 or 32 are no better.
+/// How many children are built, then laid out. The code that builds a child and the code that lays
+/// it out do not fit in the 64 KB instruction cache of a processor together, but each does alone.
+/// One by one, each child would load both again. Measured with 1000 items: 8 or 32 are no better.
 const AT_A_TIME: usize = 16;
 
 /// A child and what tells it from its siblings: its position, or its key in [`each`], and the

@@ -128,7 +128,10 @@ fn scrolling(
 
     let style = frame.style();
     style.flex_shrink = style.flex_shrink.or(held(style));
-    let area = div().id("area").flex().flex_auto().min_w_0().min_h_0();
+    // In a frame of a known length the basis is 0 and the area grows to fill it. Only in a frame of
+    // no length does a basis that is a part of the frame count as the content's size, so the area
+    // is as long as its content.
+    let area = div().id("area").flex().flex_1().min_w_0().min_h_0();
     let mut area = area.track_scroll(&handle);
     // A wheel that reads down a page must not push a horizontal scroll in it sideways.
     // Shift turns the wheel sideways, as in a browser.
