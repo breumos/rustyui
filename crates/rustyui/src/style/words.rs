@@ -70,12 +70,12 @@ pub trait WordStyle: Style {
     }
 
     /// Keeps the text inside on its lines: it wraps only where it has a line break. A box that is
-    /// narrower shows only the start of it, so use [`truncate`](WordStyle::truncate) to end it with
-    /// an ellipsis instead.
+    /// narrower does not cut it off unless it also has `.overflow_hidden()`, and then it shows only
+    /// the start of it. Use [`truncate`](WordStyle::truncate) to end it with an ellipsis instead.
     ///
     /// ```
     /// # use rustyui::prelude::*;
-    /// text("Does not wrap").nowrap();
+    /// text("Does not wrap").nowrap().width(80).overflow_hidden();
     /// ```
     fn nowrap(self) -> Self {
         write(self, |it| it.whitespace_nowrap())

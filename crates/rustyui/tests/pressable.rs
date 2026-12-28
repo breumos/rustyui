@@ -51,7 +51,7 @@ fn looks() -> impl View {
                     .shadow(Shadow::Large)
                     .opacity(0.9)
             })
-            .pressed(|it| it.background(0xe4e4e7).opacity(0.7)),
+            .active(|it| it.background(0xe4e4e7).opacity(0.7)),
         text("Below"),
     ))
     .align(Align::Start)

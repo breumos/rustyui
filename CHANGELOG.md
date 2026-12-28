@@ -33,7 +33,7 @@ Breaking names
 
 - The style methods moved from `Style` into `LayoutStyle`, `BoxStyle`, `WordStyle`, `StateStyle` and `MotionStyle`. `Style` keeps `look` and `style_if`, and `map_frame` is gone. All are in the prelude, so code that only calls the methods needs no change.
 - `Shadow` is a struct. `Shadow::Small`, `Medium` and `Large` still work. `.shadow(..)` takes one shadow, an array or a `Vec`.
-- `PressableStyle` is the same as `Look`, and `pressed` is another name of `active`.
+- `PressableStyle` is gone: use `Look`. `pressed` is gone: use `active`.
 - `.background(..)` takes a colour or a gradient.
 
 ## 0.1.0-alpha.3 (2026-12-27)

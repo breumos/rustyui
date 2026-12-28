@@ -429,14 +429,15 @@ fn task_row(task: Task) -> impl View {
             .on_press(move || OPEN_TASK.set(Some(id)))
             .padding_x(8)
             .padding_y(11)
-            .grow()
-            .hover(move |it| it.background(if open { tint } else { theme.surface_hover })),
+            .grow(),
     ))
     .gap(4)
     .align(Align::Center)
     .padding_left(8)
     .radius(8)
     .style_if(open, |it| it.background(tint))
+    // The whole row shows the pointer, as the open one does.
+    .hover(move |it| it.background(if open { tint } else { theme.surface_hover }))
 }
 
 fn nothing_here() -> impl View {

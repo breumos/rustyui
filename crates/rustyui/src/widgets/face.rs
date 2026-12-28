@@ -5,6 +5,7 @@ use super::{
     text::Label,
 };
 use crate::{
+    input::{inside, shows_focus},
     mount::{Placed, Spot, id_at, lay_out_at},
     style::states::{Looks, More, Pointed, background, pressed},
 };
@@ -31,6 +32,9 @@ pub(super) struct Face {
     handle: Option<(FocusHandle, bool)>,
     /// What the pointer and the keyboard change, if the developer gave a look for them.
     watched: Option<Box<Watched>>,
+    /// The background under the pointer, if the developer gave no look.
+    tint: Option<Hsla>,
+    group: Option<&'static str>,
 }
 
 /// The looks the developer gave under the pointer, pressed and with the keyboard on it, and what
@@ -93,6 +97,8 @@ impl Face {
             ring,
             handle: None,
             watched: None,
+            tint: None,
+            group: None,
         };
         face.parts().0.element_id = Some(id.into());
         face.parts().role(role).aria_label(name);
@@ -102,6 +108,11 @@ impl Face {
     /// The look of the button and what else it is.
     pub(super) fn parts(&mut self) -> Parts<'_> {
         Parts(self.frame.interactivity())
+    }
+
+    /// Lets the parts inside change with `group_hover(name, ..)`.
+    pub(super) fn group(&mut self, name: &'static str) {
+        self.group = Some(name);
     }
 
     /// The backgrounds of a button of `tone`, also under the pointer and while pressed.
@@ -124,9 +135,7 @@ impl Face {
             watched.own = own;
             return;
         }
-        if let Some(color) = own.hover {
-            self.parts().hover(|style| style.bg(color));
-        }
+        self.tint = own.hover;
         if own.active.is_some() || own.fade.is_some() {
             self.parts().active(|mut style| {
                 if let Some(color) = own.active {
@@ -209,6 +218,8 @@ impl Face {
             inner: Some(plate.test_support().a11y_disabled(disabled)),
             disabled,
             states,
+            tint: self.tint,
+            group: self.group,
             base: None,
             ring: Some(self.ring),
             handle: self.handle,
@@ -233,6 +244,10 @@ pub(super) struct Control {
     disabled: bool,
     /// How it looks under the pointer, pressed and with the keyboard on it. None while disabled.
     states: Option<Box<More>>,
+    /// The background under the pointer, and the group whose parts change under it. GPUI does
+    /// both, so it only gets them while the pointer is in the window.
+    tint: Option<Hsla>,
+    group: Option<&'static str>,
     /// The style the control was made with, kept because `inner` is given the one that applies.
     base: Option<Box<StyleRefinement>>,
     ring: Option<Ring>,
@@ -275,6 +290,14 @@ impl Element for Control {
     ) -> (LayoutId, Self::RequestLayoutState) {
         let mut inner = self.inner.take().expect("a control is laid out once");
         let mut looks = Looks::default();
+        if inside() {
+            if let Some(color) = self.tint {
+                inner = inner.hover(|style| style.bg(color));
+            }
+            if let Some(group) = self.group {
+                inner = inner.group(group);
+            }
+        }
         if let Some(id) = id {
             let (handle, stop) = match self.handle.take() {
                 Some(given) => given,
@@ -290,23 +313,19 @@ impl Element for Control {
             if !self.disabled || focused {
                 inner = inner.track_focus(&handle.tab_index(0).tab_stop(stop && !self.disabled));
             }
-            let keys = focused && window.last_input_was_keyboard();
-            let own_ring = self
-                .states
-                .as_ref()
-                .is_none_or(|it| it.focus_visible.is_none());
-            if let Some(ring) = self.ring.take()
-                && keys
-                && own_ring
-            {
-                inner = inner.focus_visible(|style| ring.style(style));
-            }
+            let keys = focused && shows_focus(window, cx);
             if let Some(states) = self.states.as_deref() {
                 let base = self
                     .base
                     .get_or_insert_with(|| Box::new((*inner.interactivity().base_style).clone()));
                 looks = Looks::of_native(base, states, id, keys, window, cx);
                 *inner.interactivity().base_style = looks.style(base).clone();
+            }
+            if let Some(ring) = self.ring.take()
+                && keys
+                && !looks.marks_focus()
+            {
+                inner = inner.focus(|style| ring.style(style));
             }
         }
         let spot = self.spot.unwrap_or(Spot::ONLY);
@@ -327,14 +346,12 @@ impl Element for Control {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let more = self.states.as_deref();
-        // Under the hitbox of the button itself, which is on top.
-        let pointed = Pointed::insert(more, false, bounds, window);
         let inner = self
             .inner
             .as_mut()
             .expect("a control is laid out before it is painted");
-        let state = looks.around(|| {
-            pointed.around(|| inner.prepaint(id, inspector, bounds, layout, window, cx))
+        let (pointed, state) = Pointed::over(more, false, bounds, window, |window| {
+            looks.around(|| inner.prepaint(id, inspector, bounds, layout, window, cx))
         });
         (state, pointed)
     }
@@ -438,8 +455,11 @@ impl Element for Plate {
         cx: &mut App,
     ) -> Option<Hitbox> {
         if let Some(state) = state {
-            let frame = &mut self.frame;
-            return frame.prepaint(id, inspector, bounds, state, window, cx);
+            let own = self
+                .frame
+                .prepaint(id, inspector, bounds, state, window, cx);
+            // On top of what is in the button, where a layer would keep the pointer from it.
+            return own.map(|own| window.insert_hitbox(own.bounds, own.behavior));
         }
         let (label, size) = (&mut self.label, bounds.size);
         let interactivity = self.frame.interactivity();

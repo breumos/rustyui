@@ -1,12 +1,13 @@
 //! Opening the window of an app.
 
 use crate::{
-    Read, THEME, Theme, View, icons::IconAssets, mount, runtime, widgets::feedback::toast_layer,
+    Read, THEME, Theme, View, icons::IconAssets, input, mount, runtime,
+    widgets::feedback::toast_layer,
 };
 use gpui::{
     App, AppContext, Bounds, Context, Entity, FocusHandle, Global, InteractiveElement, IntoElement,
     KeystrokeEvent, ParentElement, Render, SharedString, Styled, Subscription, TitlebarOptions,
-    Window, WindowBounds, WindowOptions, div, prelude::FluentBuilder, px, size,
+    Window, WindowBounds, WindowOptions, canvas, div, prelude::FluentBuilder, px, size,
 };
 use gpui_base::TooltipOverlay;
 use std::{cell::RefCell, rc::Rc};
@@ -100,6 +101,7 @@ impl DesktopApp {
 pub(crate) fn set_up(cx: &mut App) {
     gpui_base::init(cx);
     runtime::install(cx);
+    input::set_up(cx);
     let overlay = cx.new(|_| TooltipOverlay::new());
     cx.set_global(Tooltips(overlay));
 }
@@ -250,10 +252,12 @@ fn ui_font(cx: &App) -> Option<SharedString> {
 
 impl Render for WindowRoot {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        input::start_drawing(window, cx);
         self.keys.get_or_insert_with(|| {
             let (pressed, own) = (self.pressed.clone(), window.window_handle());
             cx.intercept_keystrokes(move |event, window, cx| {
                 if window.window_handle() == own {
+                    input::hear_key(window, cx);
                     let key = &event.keystroke;
                     let presses = matches!(key.key.as_str(), "enter" | "space");
                     let presses = presses && !key.modifiers.modified();
@@ -296,6 +300,8 @@ impl Render for WindowRoot {
             .bg(theme.background.hsla())
             .text_color(theme.text.hsla())
             .text_size(px(theme.text_size))
+            // The first child, so that it hears of the pointer before all others.
+            .child(canvas(|_, _, _| {}, |_, (), window, _| input::hear_pointer(window)).absolute())
             .child(mount::mount_fn(move |_, _| root()).0)
             .child(mount::mount_fn(|_, _| toast_layer()).0)
             .child(tooltip_overlay(cx))

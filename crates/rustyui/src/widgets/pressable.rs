@@ -3,14 +3,14 @@
 use super::{
     cover::cover,
     face::Face,
-    layout::{raised, z_index},
     shared::{Ring, native},
 };
 use crate::{
-    AnyView, Callback, IntoText, Look, Read, StateStyle, Style, THEME, View,
+    AnyView, Callback, IntoText, Look, Read, Style, THEME, View,
     mount::Spot,
-    raw,
+    order::{at_index, take_index},
     style::{StyleData, states::refine},
+    view::raw_in,
 };
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Element, ElementId, GlobalElementId, InspectorElementId,
@@ -34,7 +34,7 @@ use std::panic::Location;
 ///     .padding(16)
 ///     .border(1, 0xd4d4d8)
 ///     .hover(|it| it.background(0xf4f4f5).shadow(Shadow::Small))
-///     .pressed(|it| it.background(0xe4e4e7));
+///     .active(|it| it.background(0xe4e4e7));
 /// ```
 pub fn pressable<Kind>(name: impl IntoText<Kind>, child: impl View) -> Pressable {
     Pressable {
@@ -87,18 +87,8 @@ impl Pressable {
         self
     }
 
-    /// How it looks while the mouse button is held down on it: the same as
-    /// [`active`](StateStyle::active).
-    ///
-    /// ```
-    /// # use rustyui::prelude::*;
-    /// pressable("Save", text("Save")).pressed(|it| it.opacity(0.7));
-    /// ```
-    pub fn pressed(self, style: impl FnOnce(Look) -> Look) -> Self {
-        self.active(style)
-    }
-
-    /// How it looks while the keyboard is on it. This replaces the ring that shows there.
+    /// How it looks while the keyboard is on it, until a press. This replaces the ring that shows
+    /// there, unless it changes nothing that can be seen.
     ///
     /// ```
     /// # use rustyui::prelude::*;
@@ -126,7 +116,8 @@ impl Pressable {
     fn build(mut self) -> AnyView {
         let theme = THEME.get();
         self.style.settle();
-        let z = z_index(&self.style);
+        let index = self.style.index();
+        let in_flow = self.style.in_flow();
         let own = &self.style.base;
         let shadows = own.box_shadow.clone();
         let on_press = self.on_press;
@@ -154,30 +145,15 @@ impl Pressable {
             face.looks((!more.states.is_empty()).then(|| Box::new(more.states.clone())));
         }
         let on_click = move |_: &ClickEvent, _: &mut Window, _: &mut App| on_press.call(());
-        raised(
-            raw(cover(
-                face.build(on_click, Unheard(self.child.at(Spot::ONLY))),
-            )),
-            z,
+        at_index(
+            raw_in(
+                cover(face.build(on_click, Unheard(self.child.at(Spot::ONLY)))),
+                in_flow,
+            ),
+            index,
         )
     }
 }
-
-/// What the closure of [`hover`](StateStyle::hover), [`active`](StateStyle::active) and
-/// [`focus_visible`](Pressable::focus_visible) gets. It is a [`Look`], with all styles.
-///
-/// A look used in several places is a plain function:
-///
-/// ```
-/// use rustyui::{PressableStyle, prelude::*};
-///
-/// fn lifted(it: PressableStyle) -> PressableStyle {
-///     it.shadow(Shadow::Medium)
-/// }
-///
-/// pressable("Save", text("Save")).hover(lifted);
-/// ```
-pub type PressableStyle = Look;
 
 /// The content of a button, which screen readers skip: the button says its name.
 struct Unheard(AnyElement);
@@ -210,7 +186,10 @@ impl Element for Unheard {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        (self.0.request_layout(window, cx), ())
+        let layout = self.0.request_layout(window, cx);
+        // Counts in the button only.
+        take_index();
+        (layout, ())
     }
 
     fn prepaint(

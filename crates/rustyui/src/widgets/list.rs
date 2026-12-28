@@ -2,19 +2,19 @@
 
 use super::{
     cover::cover,
-    layout::{LINE, Vertical, raised, z_index},
-    shared::{RING, ROOM, focus_ring, keep_in_view, keep_wheel, native, scroll_bar, use_native},
+    layout::{LINE, Vertical},
+    shared::{RING, ROOM, keep_in_view, keep_wheel, keys_ring, native, scroll_bar, use_native},
 };
 use crate::{
     AnyView, IntoText, Style, View,
     mount::{Key, KeyMap, Spot, mount_fn},
-    raw,
+    order::{at_index, changes, written_at},
     style::{
         StyleData,
         motion::{Moves, Moving, Values},
         states::{More, Stated},
     },
-    view::ItemKeys,
+    view::{ItemKeys, raw_in},
 };
 use gpui::{
     AnyElement, App, Bounds, ContentMask, DefiniteLength, Div, Element, ElementId, FocusHandle,
@@ -43,6 +43,9 @@ const PASSED_ROWS: usize = 20;
 /// Give the list a `.height(..)`, or put it in a column that has a height. It takes the free space
 /// there, and is 120 pixels high where nothing bounds it, or its `.max_height(..)` if that is less.
 /// `.min_height(..)` takes the place of those 120 pixels. `.gap(..)` adds space between rows.
+/// A look such as `hover` does not change the `gap`.
+/// A height that is a part of the parent, such as `FULL`, needs a parent that has a height: in one
+/// that is as high as its content the list has none, and the 120 pixels do not apply.
 ///
 /// The list scrolls with the wheel. It also scrolls with the arrow keys, Page Up, Page Down, Home
 /// and End when it, or a control in one of its rows, has the keyboard. A control keeps the keys
@@ -107,8 +110,9 @@ impl Style for List {
 }
 
 impl View for List {
-    fn view(self) -> AnyView {
-        let z = z_index(&self.style);
+    fn view(mut self) -> AnyView {
+        let index = self.style.index();
+        let in_flow = self.style.in_flow();
         let states = self.style.rare().map(|it| it.states.clone());
         let list = native(move |window, cx| {
             let state = use_native(|| ListState::new(0, ListAlignment::Top, px(OVERDRAW)));
@@ -117,6 +121,7 @@ impl View for List {
             let row_focus = keep_rows(&state, &known, &self.keys, cx);
             tab_to_hidden_rows(&state, &row_focus, window, cx);
 
+            self.style.settle_border();
             let (frame, mut gap) = sized(self.style.base);
             let transition = states.as_ref().and_then(More::transition);
             if let Some(moves) = transition.and_then(|it| it.moves) {
@@ -144,13 +149,12 @@ impl View for List {
                 seen.replace(moved.logical_scroll_top()) != moved.logical_scroll_top()
             });
 
-            let frame = frame
+            let frame = keys_ring(frame, window, cx)
                 .role(Role::List)
                 .aria_size_of_set(self.keys.len())
                 .when_some(self.label, |list, label| list.aria_label(label))
                 .test_support()
                 .track_focus(&focus)
-                .focus_visible(focus_ring)
                 // Also gets the keys that a control in a row does not use.
                 .on_key_down(move |event, _, cx| {
                     if scroll_with_key(&scrolled, event) {
@@ -173,9 +177,9 @@ impl View for List {
                 .child(scroll_bar(ScrollbarAxis::Vertical, &state))
                 // Tells a scroll around the list where to look when the list gets the keyboard.
                 .a11y_disabled(false);
-            raw(cover(Stated::of(frame, states.as_ref())))
+            raw_in(cover(Stated::of(frame, states.as_ref())), in_flow)
         });
-        raised(list, z)
+        at_index(list, index)
     }
 }
 
@@ -186,7 +190,7 @@ fn sized(mut style: StyleRefinement) -> (Div, Option<DefiniteLength>) {
     // least size wins.
     let (least, most) = (&mut style.min_size, &mut style.max_size);
     (least.width, most.width) = match set(style.size.width) {
-        Some(width) => between(width, set(least.width), None),
+        Some(width) => between(width, set(least.width), set(most.width)),
         None => (least.width.or(Some(px(0.).into())), most.width),
     };
     (least.height, most.height) = match set(style.size.height) {
@@ -220,7 +224,6 @@ fn moved_gap(
     now.style.gap.height
 }
 
-/// A size that was set, or none.
 fn set(length: Option<gpui::Length>) -> Option<DefiniteLength> {
     match length {
         Some(gpui::Length::Definite(length)) => Some(length),
@@ -251,7 +254,7 @@ fn between(
         let size = Some(size.min(most).max(least).into());
         return (size, size);
     }
-    // One of them is only known once the parent is. The free space decides between the others.
+    // A part of the parent (`size_known` is none) is unknown here; the flex free space settles it.
     let least = least.unwrap_or(if most.is_some() { px(0.).into() } else { size });
     let most = most.filter(|_| size_known.is_none()).unwrap_or(size);
     (Some(least.into()), Some(most.into()))
@@ -318,6 +321,7 @@ fn rows(
     let count = keys.len();
     let list = list.clone();
     let scroll = state.clone();
+    let reordered = Rc::new(Cell::new(false));
     gpui::list(state, move |index, _, _| {
         let row = row.clone();
         let list = list.clone();
@@ -339,12 +343,13 @@ fn rows(
             .aria_size_of_set(count)
             .w_full()
             .when_some(gap.filter(|_| index + 1 < count), |item, gap| item.pb(gap))
-            .child(Vertical(content));
+            .child(Vertical::new(content));
         Row {
             element: element.into_any_element(),
             focus: focus[index].clone(),
             list: scroll.clone(),
             index,
+            reordered: reordered.clone(),
         }
         .into_any_element()
     })
@@ -367,6 +372,8 @@ struct Row {
     focus: FocusHandle,
     list: ListState,
     index: usize,
+    /// Whether something in any row is not drawn in the written order. The rows share it.
+    reordered: Rc<Cell<bool>>,
 }
 
 impl Row {
@@ -439,7 +446,11 @@ impl Element for Row {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let mask = self.mask(bounds, window, cx);
-        window.with_content_mask(mask, |window| self.element.prepaint(window, cx));
+        let (reordered, _) =
+            changes(|| window.with_content_mask(mask, |window| self.element.prepaint(window, cx)));
+        if reordered {
+            self.reordered.set(true);
+        }
         // `gpui::List` would place its rows again and report their accessibility nodes twice.
         if let Some(asked) = window.take_autoscroll() {
             self.bring_into_view(bounds, asked, window, cx);
@@ -457,7 +468,13 @@ impl Element for Row {
         window: &mut Window,
         cx: &mut App,
     ) {
-        window.with_content_mask(*mask, |window| self.element.paint(window, cx));
+        window.with_content_mask(*mask, |window| {
+            if self.reordered.get() {
+                written_at(self.index, window, |window| self.element.paint(window, cx));
+            } else {
+                self.element.paint(window, cx);
+            }
+        });
     }
 }
 

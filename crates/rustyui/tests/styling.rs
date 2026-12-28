@@ -61,13 +61,13 @@ fn an_image_stays_inside_its_padding_and_border() {
     assert_eq!(app.bounds("Framed").size, gpui::size(px(76.), px(38.)));
 }
 
-/// Bug: `Text` and `PressableStyle` cannot be named with the prelude alone.
+/// Bug: `Text` and `Look` cannot be named with the prelude alone.
 #[test]
 fn a_helper_can_name_its_text_and_its_look_with_the_prelude() {
     fn clamp(it: Text) -> Text {
         it.max_lines(1)
     }
-    fn lifted(it: PressableStyle) -> PressableStyle {
+    fn lifted(it: Look) -> Look {
         it.shadow(Shadow::Medium)
     }
     let _ = pressable("Card", clamp(text("Card"))).hover(lifted);

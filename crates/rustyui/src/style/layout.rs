@@ -2,7 +2,7 @@
 
 use super::{Style, write, write_some};
 use crate::{Length, Number};
-use gpui::Styled;
+use gpui::{GridLocation, GridPlacement, StyleRefinement, Styled, relative};
 
 /// What the layout of a box has besides the values of GPUI.
 #[derive(Clone, Default)]
@@ -110,13 +110,21 @@ pub trait LayoutStyle: Style {
         write(self, |it| it.max_h(height))
     }
 
-    /// Takes the free space of the parent, and no more than that.
+    /// Shares the free space of the parent with the other growing children, one part each. See
+    /// [`grow_by`](Self::grow_by) for more parts. A [`basis`](Self::basis) that was set, before or
+    /// after, is the size it grows from; without one it grows from nothing.
+    ///
+    /// ```
+    /// # use rustyui::prelude::*;
+    /// row((text("A").grow(), text("B").grow()));
+    /// ```
     fn grow(self) -> Self {
-        write(self, |it| it.flex_1())
+        self.grow_by(1)
     }
 
-    /// Takes `share` parts of the free space of the parent, where `grow` takes one:
-    /// `.grow_by(2)` is twice as wide as a sibling with `.grow()`.
+    /// Shares the free space of the parent with the other growing children, `share` parts where
+    /// `grow` takes one: `.grow_by(2)` is twice as wide as a sibling with `.grow()`. Like
+    /// [`grow`](Self::grow), it keeps a [`basis`](Self::basis) that was set.
     ///
     /// ```
     /// # use rustyui::prelude::*;
@@ -124,10 +132,11 @@ pub trait LayoutStyle: Style {
     /// ```
     fn grow_by(self, share: impl Number) -> Self {
         let share = share.number().max(0.);
-        write(self, |it| {
-            it.flex_grow(share)
-                .flex_shrink(1.)
-                .flex_basis(gpui::relative(0.))
+        write(self, |mut it| {
+            let basis = it.style().flex_basis;
+            let mut it = it.flex_grow(share).flex_shrink(1.).flex_basis(relative(0.));
+            it.style().flex_basis = basis.or(it.style().flex_basis);
+            it
         })
     }
 
@@ -144,11 +153,11 @@ pub trait LayoutStyle: Style {
     }
 
     /// The size along the layout before the free space is shared out, instead of the size of the
-    /// content.
+    /// content. With [`grow`](Self::grow), in either order, the box grows from this size.
     ///
     /// ```
     /// # use rustyui::prelude::*;
-    /// row((text("A").basis(200).grow(), text("B")));
+    /// row((text("A").basis(200).grow(), text("B").basis(100).grow()));
     /// ```
     fn basis(self, size: impl Into<Length>) -> Self {
         let size = size.into().any();
@@ -254,10 +263,11 @@ pub trait LayoutStyle: Style {
         })
     }
 
-    /// Draws the box above everything that has a lower index, also what comes later in its parent,
-    /// and keeps the pointer from what is under it. A box without an index is at 0. Dialogs, menus
-    /// and toasts stay above every index, so the most is 99 and a higher number counts as 99.
-    /// Works on every widget.
+    /// Draws the box above the children of the same parent that have a lower index, also those that
+    /// come later, and keeps the pointer from what is under it. Children with the same index are
+    /// drawn as written, and one without an index is at 0. Tab goes through the controls as written,
+    /// whatever their index. Dialogs, menus, tooltips and toasts stay above every index. Works on
+    /// every widget.
     ///
     /// ```
     /// # use rustyui::prelude::*;
@@ -317,7 +327,11 @@ pub trait LayoutStyle: Style {
     /// grid((text("A").column_span(2), text("B"))).columns(3);
     /// ```
     fn column_span(self, columns: u16) -> Self {
-        write(self, |it| it.col_span(columns.max(1)))
+        write(self, |mut it| {
+            // Only the end: GPUI's own `col_span` also writes the start, and so drops a start line.
+            it.style().grid_location_mut().column.end = GridPlacement::Span(columns.max(1));
+            it
+        })
     }
 
     /// In a [`grid`](crate::grid): spans all columns.
@@ -348,7 +362,10 @@ pub trait LayoutStyle: Style {
     /// grid((text("A").row_span(2), text("B"))).columns(2).rows(2);
     /// ```
     fn row_span(self, rows: u16) -> Self {
-        write(self, |it| it.row_span(rows.max(1)))
+        write(self, |mut it| {
+            it.style().grid_location_mut().row.end = GridPlacement::Span(rows.max(1));
+            it
+        })
     }
 
     /// In a [`grid`](crate::grid): starts at this row, counting from 1. A negative number counts
@@ -371,12 +388,29 @@ pub trait LayoutStyle: Style {
 
 impl<S: Style> LayoutStyle for S {}
 
-/// Keeps a parent from shrinking a side that was set to pixels.
-fn held<S: Styled>(it: S, side: Length) -> S {
-    if side.fixed().is_some() {
-        it.flex_shrink_0()
-    } else {
-        it
+/// Keeps a parent from shrinking a side that was set to pixels, and takes that back where it is
+/// set to something else.
+fn held<S: Styled>(mut it: S, side: Length) -> S {
+    it.style().flex_shrink = side.fixed().map(|_| 0.);
+    it
+}
+
+/// Keeps what an earlier style said about where a box stands in a grid, for each end that the
+/// style added after it leaves open: a look with `row_start` does not take away a column span.
+pub(super) fn keep_grid(earlier: Option<GridLocation>, base: &mut StyleRefinement) {
+    let (Some(earlier), Some(now)) = (earlier, base.grid_location.as_mut()) else {
+        return;
+    };
+    for (now, earlier) in [
+        (&mut now.column, earlier.column),
+        (&mut now.row, earlier.row),
+    ] {
+        if now.start == GridPlacement::Auto {
+            now.start = earlier.start;
+        }
+        if now.end == GridPlacement::Auto {
+            now.end = earlier.end;
+        }
     }
 }
 

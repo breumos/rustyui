@@ -13,10 +13,10 @@ A number is pixels. `percent(n)`, `FULL`, `rem(n)` and `AUTO` are the other leng
 |---|---|
 | `.width(n)`, `.height(n)` | The size of the box |
 | `.min_width(n)`, `.max_width(n)`, `.min_height(n)`, `.max_height(n)` | Limits. A `max_*` does not clip |
-| `.grow()` | Takes the free room along the layout. Like `flex: 1` |
+| `.grow()` | Shares the free room along the layout, one part each with the other growing boxes. Keeps a `.basis(..)` set before or after it |
 | `.grow_by(n)` | Takes `n` shares of the free room. In a row, `.grow()` next to `.grow_by(2)` gives one third and two thirds |
 | `.shrink(n)` | Gives up `n` shares of the missing room. `.shrink(0)` keeps the size |
-| `.basis(len)` | The size along the layout before the free room is shared out |
+| `.basis(len)` | The size along the layout before the free room is shared out. With `.grow()` the box is `len` plus its share |
 | `.align_self(Align)` | Where this box stands across its parent, whatever the parent's `.align()` says |
 | `.aspect_ratio(n)` | Width over height, where one of the two is known |
 | `.overflow_hidden()`, `.overflow_x_hidden()`, `.overflow_y_hidden()` | Clip what is outside the box |
@@ -71,7 +71,7 @@ The columns are equal. There are no tracks of a fixed width.
 
 `.absolute()` takes a box out of the layout and puts it against its parent. The other children leave no room for it. Set the side with `.top()`, `.right()`, `.bottom()` and `.left()`, or all four with `.inset()`. They take a number, a `percent` or `FULL`.
 
-`.z_index(n)` draws a box above boxes with a lower index, and keeps the pointer from what is under it. The most is 99, and a higher number counts as 99. Dialogs, menus and toasts stay above every index. It works on every widget.
+`.z_index(n)` draws a box above the children of the same parent that have a lower index, and keeps the pointer from what is under it. Children with the same index are drawn as written, and a box without an index is at 0. The Tab key goes through controls as written. Dialogs, menus, tooltips and toasts stay above every index. It works on every widget.
 
 ```rust,no_run
 # use rustyui::prelude::*;
@@ -119,6 +119,7 @@ fn tiles(names: Vec<String>) -> impl View {
 ```
 
 - It fills its parent. Its content cannot size it. To make it larger or smaller, set `.width()` or `.height()` on it, or `.grow()` along the layout.
+- In a `scroll`, a `list` row or a column as high as its content the parent has no height to fill: give the container a `.height(..)`, or it has none.
 - The content is built inside the padding and the border of the container.
 - State inside it is kept while the room changes.
 - Give a `grid` inside it `.width(FULL)`. Without it the grid has no width to share, and its columns follow the widest child.
@@ -126,7 +127,7 @@ fn tiles(names: Vec<String>) -> impl View {
 ## Limits
 
 - Grid columns are equal.
-- `.z_index()` goes up to 99.
+- `.z_index()` compares the children of one parent only.
 - `.rows(n)` needs a height on the grid.
 - The content of a `container` cannot size it.
 - There is no `sticky`. A box is either in the layout or `.absolute()`.

@@ -205,23 +205,39 @@ pub(crate) fn placed<E: Placed>(element: E) -> AnyView {
 
 /// The view of any GPUI element.
 pub(crate) fn wrapped<E: Element>(element: E) -> AnyView {
+    wrapped_in(element, true)
+}
+
+/// The view of any GPUI element. One that is `in_flow` keeps its size as the item of a scroll,
+/// one that is not (it is `absolute`) takes no room there.
+pub(crate) fn wrapped_in<E: Element>(element: E, in_flow: bool) -> AnyView {
     let element = Wrapped {
         element,
         spot: None,
         there: OnceCell::new(),
     };
-    AnyView(
-        element.into_any(),
-        &Steps {
-            place: |element, spot| {
-                set_spot::<Wrapped<E>>(element, spot);
-                if let Some(axis) = spot.item {
-                    as_item(element, axis);
-                }
+    if in_flow {
+        AnyView(
+            element.into_any(),
+            &Steps {
+                place: |element, spot| {
+                    set_spot::<Wrapped<E>>(element, spot);
+                    if let Some(axis) = spot.item {
+                        as_item(element, axis);
+                    }
+                },
+                build: None,
             },
-            build: None,
-        },
-    )
+        )
+    } else {
+        AnyView(
+            element.into_any(),
+            &Steps {
+                place: set_spot::<Wrapped<E>>,
+                build: None,
+            },
+        )
+    }
 }
 
 /// Puts a box around the item of a scroll.

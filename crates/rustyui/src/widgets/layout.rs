@@ -3,25 +3,27 @@
 use super::{
     cover::{cover, covered_if, layer},
     frame::Frame,
-    shared::{RING, ROOM, focus_ring, keep_in_view, keep_wheel, native, scroll_bar, use_native},
+    shared::{RING, ROOM, keep_in_view, keep_wheel, keys_ring, native, scroll_bar, use_native},
 };
 use crate::{
     Align, AnyView, Children, IntoChildren, IntoText, Justify, Read, Style, THEME, View,
-    mount::{Placed, Spot, Steps, placed},
+    mount::placed,
+    order::{at_index, in_dialog},
     raw,
     style::{
         StyleData,
         states::{Looks, More, Stated},
         write,
     },
+    view::raw_in,
 };
 use gpui::{
     AnyElement, App, Axis, Bounds, DefiniteLength, Div, Element, ElementId, EntityId, FocusHandle,
     GlobalElementId, Hitbox, InspectorElementId, InteractiveElement, IntoElement, KeyDownEvent,
-    Keystroke, LayoutId, ParentElement, Pixels, Role, ScrollHandle, Stateful,
+    Keystroke, LayoutId, ParentElement, Pixels, Position, Role, ScrollHandle, Stateful,
     StatefulInteractiveElement, StyleRefinement, Styled, Window, canvas, div, point, px,
 };
-use gpui_base::{A11yDisabledExt, ScrollbarAxis, layer_priority};
+use gpui_base::{A11yDisabledExt, ScrollbarAxis};
 use std::{
     cell::{Cell, RefCell},
     panic::Location,
@@ -130,125 +132,22 @@ impl View for Layout {
             Arrangement::Column => (false, self.children),
             Arrangement::Row => (true, self.children),
             Arrangement::Stack => {
-                let children = self.children.into_elements().enumerate();
-                let layers = children.map(|(index, child)| {
-                    if index == 0 {
+                let layers = self.children.wrapped(|position, child| {
+                    raw(if position == 0 {
                         div().child(child)
                     } else {
                         // Without this, a press would also reach what the child covers.
                         div().absolute().inset_0().child(layer(child))
-                    }
+                    })
                 });
                 // The inner box keeps every layer inside the padding.
-                let layers = raw(div().relative().size_full().children(layers));
+                let mut inside = Box::<StyleData>::default();
+                inside.write().relative().size_full();
+                let layers = placed(Frame::new(inside, false, layers));
                 (false, layers.into_children())
             }
         };
-        let z = z_index(&self.style);
-        raised(placed(Frame::new(self.style, row, children)), z)
-    }
-}
-
-/// The most a [`z_index`](crate::LayoutStyle::z_index) counts. Popups of the library start above it.
-const MOST_Z: u16 = 99;
-
-/// What `style` has for [`z_index`](crate::LayoutStyle::z_index).
-pub(super) fn z_index(style: &StyleData) -> Option<u16> {
-    style.rare().and_then(|more| more.layout.z)
-}
-
-/// The view in the layer that `z` asks for, or the view itself.
-#[inline]
-pub(super) fn raised(view: AnyView, z: Option<u16>) -> AnyView {
-    match z.filter(|&z| z > 0) {
-        Some(z) => in_layer(view, z),
-        None => view,
-    }
-}
-
-#[inline(never)]
-fn in_layer(view: AnyView, z: u16) -> AnyView {
-    let AnyView(child, steps) = view;
-    placed(Raised {
-        child: Some(child),
-        steps,
-        z: z.min(MOST_Z),
-        priority: 0,
-    })
-}
-
-/// Lays out in its place as its child does, and draws the child later, above the elements that are
-/// not raised. What is in it keeps the pointer from what is under it, as the upper layer of a
-/// [`stack`] does.
-struct Raised {
-    child: Option<AnyElement>,
-    steps: &'static Steps,
-    z: u16,
-    priority: usize,
-}
-
-impl Placed for Raised {
-    fn place(&mut self, spot: Spot) {
-        if let Some(child) = &mut self.child {
-            (self.steps.place)(child, spot);
-        }
-    }
-}
-
-impl Element for Raised {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        // Inside a dialog the layer is above the dialog, and below what the dialog opens.
-        self.priority = layer_priority(usize::from(self.z));
-        let child = self
-            .child
-            .take()
-            .expect("a raised element is laid out once");
-        let mut region = layer(child).into_any_element();
-        let layout = region.request_layout(window, cx);
-        self.child = Some(region);
-        (layout, ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        _: &mut App,
-    ) {
-        let child = self.child.take().expect("a raised element is drawn once");
-        window.defer_draw(child, window.element_offset(), self.priority, None);
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
-        _: &mut Window,
-        _: &mut App,
-    ) {
+        placed(Frame::new(self.style, row, children))
     }
 }
 
@@ -264,7 +163,7 @@ pub(super) fn side_by_side<R>(row: bool, f: impl FnOnce() -> R) -> R {
 ///
 /// When they do not fit it also scrolls with the arrow keys, Page Up, Page Down, Home and End,
 /// except while a text field in it has the keyboard. Tab stops at it only if nothing inside takes
-/// the keyboard.
+/// the keyboard. A look such as `hover` does not change its `gap`.
 pub fn scroll(children: impl IntoChildren) -> Scroll {
     let mut style = Box::<StyleData>::default();
     style.write().flex().flex_col().min_w_0().min_h_0();
@@ -314,7 +213,7 @@ impl View for Scroll {
             label,
         } = self;
         style.settle();
-        let z = z_index(&style);
+        let index = style.index();
         let states = style.rare().map(|it| it.states.clone());
 
         // The space around and between the children scrolls with them.
@@ -327,7 +226,7 @@ impl View for Scroll {
 
         let mut frame = div();
         *frame.style() = std::mem::take(style);
-        raised(
+        at_index(
             native(move |window, cx| {
                 scrolling(
                     frame,
@@ -339,7 +238,7 @@ impl View for Scroll {
                     cx,
                 )
             }),
-            z,
+            index,
         )
     }
 }
@@ -389,6 +288,7 @@ fn scrolling(
         },
     };
     let filled = frame.style().background.is_some();
+    let in_flow = frame.style().position != Some(Position::Absolute);
     let measured = handle.clone();
     let watch = canvas(
         move |_, window, cx| {
@@ -412,8 +312,8 @@ fn scrolling(
         frame = frame
             .role(Role::ScrollView)
             .track_focus(&focus.tab_stop(overflows))
-            .focus_visible(focus_ring)
             .on_key_down(keys);
+        frame = keys_ring(frame, window, cx);
     }
     let frame = keep_in_view(frame, handle, axis);
     // Tells a scroll around this one where to look when this one gets the keyboard.
@@ -421,9 +321,9 @@ fn scrolling(
     let frame = Stated::of(frame, states);
     let frame = covered_if(filled, frame);
     if horizontal {
-        raw(along(true, frame.0))
+        raw_in(along(true, frame.0), in_flow)
     } else {
-        raw(Vertical(frame.0))
+        raw_in(Vertical::new(frame.0), in_flow)
     }
 }
 
@@ -495,9 +395,7 @@ impl Element for Area {
             cx,
             |_, offset, hitbox, window, cx| {
                 window.with_element_offset(offset, |window| {
-                    children.each(|child| {
-                        child.prepaint(window, cx);
-                    });
+                    children.prepaint(window, cx);
                 });
                 hitbox
             },
@@ -522,7 +420,7 @@ impl Element for Area {
             hitbox,
             window,
             cx,
-            |_, window, cx| children.each(|child| child.paint(window, cx)),
+            |_, window, cx| children.paint(window, cx),
         );
     }
 }
@@ -675,7 +573,28 @@ fn pass_focus_on(focus: &FocusHandle, window: &mut Window, cx: &mut App) {
 }
 
 /// Marks what is in something that scrolls up and down, while it is laid out.
-pub(super) struct Vertical(pub(super) AnyElement);
+pub(super) struct Vertical {
+    child: AnyElement,
+    /// The dialog that this is the content of.
+    dialog: Option<usize>,
+}
+
+impl Vertical {
+    pub(super) fn new(child: impl IntoElement) -> Self {
+        Self {
+            child: child.into_any_element(),
+            dialog: None,
+        }
+    }
+
+    /// The content of a dialog with this many dialogs under it.
+    pub(super) fn of_dialog(child: impl IntoElement, under: usize) -> Self {
+        Self {
+            dialog: Some(under),
+            ..Self::new(child)
+        }
+    }
+}
 
 impl Element for Vertical {
     type RequestLayoutState = ();
@@ -698,7 +617,7 @@ impl Element for Vertical {
     ) -> (LayoutId, ()) {
         let outer = IN_VERTICAL.replace(true);
         let outer_row = IN_ROW.replace(false);
-        let layout = self.0.request_layout(window, cx);
+        let layout = self.child.request_layout(window, cx);
         IN_VERTICAL.set(outer);
         IN_ROW.set(outer_row);
         (layout, ())
@@ -713,7 +632,7 @@ impl Element for Vertical {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.0.prepaint(window, cx);
+        self.child.prepaint(window, cx);
     }
 
     fn paint(
@@ -726,7 +645,74 @@ impl Element for Vertical {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.0.paint(window, cx);
+        match self.dialog {
+            Some(under) => in_dialog(under, window, |window| self.child.paint(window, cx)),
+            None => self.child.paint(window, cx),
+        }
+    }
+}
+
+/// Remembers whether it stands in a scroll that goes up and down, and says so again when its child
+/// is made and laid out in `prepaint`, as a [`container`](super::container::container) does.
+pub(super) struct Remembered {
+    child: AnyElement,
+}
+
+/// Wraps `child`, which is laid out in `prepaint`, so that it knows what it stands in.
+pub(super) fn remembered(child: impl IntoElement) -> Remembered {
+    Remembered {
+        child: child.into_any_element(),
+    }
+}
+
+impl Element for Remembered {
+    type RequestLayoutState = bool;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, bool) {
+        let vertical = IN_VERTICAL.get();
+        (self.child.request_layout(window, cx), vertical)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        vertical: &mut bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let outer = IN_VERTICAL.replace(*vertical);
+        self.child.prepaint(window, cx);
+        IN_VERTICAL.set(outer);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut bool,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
     }
 }
 

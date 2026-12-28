@@ -160,8 +160,10 @@ impl TestApp {
         // There is no screen here that asks for a frame.
         self.context.cx.update(|cx| {
             for window in cx.windows() {
-                let drawn = window.update(cx, |_, window, cx| window.simulate_next_frame(cx));
-                drawn.expect("a window of the app is open");
+                // One that was drawn before can have closed it.
+                window
+                    .update(cx, |_, window, cx| window.simulate_next_frame(cx))
+                    .ok();
             }
         });
         self.settle();

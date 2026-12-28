@@ -25,7 +25,7 @@ fn invoice_card(number: u32, due: String, #[prop] on_open: Callback) -> impl Vie
         .width(320)
         .border(1, theme.border)
         .hover(|it| it.background(theme.surface).shadow(Shadow::Medium))
-        .pressed(|it| it.opacity(0.8))
+        .active(|it| it.opacity(0.8))
 }
 ```
 
@@ -36,13 +36,13 @@ fn invoice_card(number: u32, due: String, #[prop] on_open: Callback) -> impl Vie
 | `.on_press(f)` | Runs `f` on a click, Enter or Space |
 | `.disabled(bool)` | Disabled, it ignores the mouse and the keyboard, Tab skips it and it fades |
 | `.hover(\|it\| ...)` | The look under the pointer |
-| `.active(\|it\| ...)`, `.pressed(\|it\| ...)` | The look while the mouse button is held down on it. It goes over the hover look. `.pressed()` is another name for `.active()` |
+| `.active(\|it\| ...)` | The look while the mouse button is held down on it. It goes over the hover look. |
 | `.focus_visible(\|it\| ...)` | The look while the keyboard is on it. It replaces the built-in focus ring |
 | Style methods | The box itself takes the methods of [Styling](/docs/styling) |
 
-Inside these closures, `it` is a `PressableStyle`, which is a [`Look`](/docs/styling#looks). It takes every style method, and only what you set changes. See [States](/docs/styling-states).
+Inside these closures, `it` is a [`Look`](/docs/styling#looks). It takes every style method, and only what you set changes. See [States](/docs/styling-states).
 
-To reuse a hover look, write it as a function from `PressableStyle` to `PressableStyle`.
+To reuse a hover look, write it as a function from `Look` to `Look`.
 
 ## The default look
 

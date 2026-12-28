@@ -122,7 +122,7 @@ A function `fn panel<S: Style>(it: S) -> S` also works. It takes anything with s
 | `cursor: pointer` | `.cursor(Cursor::Pointer)` |
 | `object-fit: cover` | `.object_fit(Fit::Cover)`, on images only |
 
-`Cursor` is `Default`, `Pointer`, `Text`, `Grab`, `Grabbing`, `NotAllowed`, `Crosshair`, `ResizeX` or `ResizeY`. `Fit` is `Cover`, `Contain`, `Fill` (the default), `ScaleDown` or `None`.
+`Cursor` is `Default`, `Pointer`, `Text`, `Grab`, `Grabbing`, `NotAllowed`, `Crosshair`, `ResizeX` or `ResizeY`. `Fit` is `Cover`, `Contain` (the default), `Fill`, `ScaleDown` or `None`.
 
 ### Shadows
 
@@ -147,7 +147,7 @@ fn note() -> impl View {
 
 ### Colours of the sides
 
-A box can have a colour for each side. Only `column`, `row`, `grid` and `text` show them. On other widgets the first colour you set is used for all sides. `.border(..)` resets the side colours. On a `Look`, `.border_color(color)` changes the colour of every side and keeps the width, which is what a hover look wants.
+A box can have a colour for each side. Only `column`, `row`, `grid` and `text` show them. On other widgets the colour of the first side with a border, in the order top, right, bottom and left, is used for all sides. `.border(..)` resets the side colours. `.border_color(color)` changes the colour of every side and keeps the width, which is what a hover look wants.
 
 ## Text styles
 
@@ -160,7 +160,7 @@ A box can have a colour for each side. Only `column`, `row`, `grid` and `text` s
 | `text-decoration: underline`, `line-through` | `.underline()`, `.strikethrough()` |
 | `text-align: center` | `.text_align(Align::Center)` |
 | `line-height: 1.5` | `.line_height(1.5)`, times the text size |
-| `white-space: nowrap` | `.nowrap()` |
+| `white-space: nowrap` | `.nowrap()`, with `.overflow_hidden()` to clip |
 | `text-overflow: ellipsis` with `nowrap` | `.truncate()` |
 | `line-clamp: 2` | `.max_lines(2)`, on text and headings |
 | `font-family: Menlo` | `.font("Menlo")` |
@@ -235,7 +235,7 @@ Where CSS uses a margin, do one of these:
 | `overflow: hidden` | `overflow-hidden` | `.overflow_hidden()`, `.overflow_x_hidden()`, `.overflow_y_hidden()` |
 | `overflow-y: auto`, `overflow-x: auto` | `overflow-y-auto` | `scroll(..)`, `scroll(..).horizontal()` |
 | `position: absolute; top: 8px; right: 8px` | `absolute top-2 right-2` | `.absolute().top(8).right(8)`. Also `.bottom()`, `.left()` and `.inset()` |
-| `z-index: 10` | `z-10` | `.z_index(10)`, up to 99 |
+| `z-index: 10` | `z-10` | `.z_index(10)`, among the children of one parent |
 | `grid-column: span 2` | `col-span-2` | `.column_span(2)`, `.column_span_full()` |
 | `grid-column-start: 2` | `col-start-2` | `.column_start(2)` |
 | `grid-row: span 2`, `grid-row-start: 2` | `row-span-2`, `row-start-2` | `.row_span(2)`, `.row_start(2)` |

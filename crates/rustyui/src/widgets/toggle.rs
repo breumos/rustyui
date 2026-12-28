@@ -2,10 +2,10 @@
 
 use super::{
     media::svg_icon,
-    shared::{fit, focus_ring, mark, marked, native, visual_text},
+    shared::{fit, keys_ring, mark, marked, native, visual_text},
 };
 use crate::{AnyView, Bind, IntoText, Read, THEME, View, icons, raw};
-use gpui::{Div, InteractiveElement, ParentElement, Styled, div, px};
+use gpui::{App, Div, ParentElement, Styled, Window, div, px};
 use gpui_base::{Checkbox, Switch};
 
 /// A box to tick.
@@ -61,33 +61,39 @@ impl Toggle {
 impl View for Toggle {
     fn view(self) -> AnyView {
         // The bind is read when drawn: a toggle may be made inside `with` of its own value.
-        native(move |_, _| self.build())
+        native(move |window, cx| self.build(window, cx))
     }
 }
 
 impl Toggle {
-    fn build(self) -> AnyView {
+    fn build(self, window: &Window, cx: &App) -> AnyView {
         let (on, value, disabled) = (self.value.get(), self.value, self.disabled);
         let text = (!self.hide_label).then(|| visual_text(&self.label));
         match self.look {
             Look::CheckBox => raw(fit(marked(
-                Checkbox::new("toggle")
-                    .checked(on)
-                    .disabled(disabled)
-                    .accessibility_label(self.label)
-                    .on_change(move |_, _, _, _| value.set(!value.get()))
-                    .focus_visible(focus_ring),
+                keys_ring(
+                    Checkbox::new("toggle")
+                        .checked(on)
+                        .disabled(disabled)
+                        .accessibility_label(self.label)
+                        .on_change(move |_, _, _, _| value.set(!value.get())),
+                    window,
+                    cx,
+                ),
                 disabled,
             )
             .child(check_mark(on))
             .children(text))),
             Look::Switch => raw(fit(marked(
-                Switch::new("toggle")
-                    .checked(on)
-                    .disabled(disabled)
-                    .accessibility_label(self.label)
-                    .on_change(move |_, _, _, _| value.set(!value.get()))
-                    .focus_visible(focus_ring),
+                keys_ring(
+                    Switch::new("toggle")
+                        .checked(on)
+                        .disabled(disabled)
+                        .accessibility_label(self.label)
+                        .on_change(move |_, _, _, _| value.set(!value.get())),
+                    window,
+                    cx,
+                ),
                 disabled,
             )
             .child(switch_mark(on))

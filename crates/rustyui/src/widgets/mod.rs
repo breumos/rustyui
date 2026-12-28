@@ -3,7 +3,7 @@
 pub(crate) mod button;
 pub(crate) mod choice;
 pub(crate) mod container;
-mod cover;
+pub(crate) mod cover;
 pub(crate) mod dialog;
 mod face;
 pub(crate) mod feedback;

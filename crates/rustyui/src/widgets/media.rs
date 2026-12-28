@@ -1,16 +1,18 @@
 //! Images, icons and the loading sign.
 
 use super::{
-    cover::{cover, covered_if},
-    layout::{raised, z_index},
+    cover::{cover, covered_in},
     shared::visual_text,
 };
 use crate::{
-    AnyView, Color, FULL, IntoText, Length, Read, Style, THEME, View, icons, raw,
+    AnyView, Color, FULL, IntoText, Length, Read, Style, THEME, View, icons,
+    order::at_index,
+    raw,
     style::{
         StyleData,
         states::{More, Stated},
     },
+    view::raw_in,
 };
 use gpui::{
     AbsoluteLength, Animation, AnimationExt, App, Bounds, DefiniteLength, Element, ElementId,
@@ -64,14 +66,16 @@ pub struct Image {
 pub enum Fit {
     /// Fills the box and crops what sticks out, keeping the proportions.
     Cover,
-    /// Shows all of it inside the box, keeping the proportions.
+    /// Shows all of it inside the box, keeping the proportions, centred. This is the fit of an
+    /// image that has none set.
+    #[default]
     Contain,
     /// Stretches to the box, whatever the proportions.
-    #[default]
     Fill,
     /// Like `Contain`, but never larger than the file.
     ScaleDown,
-    /// Shows the file at its own size, cropped by the box.
+    /// Shows the file at its own size from the top left corner, cropped by the box. GPUI does not
+    /// centre it.
     None,
 }
 
@@ -138,8 +142,9 @@ impl View for Image {
         // proportions when only one side is set. It is drawn over its padding, though, so with
         // padding they go on a box around it.
         self.style.settle();
-        let z = z_index(&self.style);
+        let index = self.style.index();
         let states = self.style.rare().map(|it| it.states.clone());
+        let in_flow = self.style.in_flow();
         let style = self.style.base;
         let padding = &style.padding;
         let sides = [padding.top, padding.right, padding.bottom, padding.left];
@@ -174,18 +179,19 @@ impl View for Image {
             None => cover(Stated::of(image, own.as_ref())),
         };
         let Some(style) = frame else {
-            return raised(raw(image), z);
+            return at_index(raw_in(image, in_flow), index);
         };
         let filled = style.background.is_some();
         let mut frame = div();
         *frame.style() = style;
         let frame = Stated::of(frame.flex().child(image), for_box.as_ref());
-        raised(covered_if(filled, frame), z)
+        at_index(covered_in(filled, in_flow, frame), index)
     }
 }
 
-/// The style of an image inside a box that has `frame`'s padding. The width and height set on
-/// `frame` include that padding and the border, so the image gets what is left.
+/// The style of an image inside a box that has `frame`'s padding and border. A side that is set on
+/// `frame` includes them, so the image fills what is left of it, also when a look changes it. The
+/// corners are as round as the inside of the box.
 fn inside_padding(frame: &StyleRefinement) -> StyleRefinement {
     let pixels = |length: DefiniteLength| match length {
         DefiniteLength::Absolute(length) => Some(length.to_pixels(px(0.))),
@@ -206,31 +212,52 @@ fn inside_padding(frame: &StyleRefinement) -> StyleRefinement {
     let style = inside.style();
     let border = |width: Option<AbsoluteLength>| width.map(DefiniteLength::Absolute);
     let widths = &frame.border_widths;
-    let across = [
-        padding.left,
-        padding.right,
-        border(widths.left),
-        border(widths.right),
-    ];
-    let down = [
-        padding.top,
-        padding.bottom,
-        border(widths.top),
-        border(widths.bottom),
-    ];
+    let (left, right) = (
+        [padding.left, border(widths.left)],
+        [padding.right, border(widths.right)],
+    );
+    let (top, bottom) = (
+        [padding.top, border(widths.top)],
+        [padding.bottom, border(widths.bottom)],
+    );
+    let across = [left[0], left[1], right[0], right[1]];
+    let down = [top[0], top[1], bottom[0], bottom[1]];
     for (inner, outer) in [
-        (&mut style.size, &frame.size),
         (&mut style.min_size, &frame.min_size),
         (&mut style.max_size, &frame.max_size),
     ] {
         inner.width = less(outer.width, across);
         inner.height = less(outer.height, down);
     }
+    // With a ratio the box has both sides, and the picture fills it, also when a look or keyframes
+    // change the size. Without one the picture takes what is left of the side that was set, and
+    // GPUI gives it the other side by the proportions of the file.
+    if frame.aspect_ratio.is_some() && (frame.size.width.is_some() || frame.size.height.is_some()) {
+        style.size.width = Some(FULL.any());
+        style.size.height = Some(FULL.any());
+    } else {
+        style.size.width = less(frame.size.width, across);
+        style.size.height = less(frame.size.height, down);
+    }
     if frame.flex_grow.is_some() {
         style.flex_grow = frame.flex_grow;
         style.flex_shrink = Some(1.);
         style.flex_basis = frame.flex_basis;
     }
+    let edge = |sides: [Option<DefiniteLength>; 2]| sides.into_iter().flatten().filter_map(pixels);
+    let radii = &frame.corner_radii;
+    let round = |radius: Option<AbsoluteLength>, across: [_; 2], down: [_; 2]| {
+        let (across, down) = (edge(across).sum::<Pixels>(), edge(down).sum::<Pixels>());
+        radius.map(|radius| {
+            (radius.to_pixels(px(0.)) - across.max(down))
+                .max(px(0.))
+                .into()
+        })
+    };
+    style.corner_radii.top_left = round(radii.top_left, left, top);
+    style.corner_radii.top_right = round(radii.top_right, right, top);
+    style.corner_radii.bottom_right = round(radii.bottom_right, right, bottom);
+    style.corner_radii.bottom_left = round(radii.bottom_left, left, bottom);
     style.clone()
 }
 
@@ -453,4 +480,29 @@ fn arc(turned: f32) -> impl IntoElement {
         },
     )
     .size_full()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Bug: a round image with a border showed a square photo inside the border.
+    #[test]
+    fn the_picture_in_a_round_frame_is_round_inside_the_border() {
+        let mut frame = StyleRefinement::default();
+        frame.border_widths.top = Some(px(2.).into());
+        frame.border_widths.right = Some(px(2.).into());
+        frame.border_widths.bottom = Some(px(2.).into());
+        frame.border_widths.left = Some(px(2.).into());
+        frame.padding.left = Some(px(3.).into());
+        frame.corner_radii.top_left = Some(px(20.).into());
+        frame.corner_radii.top_right = Some(px(4.).into());
+
+        let inside = inside_padding(&frame);
+
+        // 20 less the 5 that the border and the padding take on the left; nothing left of 4 less 2.
+        assert_eq!(inside.corner_radii.top_left, Some(px(15.).into()));
+        assert_eq!(inside.corner_radii.top_right, Some(px(2.).into()));
+        assert_eq!(inside.corner_radii.bottom_left, None);
+    }
 }

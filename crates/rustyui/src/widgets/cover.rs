@@ -6,7 +6,7 @@ use super::frame::resolved;
 use crate::{
     AnyView,
     mount::{Placed, Spot},
-    raw,
+    view::raw_in,
 };
 use gpui::{
     AnyElement, App, Bounds, Display, Element, ElementId, GlobalElementId, HitboxBehavior,
@@ -44,10 +44,15 @@ pub(super) fn cover(child: impl IntoElement) -> Region {
 
 /// The finished view of a box. With a background it shows as a whole, and covers what is under it.
 pub(super) fn covered_if(filled: bool, element: impl IntoElement) -> AnyView {
+    covered_in(filled, true, element)
+}
+
+/// Like [`covered_if`]. A box that is not `in_flow` (it is `absolute`) takes no room in a scroll.
+pub(super) fn covered_in(filled: bool, in_flow: bool, element: impl IntoElement) -> AnyView {
     if filled {
-        raw(cover(element))
+        raw_in(cover(element), in_flow)
     } else {
-        raw(element)
+        raw_in(element, in_flow)
     }
 }
 
@@ -66,13 +71,6 @@ pub(super) fn covers(bounds: Bounds<Pixels>, window: &mut Window) {
     });
 }
 
-/// Starts a cover over `bounds`. Gives what was around, to put back after the child.
-fn enter_cover(bounds: Bounds<Pixels>, window: &mut Window) -> Around {
-    // Before the child's own hitboxes, so it only blocks what is under it.
-    covers(bounds, window);
-    AROUND.take()
-}
-
 /// Runs `f`, the prepaint of what is in an element, inside a cover over `bounds` if there are any.
 pub(super) fn covering<R>(
     bounds: Option<Bounds<Pixels>>,
@@ -82,9 +80,20 @@ pub(super) fn covering<R>(
     let Some(bounds) = bounds else {
         return f(window);
     };
-    let before = enter_cover(bounds, window);
+    // Before the hitboxes of what is in it, so it only blocks what is under it.
+    covers(bounds, window);
+    let before = AROUND.take();
     let result = f(window);
     AROUND.set(before);
+    result
+}
+
+/// Runs `f`, the prepaint of an element that is above its siblings: what it shows keeps the pointer
+/// from them.
+pub(crate) fn in_upper_layer<R>(f: impl FnOnce() -> R) -> R {
+    let before = AROUND.with_borrow_mut(|around| std::mem::replace(&mut around.upper_layer, true));
+    let result = f();
+    AROUND.with_borrow_mut(|around| around.upper_layer = before);
     result
 }
 
@@ -145,31 +154,23 @@ impl Element for Region {
         window: &mut Window,
         cx: &mut App,
     ) {
-        // What was around, put back after the child.
-        let before = match &self.kind {
-            Kind::Layer => AROUND.with_borrow_mut(|around| {
-                let before = Around {
-                    upper_layer: around.upper_layer,
-                    measured: None,
-                };
-                around.upper_layer = true;
-                before
+        let child = &mut self.child;
+        match &self.kind {
+            Kind::Layer => in_upper_layer(|| {
+                child.prepaint(window, cx);
             }),
             Kind::Measured(covered) => {
                 covered.set(None);
-                AROUND.with_borrow_mut(|around| Around {
-                    upper_layer: false,
-                    measured: around.measured.replace(covered.clone()),
-                })
+                let covered = Some(covered.clone());
+                let before = AROUND
+                    .with_borrow_mut(|around| std::mem::replace(&mut around.measured, covered));
+                child.prepaint(window, cx);
+                AROUND.with_borrow_mut(|around| around.measured = before);
             }
-            Kind::Cover => enter_cover(bounds, window),
-        };
-        self.child.prepaint(window, cx);
-        AROUND.with_borrow_mut(|around| match &self.kind {
-            Kind::Layer => around.upper_layer = before.upper_layer,
-            Kind::Measured(_) => around.measured = before.measured,
-            Kind::Cover => *around = before,
-        });
+            Kind::Cover => covering(Some(bounds), window, |window| {
+                child.prepaint(window, cx);
+            }),
+        }
     }
 
     fn paint(

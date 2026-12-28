@@ -317,7 +317,7 @@ mod tests {
         let near = |a: f32, b: f32| (a - b).abs() < 0.1;
         assert!(near(BLACK.contrast(WHITE, BLACK), 21.));
         assert!(near(BLACK.alpha(0.).contrast(WHITE, BLACK), 1.));
-        // Grey 0x80 on white, both ways.
+        // Half solid black on white is the same as mid grey, both ways.
         let half = Color::new(0x7f7f7f).contrast(WHITE, WHITE);
         assert!(near(BLACK.alpha(0.5).contrast(WHITE, WHITE), half));
         assert!(near(WHITE.contrast(BLACK.alpha(0.5), WHITE), half));

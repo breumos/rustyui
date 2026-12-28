@@ -600,7 +600,7 @@ fn pressables(opened: State<i32>) -> impl View {
             .border(1, theme.border)
             .grow()
             .hover(|it| it.background(theme.surface_hover).shadow(Shadow::Small))
-            .pressed(|it| it.opacity(0.7))
+            .active(|it| it.opacity(0.7))
     };
 
     section(

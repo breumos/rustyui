@@ -30,7 +30,7 @@ Tailwind writes `hover:border-blue-600`. Here the hover is a closure, so it has 
 
 They work on every widget that has style methods. A layer in front, such as a dialog, keeps the pointer from what is under it, so nothing under a dialog shows a hover.
 
-Inside a look you can use `.border_color(color)`. It sets the colour of every side and keeps the width the widget has. `.border(width, color)` is for a look that changes the width.
+`.border_color(color)` sets the colour of every side and keeps the width the widget has. `.border(width, color)` is for a look that changes the width.
 
 ## Groups
 
@@ -57,7 +57,7 @@ fn row_item(name: &'static str) -> impl View {
 | `.group_hover(\|it\| ..)` | While the pointer is over the nearest group |
 | `.group_active(\|it\| ..)` | While the mouse button is down on the nearest group |
 
-The nearest group counts. Without a group around it, `.group_hover()` never shows.
+The nearest group counts. Without a group around it, `.group_hover()` never shows. A group with a `.group_hover()` of its own follows the group around it. A disabled group is still a group.
 
 ## Which one wins
 
@@ -72,9 +72,9 @@ So a button that is pressed shows its `.active()` values over its `.hover()` val
 
 ## Controls
 
-`button`, `icon_button`, `link` and `pressable` have `.hover()`, `.active()` and `.focus_visible()`. A `pressable` also has `.pressed()`, which is the same as `.active()`. A disabled control takes none of them.
+`button`, `icon_button`, `link` and `pressable` have `.hover()`, `.active()` and `.focus_visible()`. A disabled control takes none of them.
 
-`.focus_visible(|it| ..)` applies while the control has the keyboard focus from Tab or the arrow keys, and not after a click. It replaces the built-in focus ring, so give it something that shows, such as a border.
+`.focus_visible(|it| ..)` applies while the control has the keyboard focus from Tab or the arrow keys. It stays when the mouse moves, and goes with a press. It replaces the built-in focus ring, so give it something that shows, such as a border. A look that changes nothing you can see leaves the ring.
 
 ```rust,no_run
 # use rustyui::prelude::*;

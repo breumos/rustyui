@@ -43,7 +43,7 @@ A widget is a function you call. `use rustyui::prelude::*;` brings all of them i
 - A widget that a person can operate takes a name, either its visible text or a separate name. Leaving it out does not compile, except for `list` and `scroll`: name those with `.label()`.
 - Every control has `.disabled(bool)`. A disabled control ignores the mouse and the keyboard, and Tab skips it.
 - Controls take their look from the [theme](/docs/theme) and have no [style methods](/docs/styling).
-- You do not need to name the type a widget returns. `Text` and `PressableStyle` are in the prelude for your helper functions. The others, such as `Button` and `Select<T>`, are at the root of the crate.
+- You do not need to name the type a widget returns. `Text` and `Look` are in the prelude for your helper functions. The others, such as `Button` and `Select<T>`, are at the root of the crate.
 - The widget pages say what each widget puts in the accessibility tree. Real screen readers are [not tested](/docs/limits).
 
 To build your own widgets from these, read [Widgets you write](/docs/writing-widgets).
