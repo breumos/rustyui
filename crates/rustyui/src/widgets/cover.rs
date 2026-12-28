@@ -190,13 +190,13 @@ impl Element for Region {
 /// A box of its own around one control, that is also the [`cover`] of it: one layout node and one
 /// element where a `div` with a `Region` in it would be two. The control keeps its own size in a
 /// column, and stands at the bottom in a row.
-pub(super) struct Fit {
+pub(super) struct Shrink {
     child: AnyView,
     style: StyleRefinement,
     spot: Option<Spot>,
 }
 
-impl Fit {
+impl Shrink {
     pub(super) fn new(child: AnyView) -> Self {
         Self {
             child,
@@ -209,13 +209,13 @@ impl Fit {
     }
 }
 
-impl Styled for Fit {
+impl Styled for Shrink {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
     }
 }
 
-impl Placed for Fit {
+impl Placed for Shrink {
     fn place(&mut self, spot: Spot) {
         self.spot = Some(spot);
         // This box is the item, and the control is alone in it.
@@ -223,7 +223,7 @@ impl Placed for Fit {
     }
 }
 
-impl Element for Fit {
+impl Element for Shrink {
     type RequestLayoutState = LayoutId;
     type PrepaintState = ();
 

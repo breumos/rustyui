@@ -2,8 +2,10 @@
 
 use super::{
     cover::cover,
-    layout::{LINE, Vertical, in_row},
-    shared::{RING, ROOM, keep_in_view, keep_wheel, keys_ring, native, scroll_bar, use_native},
+    lanes::{Vertical, in_row},
+    scroll::LINE,
+    scrollbar::{keep_in_view, keep_wheel, scroll_bar},
+    shared::{RING, ROOM, keys_ring, native, pixels, use_native},
 };
 use crate::{
     AnyView, IntoText, Style, View,
@@ -239,14 +241,6 @@ fn set(length: Option<gpui::Length>) -> Option<DefiniteLength> {
     match length {
         Some(gpui::Length::Definite(length)) => Some(length),
         _ => None,
-    }
-}
-
-/// A length in pixels, unless it is a part of the parent.
-fn pixels(length: DefiniteLength) -> Option<Pixels> {
-    match length {
-        DefiniteLength::Absolute(length) => Some(length.to_pixels(px(0.))),
-        DefiniteLength::Fraction(_) => None,
     }
 }
 

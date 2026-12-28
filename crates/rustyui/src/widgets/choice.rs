@@ -3,10 +3,11 @@
 use super::{
     cover::cover,
     media::svg_icon,
+    scrollbar::{keep_scroll_keys, scroll_bar},
     shared::Extent,
     shared::{
-        click_away, control_height, field, field_box, fit, keep_scroll_keys, keys_ring, mark,
-        marked, native, panel, ring_if, scroll_bar, tinted_by_pointer, use_native, visual_text,
+        click_away, control_height, field, field_box, fit, keys_ring, mark, marked, native, panel,
+        ring_if, tinted_by_pointer, use_native, visual_text,
     },
 };
 use crate::{

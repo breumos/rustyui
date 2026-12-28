@@ -1,8 +1,11 @@
 //! How big a box is, where it stands, and the room in it.
 
+pub use super::place::{Align, Justify};
 use super::{Style, write, write_some};
-use crate::{Length, Number, widgets::layout::in_row};
-use gpui::{DefiniteLength, GridPlacement, Refineable, StyleRefinement, Styled, relative};
+use crate::{Length, Number, widgets::lanes::in_row};
+use gpui::{
+    DefiniteLength, EdgesRefinement, GridPlacement, Refineable, StyleRefinement, Styled, relative,
+};
 use std::ops::Range;
 
 /// What the layout of a box has besides the values of GPUI.
@@ -27,49 +30,37 @@ pub trait LayoutStyle: Style {
 
     /// The space between the edge and the content, on all sides.
     fn padding(self, padding: impl Into<Length>) -> Self {
-        write_some(self, padding.into().definite(), |it, padding| it.p(padding))
+        padded(self, padding, |it, padding| it.p(padding))
     }
 
     /// The space between the edge and the content, left and right.
     fn padding_x(self, padding: impl Into<Length>) -> Self {
-        write_some(self, padding.into().definite(), |it, padding| {
-            it.px(padding)
-        })
+        padded(self, padding, |it, padding| it.px(padding))
     }
 
     /// The space between the edge and the content, above and below.
     fn padding_y(self, padding: impl Into<Length>) -> Self {
-        write_some(self, padding.into().definite(), |it, padding| {
-            it.py(padding)
-        })
+        padded(self, padding, |it, padding| it.py(padding))
     }
 
     /// The space between the top edge and the content.
     fn padding_top(self, padding: impl Into<Length>) -> Self {
-        write_some(self, padding.into().definite(), |it, padding| {
-            it.pt(padding)
-        })
+        padded(self, padding, |it, padding| it.pt(padding))
     }
 
     /// The space between the bottom edge and the content.
     fn padding_bottom(self, padding: impl Into<Length>) -> Self {
-        write_some(self, padding.into().definite(), |it, padding| {
-            it.pb(padding)
-        })
+        padded(self, padding, |it, padding| it.pb(padding))
     }
 
     /// The space between the left edge and the content.
     fn padding_left(self, padding: impl Into<Length>) -> Self {
-        write_some(self, padding.into().definite(), |it, padding| {
-            it.pl(padding)
-        })
+        padded(self, padding, |it, padding| it.pl(padding))
     }
 
     /// The space between the right edge and the content.
     fn padding_right(self, padding: impl Into<Length>) -> Self {
-        write_some(self, padding.into().definite(), |it, padding| {
-            it.pr(padding)
-        })
+        padded(self, padding, |it, padding| it.pr(padding))
     }
 
     /// Sets the width. A parent does not shrink it, unless it is a part of the parent, as in
@@ -195,11 +186,7 @@ pub trait LayoutStyle: Style {
     /// text("Hi").absolute().top(8);
     /// ```
     fn top(self, distance: impl Into<Length>) -> Self {
-        let distance = distance.into().any();
-        write(self, |mut it| {
-            it.style().inset.top = Some(distance);
-            it
-        })
+        edge(self, distance, |inset| &mut inset.top)
     }
 
     /// The distance of an [`absolute`](Self::absolute) box from the right edge of its parent.
@@ -209,11 +196,7 @@ pub trait LayoutStyle: Style {
     /// text("Hi").absolute().right(8);
     /// ```
     fn right(self, distance: impl Into<Length>) -> Self {
-        let distance = distance.into().any();
-        write(self, |mut it| {
-            it.style().inset.right = Some(distance);
-            it
-        })
+        edge(self, distance, |inset| &mut inset.right)
     }
 
     /// The distance of an [`absolute`](Self::absolute) box from the bottom edge of its parent.
@@ -223,11 +206,7 @@ pub trait LayoutStyle: Style {
     /// text("Hi").absolute().bottom(8);
     /// ```
     fn bottom(self, distance: impl Into<Length>) -> Self {
-        let distance = distance.into().any();
-        write(self, |mut it| {
-            it.style().inset.bottom = Some(distance);
-            it
-        })
+        edge(self, distance, |inset| &mut inset.bottom)
     }
 
     /// The distance of an [`absolute`](Self::absolute) box from the left edge of its parent.
@@ -237,11 +216,7 @@ pub trait LayoutStyle: Style {
     /// text("Hi").absolute().left(8);
     /// ```
     fn left(self, distance: impl Into<Length>) -> Self {
-        let distance = distance.into().any();
-        write(self, |mut it| {
-            it.style().inset.left = Some(distance);
-            it
-        })
+        edge(self, distance, |inset| &mut inset.left)
     }
 
     /// The distance of an [`absolute`](Self::absolute) box from all four edges of its parent:
@@ -438,6 +413,28 @@ pub(crate) fn undecided(style: &StyleRefinement) -> bool {
     style.flex_shrink.is_none() && style.size.width.is_some() && style.size.height.is_some()
 }
 
+/// Writes a padding, if it is a length that can be definite.
+fn padded<S: Style>(
+    it: S,
+    padding: impl Into<Length>,
+    set: impl FnOnce(super::InPlace<'_>, DefiniteLength) -> super::InPlace<'_>,
+) -> S {
+    write_some(it, padding.into().definite(), set)
+}
+
+/// Writes the distance from one edge, which `edge` picks from the inset.
+fn edge<S: Style>(
+    it: S,
+    distance: impl Into<Length>,
+    edge: impl FnOnce(&mut EdgesRefinement<gpui::Length>) -> &mut Option<gpui::Length>,
+) -> S {
+    let distance = distance.into().any();
+    write(it, |mut it| {
+        *edge(&mut it.style().inset) = Some(distance);
+        it
+    })
+}
+
 /// Puts `later` over `style`. For each end of a place in a grid that `later` leaves open, what was
 /// said before stays: a look with `row_start` does not take away a column span.
 pub(super) fn refine(style: &mut StyleRefinement, later: &StyleRefinement) {
@@ -469,38 +466,4 @@ pub(super) fn lay_over(style: &mut StyleRefinement, later: &StyleRefinement) {
     if style.flex_shrink.is_none() && later.size.width.is_some() | later.size.height.is_some() {
         style.flex_shrink = shrink(style, Some(in_row()));
     }
-}
-
-/// Where children stand across a layout, or lines of text in their box.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Align {
-    /// At the left of a column or the top of a row.
-    Start,
-    /// In the middle.
-    Center,
-    /// At the right of a column or the bottom of a row.
-    End,
-    /// From one side to the other, which is what a layout does without being told.
-    Stretch,
-    /// On the line of the first line of text of each child, so texts of different sizes read as
-    /// one line. Only in a [`row`](crate::row); in a column it is the same as `Start`.
-    Baseline,
-}
-
-/// Where the children of a layout stand along it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Justify {
-    /// Together at the top of a column or the left of a row.
-    Start,
-    /// Together in the middle.
-    Center,
-    /// Together at the bottom of a column or the right of a row.
-    End,
-    /// The first and last at the ends, with the free space shared between the children.
-    Between,
-    /// Each child with the same free space on both sides, so the space at the ends is half of the
-    /// space between the children.
-    Around,
-    /// The same free space between the children and at both ends.
-    Evenly,
 }

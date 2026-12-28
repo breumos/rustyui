@@ -1,6 +1,6 @@
 //! The box of a layout.
 
-use super::{cover::covering, layout::side_by_side};
+use super::{cover::covering, lanes::side_by_side};
 use crate::{
     Children,
     mount::{Placed, Spot, lay_out_at},

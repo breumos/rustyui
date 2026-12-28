@@ -392,7 +392,6 @@ fn note_build(view: EntityId, seen: Vec<Seen>) {
         match runtime.widgets.entry(view) {
             Entry::Occupied(mut entry) => {
                 let before = entry.insert(seen);
-                // Most builds read what the last one read, and then there is nothing to compare.
                 let same = before.len() == entry.get().len()
                     && before.iter().zip(entry.get()).all(|(a, b)| a.id == b.id);
                 (!same).then_some(before)
@@ -635,7 +634,7 @@ struct Call(Place);
 
 impl Hash for Call {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        // Without the file: the calls of one widget are rarely in two.
+        // Hashes line and column only; Eq still compares the file.
         state.write_u64(u64::from(self.0.line()) << 32 | u64::from(self.0.column()));
     }
 }

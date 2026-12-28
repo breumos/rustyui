@@ -1,10 +1,11 @@
 //! Buttons and links.
 
 use super::{
-    cover::Fit,
+    cover::Shrink,
     face::{Face, Own},
     media,
-    shared::{Extent, Look, Ring, Tone, control_height, scaled, visual_text},
+    shared::{Extent, Ring, control_height, scaled, visual_text},
+    tone::{Palette, Tone},
 };
 use crate::{
     AnyView, Callback, IntoText, Length, Read, THEME, View, icons,
@@ -36,13 +37,13 @@ pub struct Button {
     tone: Tone,
     disabled: bool,
     on_press: Callback,
-    size: Size,
+    size: ButtonSize,
     extent: Extent,
     states: Option<Box<More>>,
 }
 
 #[derive(Clone, Copy)]
-enum Size {
+enum ButtonSize {
     Small,
     Medium,
     Large,
@@ -61,7 +62,7 @@ impl Button {
             icon,
             disabled: false,
             on_press: Callback::default(),
-            size: Size::Medium,
+            size: ButtonSize::Medium,
             extent: Extent::default(),
             states: None,
         }
@@ -94,14 +95,14 @@ impl Button {
     /// For tight places: 24 pixels high, with less room and smaller text. A theme text size above
     /// 14 makes it higher.
     pub fn small(mut self) -> Self {
-        self.size = Size::Small;
+        self.size = ButtonSize::Small;
         self
     }
 
     /// For what should stand out: 40 pixels high, with more room, larger text and a larger icon.
     /// A theme text size above 14 makes it higher.
     pub fn large(mut self) -> Self {
-        self.size = Size::Large;
+        self.size = ButtonSize::Large;
         self
     }
 
@@ -125,14 +126,14 @@ impl View for Button {
         extent.announce();
         let (theme, disabled) = (&THEME.get(), self.disabled);
         let (height, padding, text_size, icon_size) = match self.size {
-            Size::Small => (scaled(24., *theme), 8., Some(theme.text_size - 2.), 14.),
-            Size::Medium => (control_height(*theme), 12., None, 16.),
-            Size::Large => (scaled(40., *theme), 16., Some(theme.text_size + 2.), 20.),
+            ButtonSize::Small => (scaled(24., *theme), 8., Some(theme.text_size - 2.), 14.),
+            ButtonSize::Medium => (control_height(*theme), 12., None, 16.),
+            ButtonSize::Large => (scaled(40., *theme), 16., Some(theme.text_size + 2.), 20.),
         };
         let name = SharedString::from(self.name);
         let ring = Ring::new(theme);
         let mut face = Face::new("button", Role::Button, name.clone(), disabled, ring);
-        let look = Look::new(theme, self.tone);
+        let look = Palette::new(theme, self.tone);
         look.dress(face.parts(), theme, disabled);
         face.looks(self.states);
         face.point(&look);
@@ -174,7 +175,7 @@ impl View for Button {
             Some(icon) => face.build(on_click, media::svg_icon(icon, None, icon_size)),
             None => face.with_label(on_click, name),
         };
-        let button = Fit::new(placed(button));
+        let button = Shrink::new(placed(button));
         if sized {
             raw(extent.apply(button))
         } else {
@@ -292,7 +293,7 @@ impl View for Link {
         // A link is as big as its text, and has no button look.
         let (name, ring) = (text.into(), Ring::new(theme));
         let mut face = Face::new("link", Role::Link, name, disabled, ring);
-        Look::new(theme, Tone::Plain).dress(face.parts(), theme, disabled);
+        Palette::new(theme, Tone::Plain).dress(face.parts(), theme, disabled);
         face.parts()
             .h_auto()
             .px_0()
@@ -309,6 +310,6 @@ impl View for Link {
             Some(on_press) => on_press.call(()),
             None => open(&address, cx),
         };
-        placed(Fit::new(placed(face.build(on_click, label))))
+        placed(Shrink::new(placed(face.build(on_click, label))))
     }
 }

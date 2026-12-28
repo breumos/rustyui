@@ -1,8 +1,9 @@
 //! Parts that several built-in widgets use.
 
 use super::{
-    cover::{Fit, cover},
-    layout::grown,
+    cover::{Shrink, cover},
+    lanes::grown,
+    tone::{control_border, tints},
 };
 use crate::{
     AnyView, Color, Length, Read, THEME, Theme, View,
@@ -10,14 +11,12 @@ use crate::{
     raw, runtime,
 };
 use gpui::{
-    AnyElement, App, AsyncApp, Bounds, BoxShadow, Div, FontWeight, Hsla, InteractiveElement,
-    IntoElement, MouseDownEvent, ParentElement, Pixels, Point, SharedString, Size,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, point, px, relative,
+    AnyElement, App, AsyncApp, BoxShadow, DefiniteLength, Div, FontWeight, InteractiveElement,
+    IntoElement, MouseDownEvent, ParentElement, Pixels, SharedString, StatefulInteractiveElement,
+    StyleRefinement, Styled, Window, div, px,
 };
-use gpui_base::{
-    Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarStyles, TestTextExt,
-};
-use std::{cell::Cell, mem, panic::Location, rc::Rc};
+use gpui_base::TestTextExt;
+use std::{cell::Cell, mem, panic::Location};
 
 /// How far the focus ring reaches out of its control.
 pub(super) const RING: f32 = 4.;
@@ -29,6 +28,14 @@ pub(super) const ROOM: f32 = 8.;
 /// does not make them smaller.
 pub(super) fn scaled(pixels: f32, theme: Theme) -> f32 {
     (pixels * theme.text_size.max(14.) / 14.).round()
+}
+
+/// A length in pixels, unless it is a part of the parent.
+pub(super) fn pixels(length: DefiniteLength) -> Option<Pixels> {
+    match length {
+        DefiniteLength::Absolute(length) => Some(length.to_pixels(px(0.))),
+        DefiniteLength::Fraction(_) => None,
+    }
 }
 
 /// The height of buttons and fields.
@@ -123,119 +130,6 @@ pub(super) fn use_native<V: Clone + 'static>(init: impl FnOnce() -> V) -> V {
     runtime::slot(Location::caller(), init)
 }
 
-/// The colours of a control.
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum Tone {
-    /// The usual button.
-    #[default]
-    Secondary,
-    /// The main action.
-    Primary,
-    /// An action that destroys something.
-    Danger,
-    /// No background until the pointer is over it, for icons and rows.
-    Plain,
-}
-
-impl Tone {
-    const ALL: [Self; 4] = [Self::Secondary, Self::Primary, Self::Danger, Self::Plain];
-}
-
-/// What is behind a button, if anything, and the colour of its text.
-fn colors(theme: Theme, tone: Tone) -> (Option<Color>, Color) {
-    match tone {
-        Tone::Secondary => (Some(theme.surface), theme.text),
-        Tone::Primary => (Some(theme.primary), theme.on_primary),
-        Tone::Danger => (Some(theme.danger), theme.on_danger),
-        Tone::Plain => (None, theme.text),
-    }
-}
-
-/// The background of a button with some of its text colour mixed in, which works on light and dark
-/// backgrounds.
-fn tinted(theme: Theme, tone: Tone, amount: f32) -> Hsla {
-    let (background, text) = colors(theme, tone);
-    let tint = text.hsla().opacity(amount);
-    background.map_or(tint, |color| color.hsla().blend(tint))
-}
-
-/// The colours a button of one tone is drawn with.
-#[derive(Clone, Copy)]
-pub(super) struct Look {
-    background: Option<Hsla>,
-    text: Hsla,
-    border: Option<Hsla>,
-    pub(super) hover: Hsla,
-    pub(super) active: Hsla,
-}
-
-impl Look {
-    fn of(theme: Theme, tone: Tone) -> Self {
-        let (background, text) = colors(theme, tone);
-        Self {
-            background: background.map(Color::hsla),
-            text: text.hsla(),
-            border: (tone == Tone::Secondary).then(|| control_border(theme)),
-            hover: hovered(theme, tone),
-            active: tinted(theme, tone, 0.16),
-        }
-    }
-
-    /// The colours of `tone`, mixed once for a theme, as every button of a screen asks for them.
-    pub(super) fn new(theme: &Theme, tone: Tone) -> Self {
-        /// The looks of one theme, in the order of [`Tone`].
-        type Looks = Cell<Option<(Theme, [Look; 4])>>;
-        thread_local! {
-            static LAST: Looks = const { Cell::new(None) };
-        }
-        let looks = match LAST.get() {
-            Some((of, looks)) if of == *theme => looks,
-            _ => {
-                let looks = Tone::ALL.map(|tone| Self::of(*theme, tone));
-                LAST.set(Some((*theme, looks)));
-                looks
-            }
-        };
-        looks[tone as usize]
-    }
-
-    /// Writes the look and the centring every button has to `it`. Set sizes after it.
-    pub(super) fn dress(&self, it: impl Styled, theme: &Theme, disabled: bool) {
-        let mut it = it
-            .flex()
-            .items_center()
-            .justify_center()
-            .line_height(relative(1.))
-            .flex_none()
-            .h(px(control_height(*theme)))
-            .gap(px(6.))
-            .px(px(12.))
-            .rounded(px(theme.radius))
-            .border_1()
-            .border_color(self.border.unwrap_or_else(gpui::transparent_black))
-            .text_color(self.text);
-        if let Some(background) = self.background {
-            it = it.bg(background);
-        }
-        if disabled {
-            it.opacity(0.5).cursor_not_allowed();
-        } else {
-            it.cursor_pointer();
-        }
-    }
-}
-
-/// The background of a control under the pointer.
-fn hovered(theme: Theme, tone: Tone) -> Hsla {
-    // A theme made from `Theme::light()` keeps its light `surface_hover`, also behind light text.
-    let (text, behind) = (theme.text, theme.surface_hover);
-    let readable = text.contrast(behind, theme.background) >= 4.5;
-    match tone {
-        Tone::Secondary | Tone::Plain if readable => theme.surface_hover.hsla(),
-        _ => tinted(theme, tone, 0.08),
-    }
-}
-
 /// The look of the control that has the keyboard. Use it as `.focus(focus_ring)` for a control that
 /// takes typing, and else with [`keys_ring`].
 pub(super) fn focus_ring(style: StyleRefinement) -> StyleRefinement {
@@ -293,8 +187,8 @@ impl Ring {
 /// Keeps a control at its own size, where a column would make it as wide as the column. In a row it
 /// stands at the bottom, in line with fields that have their label above. A control with a
 /// label that can wrap gives way when the room is short.
-pub(super) fn fit(control: impl IntoElement) -> Fit {
-    Fit::new(raw(control))
+pub(super) fn fit(control: impl IntoElement) -> Shrink {
+    Shrink::new(raw(control))
 }
 
 /// A field with its label above it. The control must carry the label for screen readers itself.
@@ -307,22 +201,6 @@ pub(super) fn field(label: &str, hide_label: bool, control: impl IntoElement) ->
         field.child(div().flex().child(cover(label)))
     };
     field.child(control)
-}
-
-/// The line around a control, at least 3 to 1 against the background, where `border` alone is for
-/// lines that only separate.
-fn control_border(theme: Theme) -> Hsla {
-    theme
-        .border
-        .hsla()
-        .blend(theme.muted_text.hsla().opacity(0.6))
-}
-
-/// The backgrounds of a control without its own colour: under the pointer, and while pressed.
-fn tints() -> (Hsla, Hsla) {
-    let theme = THEME.get();
-    let surface = theme.surface.hsla();
-    (surface, surface.blend(theme.text.hsla().opacity(0.08)))
 }
 
 /// The frame around something to type in or choose from.
@@ -356,95 +234,6 @@ pub(super) fn panel() -> Div {
         .bg(theme.background.hsla())
         .text_color(theme.text.hsla())
         .shadow_lg()
-}
-
-/// A thin, rounded thumb close to the edge, a little wider under the pointer.
-pub(super) fn thin_scrollbar(styles: ScrollbarStyles) -> ScrollbarStyles {
-    styles
-        .track(|track| track.width(px(ROOM)))
-        .thumb(|thumb| thumb.width(px(4.)).inset(px(2.)).radius(px(2.)))
-        .thumb_hover(|thumb| thumb.width(px(6.)).inset(px(1.)).radius(px(3.)))
-        .thumb_active(|thumb| thumb.width(px(6.)).inset(px(1.)).radius(px(3.)))
-}
-
-/// The thin scrollbar over one axis of what `handle` scrolls.
-pub(super) fn scroll_bar(
-    axis: ScrollbarAxis,
-    handle: &(impl ScrollbarHandle + Clone),
-) -> Scrollbar {
-    Scrollbar::new(handle)
-        .axis(axis)
-        .mode(ScrollbarMode::Always)
-        .styles(thin_scrollbar)
-}
-
-/// Stops the wheel from also moving what is around `area` once it has moved `area`, which `moved`
-/// tells. At its end the wheel goes on to what is around.
-pub(super) fn keep_wheel<E: InteractiveElement>(area: E, moved: impl Fn() -> bool + 'static) -> E {
-    area.on_scroll(move |_, _, cx| {
-        if moved() {
-            cx.stop_propagation();
-        }
-    })
-}
-
-/// Keeps the keys that scroll inside `area`: what is around it does not get those that nothing in
-/// `area` used. For what covers the page, and for a field, where they belong to the text.
-pub(super) fn keep_scroll_keys<E: InteractiveElement>(area: E) -> E {
-    const KEYS: [&str; 8] = [
-        "up", "down", "left", "right", "pageup", "pagedown", "home", "end",
-    ];
-    area.on_key_down(|event, _, cx| {
-        if KEYS.contains(&event.keystroke.key.as_str()) {
-            cx.stop_propagation();
-        }
-    })
-}
-
-/// Scrolls `element` to a control in it when the keyboard moves there.
-pub(super) fn keep_in_view<E: InteractiveElement>(
-    element: E,
-    handle: impl ScrollbarHandle,
-    axis: ScrollbarAxis,
-) -> E {
-    Scrollbar::bind_scroll_parent(element, Rc::new(Roomy(handle)), axis)
-}
-
-/// A scroll position that goes a little further when it brings a control into view, so that the
-/// focus ring of the control comes into view too.
-struct Roomy<H>(H);
-
-impl<H: ScrollbarHandle> ScrollbarHandle for Roomy<H> {
-    fn viewport_bounds(&self) -> Bounds<Pixels> {
-        self.0.viewport_bounds()
-    }
-
-    fn offset(&self) -> Point<Pixels> {
-        self.0.offset()
-    }
-
-    fn set_offset(&self, mut offset: Point<Pixels>) {
-        let (now, content) = (self.0.offset(), self.0.content_size());
-        let view = self.0.viewport_bounds().size;
-        let max = point(
-            (content.width - view.width).max(px(0.)),
-            (content.height - view.height).max(px(0.)),
-        );
-        let further = |to: Pixels, from: Pixels, max: Pixels| {
-            if to == from {
-                return to;
-            }
-            let room = if to < from { -RING } else { RING };
-            (to + px(room)).clamp(-max, px(0.))
-        };
-        offset.x = further(offset.x, now.x, max.x);
-        offset.y = further(offset.y, now.y, max.y);
-        self.0.set_offset(offset);
-    }
-
-    fn content_size(&self) -> Size<Pixels> {
-        self.0.content_size()
-    }
 }
 
 /// The height of a line of text beside a mark, so that a mark stands level with the first line.
@@ -566,25 +355,4 @@ pub(super) fn click_away(
 pub(super) fn visual_text(text: impl Into<SharedString>) -> Div {
     let text = text.into();
     div().min_w_0().child(text.clone().test_text(text))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_hover_colour_that_hides_the_text_gives_way_to_a_tint() {
-        let dark = Theme {
-            background: 0x111111.into(),
-            surface: 0x222222.into(),
-            text: 0xf0f0f0.into(),
-            ..Theme::light()
-        };
-        let tint = dark.text.hsla().opacity(0.08);
-        let secondary = hovered(dark, Tone::Secondary);
-        assert_eq!(secondary, dark.surface.hsla().blend(tint));
-        assert_eq!(hovered(dark, Tone::Plain), tint);
-        let light = Theme::light();
-        assert_eq!(hovered(light, Tone::Secondary), light.surface_hover.hsla());
-    }
 }

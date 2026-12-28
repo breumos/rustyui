@@ -243,7 +243,7 @@ pub(crate) fn wrapped_in<E: Element>(element: E, in_flow: bool) -> AnyView {
 /// Puts a box around the item of a scroll.
 fn as_item(element: &mut AnyElement, axis: Axis) {
     let inner = std::mem::replace(element, Empty.into_any());
-    // It stretches its child across, as the scroll itself would.
+    // The default align-items is stretch, so the child fills the item across the scroll axis.
     let item = div().flex().flex_none().child(inner);
     *element = match axis {
         Axis::Horizontal => item,
@@ -456,7 +456,6 @@ fn enter(hosts: &Rc<Hosts>, id: EntityId, scope: &Rc<Scope>) -> impl Sized + use
 impl<W: Widget> MountedWidget<W> {
     fn build(&mut self, window: &mut Window, cx: &mut App) {
         let widget = self.widget.take().expect("a widget is built once");
-        // Before anything of the widget is laid out, so its texts know.
         crate::widgets::text::reader_is_on(window.is_a11y_active());
         let (hosts, place, owner) = hosts_at(self.spot, window);
         let (id, memory, scope) = hosts.with::<W, _>(place, cx, |id, host| {

@@ -2,9 +2,8 @@
 
 use super::{
     cover::cover,
-    shared::{
-        Extent, field, field_box, keep_scroll_keys, native, ring_if, use_native, visual_text,
-    },
+    scrollbar::keep_scroll_keys,
+    shared::{Extent, field, field_box, native, ring_if, use_native, visual_text},
 };
 use crate::{AnyView, Bind, Callback, IntoText, Length, Read, THEME, View, raw};
 use gpui::{

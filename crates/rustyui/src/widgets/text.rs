@@ -6,10 +6,10 @@ use super::{
 };
 use crate::{
     AnyView, IntoText, Style, View, WordStyle,
-    mount::{Placed, Spot, id_at, placed},
+    mount::{Placed, Spot, placed},
     style::{
         StyleData,
-        states::{Looks, Pointed, needs_id},
+        states::{Looks, Pointed, id_of},
     },
 };
 use gpui::{
@@ -540,21 +540,14 @@ impl Element for Letters {
     type PrepaintState = (Laid, Pointed);
 
     fn id(&self) -> Option<ElementId> {
-        let watched = needs_id(
-            self.style
-                .as_ref()
-                .and_then(|it| it.rare())
-                .map(|it| &it.states),
-        );
+        let watched =
+            (self.style.as_ref().and_then(|it| it.rare())).is_some_and(|it| it.states.keeps());
         let name = match self.heading_level {
             Some(_) => "heading",
             None if READER.get() || watched => "text",
             None => return None,
         };
-        let id = self.id.get_or_init(|| match self.spot {
-            Some(spot) => id_at(spot, &name),
-            None => name.into(),
-        });
+        let id = self.id.get_or_init(|| id_of(self.spot, name));
         Some(id.clone())
     }
 
