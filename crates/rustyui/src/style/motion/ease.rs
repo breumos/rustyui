@@ -56,7 +56,7 @@ impl Ease {
     }
 }
 
-/// How long a [`transition`](MotionStyle::transition) takes, and how it goes. Made with
+/// How long a [`transition`](crate::MotionStyle::transition) takes, and how it goes. Made with
 /// [`motion`], or from a number of milliseconds.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Motion {

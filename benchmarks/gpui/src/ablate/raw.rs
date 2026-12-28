@@ -369,7 +369,7 @@ impl Render for Screen {
                 "ablate::rui::ScreenWidget",
                 "view-4294967301",
                 "2",
-                "rustyui::mount::mount_fn::FromFn<<rustyui::widgets::layout::Scroll as rustyui::view::View>::view::{{closure}}>",
+                "rustyui::mount::mount_fn::FromFn<<rustyui::widgets::scroll::Scroll as rustyui::view::View>::view::{{closure}}>",
                 "view-4294967302",
             ];
             above.iter().rev().fold(items, |child, id| {
