@@ -18,6 +18,7 @@ pub fn app(name: impl Into<String>) -> DesktopApp {
     DesktopApp {
         name: name.into(),
         size: DEFAULT_SIZE,
+        reduce_motion: false,
     }
 }
 
@@ -26,12 +27,29 @@ pub fn app(name: impl Into<String>) -> DesktopApp {
 pub struct DesktopApp {
     name: String,
     size: (f32, f32),
+    reduce_motion: bool,
 }
 
 impl DesktopApp {
     /// The first size of the window, in pixels.
     pub fn size(mut self, width: u32, height: u32) -> Self {
         self.size = (width as f32, height as f32);
+        self
+    }
+
+    /// Whether things stand still that would move, for people who get ill from motion or are
+    /// distracted by it. A change of a [`transition`](crate::MotionStyle::transition) is then
+    /// there at once, and [`Keyframes`](crate::Keyframes) are at their end. Those that repeat
+    /// without an end stand still, with the look of the widget itself.
+    ///
+    /// The setting of the system is not known to the app, so ask for it or offer it yourself.
+    ///
+    /// ```no_run
+    /// # use rustyui::prelude::*;
+    /// app("Todos").reduce_motion(true).run(|| text("Hi"));
+    /// ```
+    pub fn reduce_motion(mut self, reduce: bool) -> Self {
+        self.reduce_motion = reduce;
         self
     }
 
@@ -42,6 +60,7 @@ impl DesktopApp {
             .with_assets(IconAssets)
             .run(move |cx| {
                 set_up(cx);
+                cx.set_reduce_motion(self.reduce_motion);
                 cx.on_window_closed(|cx, _| {
                     if cx.windows().is_empty() {
                         cx.quit();

@@ -49,6 +49,7 @@ pub use rustyui_macros::{f, hook, widget};
 pub use state::{Atom, Bind, Callback, Derived, Read, State, Write, atom, derived};
 pub use style::boxes::{BoxStyle, Cursor, Shadow, Shadows};
 pub use style::layout::{Align, Justify, LayoutStyle};
+pub use style::motion::{Ease, Keyframes, Motion, MotionStyle, keyframes, motion};
 pub use style::states::StateStyle;
 pub use style::values::{
     AUTO, BLACK, Background, Color, ColorToken, FULL, Gradient, Length, Number, TRANSPARENT, WHITE,
@@ -94,6 +95,7 @@ pub mod prelude {
     };
     pub use crate::{Align, Justify, LayoutStyle as _};
     pub use crate::{BoxStyle as _, Cursor, Fit, Shadow};
+    pub use crate::{Ease, Keyframes, MotionStyle as _, keyframes, motion};
     pub use crate::{Look, Style, look};
     pub use crate::{StateStyle as _, WordStyle as _};
 }
@@ -137,6 +139,8 @@ website_pages! {
     limits => "limits",
     state => "state",
     styling => "styling",
+    styling_layout => "styling-layout",
+    styling_states => "styling-states",
     testing => "testing",
     text_values => "text-values",
     theme => "theme",

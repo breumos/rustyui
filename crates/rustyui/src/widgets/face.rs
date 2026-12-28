@@ -140,11 +140,17 @@ impl Face {
         }
     }
 
-    /// The looks the developer gave. A disabled button takes none of them.
+    /// The looks and the motion the developer gave. A disabled button takes none of the looks.
     pub(super) fn looks(&mut self, states: Option<Box<More>>) {
-        let Some(states) = states.filter(|it| !self.disabled && !it.is_empty()) else {
+        let Some(mut states) = states else {
             return;
         };
+        if self.disabled {
+            *states = std::mem::take(&mut *states).motion();
+        }
+        if states.is_empty() {
+            return;
+        }
         match &mut self.watched {
             Some(watched) => watched.states.add(*states),
             None => {
@@ -299,13 +305,13 @@ impl Element for Control {
                 let base = self
                     .base
                     .get_or_insert_with(|| Box::new((*inner.interactivity().base_style).clone()));
-                looks = Looks::of(base, Some(states), Some(id), keys, window);
+                looks = Looks::of_native(base, states, id, keys, window, cx);
                 *inner.interactivity().base_style = looks.style(base).clone();
             }
         }
         let spot = self.spot.unwrap_or(Spot::ONLY);
         let (layout, state) = lay_out_at(Some(spot), window, |window| {
-            inner.request_layout(id, inspector, window, cx)
+            looks.around(|| inner.request_layout(id, inspector, window, cx))
         });
         self.inner = Some(inner);
         (layout, (state, looks))
@@ -316,7 +322,7 @@ impl Element for Control {
         id: Option<&GlobalElementId>,
         inspector: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        (layout, _): &mut Self::RequestLayoutState,
+        (layout, looks): &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
@@ -327,7 +333,9 @@ impl Element for Control {
             .inner
             .as_mut()
             .expect("a control is laid out before it is painted");
-        let state = pointed.around(|| inner.prepaint(id, inspector, bounds, layout, window, cx));
+        let state = looks.around(|| {
+            pointed.around(|| inner.prepaint(id, inspector, bounds, layout, window, cx))
+        });
         (state, pointed)
     }
 

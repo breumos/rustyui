@@ -4,7 +4,11 @@
 //! [`applying`] is the one step that says which looks count now. A transition that moves between
 //! looks starts from what it gives.
 
-use super::{Look, Style};
+use super::{
+    Look, Style, boxes,
+    motion::{Keyframes, Motion, Moves, Moving, Values, while_text_moves},
+    values::Ramp,
+};
 use crate::mount::{Spot, id_at};
 use gpui::{
     A11ySubtreeBuilder, App, Bounds, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior,
@@ -25,14 +29,18 @@ pub struct More {
     pub(crate) group_active: Option<Look>,
     /// Whether what is inside takes `group_hover` and `group_active` from this box.
     pub(crate) group: bool,
-    /// Found when it is first needed, for a box that keeps what the pointer did.
+    /// How the box moves from one look to another.
+    pub(crate) moves: Option<Box<Moves>>,
+    /// The parts of the background set beside these looks, if it is a gradient.
+    pub(crate) ramp: Option<Box<Ramp>>,
+    /// Found when it is first needed, for a box that keeps what the pointer did or how it moves.
     pub(crate) id: std::cell::OnceCell<Box<gpui::ElementId>>,
 }
 
 impl More {
-    /// The id of a box at `spot` that keeps what the pointer did, if it does.
+    /// The id of a box at `spot`, if it keeps something from one drawing to the next.
     pub(crate) fn id_at(&self, spot: Option<Spot>, name: &'static str) -> Option<gpui::ElementId> {
-        self.watches()
+        self.keeps()
             .then(|| (**self.id.get_or_init(|| Box::new(id_of(spot, name)))).clone())
     }
 
@@ -49,11 +57,52 @@ impl More {
             }
         }
         self.group |= later.group;
+        if let Some(later) = later.moves {
+            self.moves.get_or_insert_default().add(*later);
+        }
+        self.ramp = later.ramp.or(self.ramp.take());
+    }
+
+    /// Only the motion from one look to another, for what moves along with the box.
+    pub(crate) fn transition(&self) -> Option<Self> {
+        let transition = self.moves.as_ref()?.transition?;
+        let mut only = Self::default();
+        self::transition(&mut only, transition);
+        Some(only)
+    }
+
+    /// Only the motion, for a box that takes none of the looks.
+    pub(crate) fn motion(self) -> Self {
+        Self {
+            moves: self.moves,
+            ramp: self.ramp,
+            ..Self::default()
+        }
+    }
+
+    /// The looks that count now, the later ones over the others.
+    fn looks(&self, now: Now) -> impl DoubleEndedIterator<Item = &Look> {
+        [
+            (now.focus_visible, &self.focus_visible),
+            (now.group_hovered, &self.group_hover),
+            (now.hovered, &self.hover),
+            (now.group_pressed, &self.group_active),
+            (now.pressed, &self.active),
+        ]
+        .into_iter()
+        .filter_map(|(on, look)| look.as_ref().filter(|_| on))
+    }
+
+    /// The parts of the last gradient that is set now.
+    fn ramp_of(&self, now: Now) -> Option<Ramp> {
+        let of = |look: &Look| look.data().rare()?.states.ramp.as_deref().copied();
+        let own = self.ramp.as_deref().copied();
+        self.looks(now).rev().find_map(of).or(own)
     }
 
     /// Whether nothing is set.
     pub(crate) fn is_empty(&self) -> bool {
-        !self.watches() && self.focus_visible.is_none() && !self.group
+        !self.keeps() && self.focus_visible.is_none() && !self.group
     }
 
     /// Whether the pointer decides how the box looks.
@@ -62,6 +111,11 @@ impl More {
             || self.active.is_some()
             || self.group_hover.is_some()
             || self.group_active.is_some()
+    }
+
+    /// Whether the box keeps something from one drawing to the next.
+    pub(crate) fn keeps(&self) -> bool {
+        self.watches() || self.moves.is_some()
     }
 
     /// Whether the box needs a place of its own that the pointer can be over.
@@ -84,18 +138,8 @@ pub(crate) struct Now {
 /// Later ones win: focus, the group under the pointer, the widget under the pointer, the group
 /// pressed, the widget pressed.
 pub(crate) fn applying(more: &More, now: Now, base: &StyleRefinement) -> Option<StyleRefinement> {
-    let looks = [
-        (now.focus_visible, &more.focus_visible),
-        (now.group_hovered, &more.group_hover),
-        (now.hovered, &more.hover),
-        (now.group_pressed, &more.group_active),
-        (now.pressed, &more.active),
-    ];
     let mut applied: Option<StyleRefinement> = None;
-    for look in looks
-        .iter()
-        .filter_map(|(on, look)| look.as_ref().filter(|_| *on))
-    {
+    for look in more.looks(now) {
         let style = applied.get_or_insert_with(|| base.clone());
         gpui::Refineable::refine(style, &look.data().base);
     }
@@ -210,6 +254,8 @@ pub(crate) struct Looks(Option<Box<Kept>>);
 
 struct Kept {
     applied: Option<StyleRefinement>,
+    /// What a box that moves has besides `applied`, and whether the text in it moves.
+    moved: Option<(boxes::More, bool)>,
     tracker: Option<Tracker>,
 }
 
@@ -218,23 +264,39 @@ impl Looks {
     #[inline]
     pub(crate) fn of(
         base: &StyleRefinement,
-        more: Option<&More>,
+        more: Option<&super::More>,
         id: Option<&GlobalElementId>,
-        focus_visible: bool,
         window: &mut Window,
+        cx: &App,
     ) -> Self {
         match (more, id) {
-            (Some(more), Some(id)) => Self::kept(base, more, id, focus_visible, window),
+            (Some(more), Some(id)) => {
+                Self::kept(base, &more.states, Some(&more.boxes), id, false, window, cx)
+            }
             _ => Self::default(),
         }
+    }
+
+    /// The same for an element of GPUI, which has no more than its style.
+    pub(crate) fn of_native(
+        base: &StyleRefinement,
+        states: &More,
+        id: &GlobalElementId,
+        focus_visible: bool,
+        window: &mut Window,
+        cx: &App,
+    ) -> Self {
+        Self::kept(base, states, None, id, focus_visible, window, cx)
     }
 
     fn kept(
         base: &StyleRefinement,
         more: &More,
+        boxes: Option<&boxes::More>,
         id: &GlobalElementId,
         focus_visible: bool,
         window: &mut Window,
+        cx: &App,
     ) -> Self {
         let tracker = more.watches().then(|| Tracker::of(id, window));
         let mut now = tracker
@@ -242,10 +304,43 @@ impl Looks {
             .map(|it| it.now(window))
             .unwrap_or_default();
         now.focus_visible = focus_visible;
+        let mut applied = applying(more, now, base);
+        let moved = more.moves.as_deref().map(|moves| {
+            let target = Values {
+                style: applied.take().unwrap_or_else(|| base.clone()),
+                boxes: boxes.cloned().unwrap_or_default(),
+                ramp: more.ramp_of(now),
+            };
+            let moving = Moving::of(id, window);
+            let (shown, text) = moving.borrow_mut().step(moves, target, window, cx);
+            applied = Some(shown.style);
+            (shown.boxes, text)
+        });
         Self(Some(Box::new(Kept {
-            applied: applying(more, now, base),
+            applied,
+            moved,
             tracker,
         })))
+    }
+
+    /// The colours of the sides to draw with, which are those of `more` where nothing moves.
+    #[inline]
+    pub(crate) fn boxes<'a>(&'a self, more: Option<&'a super::More>) -> Option<&'a boxes::More> {
+        self.0
+            .as_ref()
+            .and_then(|kept| kept.moved.as_ref())
+            .map(|(boxes, _)| boxes)
+            .or(more.map(|more| &more.boxes))
+    }
+
+    /// Runs `f`, the layout or prepaint of what is in the box. What moves in it goes along with
+    /// the text of the box.
+    #[inline]
+    pub(crate) fn around<R>(&self, f: impl FnOnce() -> R) -> R {
+        match &self.0 {
+            Some(kept) if kept.moved.as_ref().is_some_and(|(_, text)| *text) => while_text_moves(f),
+            _ => f(),
+        }
     }
 
     /// The style to draw with.
@@ -266,9 +361,9 @@ impl Looks {
     }
 }
 
-/// Whether the box needs an id to keep what the pointer did.
+/// Whether the box needs an id to keep something from one drawing to the next.
 pub(crate) fn needs_id(more: Option<&More>) -> bool {
-    more.is_some_and(More::watches)
+    more.is_some_and(More::keeps)
 }
 
 /// The id of a box that is at `spot`, if there is one.
@@ -367,6 +462,16 @@ pub(crate) fn refine(slot: &mut Option<Look>, style: impl FnOnce(Look) -> Look) 
     *slot = Some(style(slot.take().unwrap_or_default()));
 }
 
+/// Writes the motion from one look to another to `more`.
+pub(crate) fn transition(more: &mut More, motion: impl Into<Motion>) {
+    more.moves.get_or_insert_default().transition = Some(motion.into());
+}
+
+/// Writes the keyframes to go through to `more`.
+pub(crate) fn animate(more: &mut More, keyframes: Keyframes) {
+    more.moves.get_or_insert_default().animation = Some(Rc::new(keyframes));
+}
+
 /// The part of [`Style`] for looks that only show at times. Every widget with a [`Style`] has it.
 /// A look is a [`Look`](crate::Look): the closure gets an empty one and writes what is to change.
 ///
@@ -437,8 +542,9 @@ pub trait StateStyle: Style {
 
 impl<S: Style> StateStyle for S {}
 
-/// The looks of a control that is not a [`Style`] widget, kept in its field `states`: `hover`,
-/// `active` and `focus_visible`. A disabled control takes none of them.
+/// The looks and the motion of a control that is not a [`Style`] widget, kept in its field
+/// `states`: `hover`, `active` and `focus_visible`, which a disabled control does not take, and
+/// `transition` and `animate`.
 macro_rules! control_states {
     ($widget:ty) => {
         impl $widget {
@@ -486,6 +592,31 @@ macro_rules! control_states {
                 );
                 self
             }
+
+            /// Moves a value there when it changes, in this many milliseconds, also under the
+            /// pointer and while pressed. See
+            /// [`MotionStyle::transition`]($crate::MotionStyle::transition) for what moves.
+            ///
+            /// ```
+            /// # use rustyui::prelude::*;
+            /// button("Save").hover(|it| it.background(0x1d4ed8)).transition(150);
+            /// ```
+            pub fn transition(mut self, motion: impl Into<$crate::Motion>) -> Self {
+                $crate::style::states::transition(self.states.get_or_insert_default(), motion);
+                self
+            }
+
+            /// Goes through `keyframes`, as [`MotionStyle::animate`]($crate::MotionStyle::animate)
+            /// does.
+            ///
+            /// ```
+            /// # use rustyui::prelude::*;
+            /// button("Save").animate(Keyframes::fade_in());
+            /// ```
+            pub fn animate(mut self, keyframes: $crate::Keyframes) -> Self {
+                $crate::style::states::animate(self.states.get_or_insert_default(), keyframes);
+                self
+            }
         }
     };
 }
@@ -524,9 +655,9 @@ pub(crate) struct Stated<E> {
 }
 
 impl<E: Element + InteractiveElement> Stated<E> {
-    /// Gives `inner` the looks of `states`, if it has any that show at times.
+    /// Gives `inner` the looks of `states`, if it has any that show at times, or motion.
     pub(crate) fn of(inner: E, states: Option<&More>) -> AnyElementOr<E> {
-        let Some(states) = states.filter(|it| it.watches()) else {
+        let Some(states) = states.filter(|it| it.keeps()) else {
             return AnyElementOr::Plain(inner);
         };
         let (id, own_id) = match Element::id(&inner) {
@@ -584,12 +715,13 @@ impl<E: Element + InteractiveElement> Element for Stated<E> {
             let base = self
                 .base
                 .get_or_insert_with(|| (*self.inner.interactivity().base_style).clone());
-            looks = Looks::of(base, Some(&self.states), Some(id), false, window);
+            looks = Looks::of_native(base, &self.states, id, false, window, cx);
             *self.inner.interactivity().base_style = looks.style(base).clone();
         }
         // An element without an id of its own stays without one.
         let given = if self.own_id { None } else { id };
-        let (layout, state) = self.inner.request_layout(given, inspector, window, cx);
+        let inner = &mut self.inner;
+        let (layout, state) = looks.around(|| inner.request_layout(given, inspector, window, cx));
         (layout, (state, looks))
     }
 
@@ -598,7 +730,7 @@ impl<E: Element + InteractiveElement> Element for Stated<E> {
         id: Option<&GlobalElementId>,
         inspector: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        (layout, _): &mut Self::RequestLayoutState,
+        (layout, looks): &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
@@ -606,7 +738,10 @@ impl<E: Element + InteractiveElement> Element for Stated<E> {
         let pointed = Pointed::insert(Some(&self.states), false, bounds, window);
         let inner = &mut self.inner;
         let given = if self.own_id { None } else { id };
-        let state = pointed.around(|| inner.prepaint(given, inspector, bounds, layout, window, cx));
+        // A list lays out its rows only now.
+        let state = looks.around(|| {
+            pointed.around(|| inner.prepaint(given, inspector, bounds, layout, window, cx))
+        });
         (state, pointed)
     }
 

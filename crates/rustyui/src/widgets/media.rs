@@ -7,7 +7,10 @@ use super::{
 };
 use crate::{
     AnyView, Color, FULL, IntoText, Length, Read, Style, THEME, View, icons, raw,
-    style::{StyleData, states::Stated},
+    style::{
+        StyleData,
+        states::{More, Stated},
+    },
 };
 use gpui::{
     AbsoluteLength, Animation, AnimationExt, App, Bounds, DefiniteLength, Element, ElementId,
@@ -157,17 +160,18 @@ impl View for Image {
         }
         // The id lets an animated image move.
         let image = image.id("image");
-        // The looks that show at times go on the box when there is one, else on the image.
+        // The looks that show at times go on the box when there is one, else on the image. An image
+        // in a box moves to its new size along with it.
         let (own, for_box) = match frame {
-            Some(_) => (None, states.as_ref()),
-            None => (states.as_ref(), None),
+            Some(_) => (states.as_ref().and_then(More::transition), states),
+            None => (states, None),
         };
         let image = match description {
             Some(description) => cover(Stated::of(
                 Described { description, image }.test_support(),
-                own,
+                own.as_ref(),
             )),
-            None => cover(Stated::of(image, own)),
+            None => cover(Stated::of(image, own.as_ref())),
         };
         let Some(style) = frame else {
             return raised(raw(image), z);
@@ -175,7 +179,7 @@ impl View for Image {
         let filled = style.background.is_some();
         let mut frame = div();
         *frame.style() = style;
-        let frame = Stated::of(frame.flex().child(image), for_box);
+        let frame = Stated::of(frame.flex().child(image), for_box.as_ref());
         raised(covered_if(filled, frame), z)
     }
 }

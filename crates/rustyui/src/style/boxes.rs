@@ -9,7 +9,7 @@ use gpui::{
 use std::borrow::Cow;
 
 /// What the look of a box has besides the values of GPUI.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct More {
     /// The colour of the sides that differ from the border colour: top, right, bottom, left.
     pub(crate) sides: [Option<Hsla>; 4],
@@ -299,8 +299,11 @@ pub trait BoxStyle: Style {
     /// # use rustyui::prelude::*;
     /// column(()).background(0xf4f4f5);
     /// ```
-    fn background(self, background: impl Into<Background>) -> Self {
+    fn background(mut self, background: impl Into<Background>) -> Self {
         let background = background.into();
+        if let Some(ramp) = background.ramp() {
+            self.style_data().more().states.ramp = Some(Box::new(ramp));
+        }
         write(self, |it| it.bg(background.fill()))
     }
 

@@ -6,7 +6,7 @@ use crate::{
     mount::{Placed, Spot, lay_out_at},
     style::{
         StyleData,
-        boxes::paint_sides,
+        boxes::{self, paint_sides},
         states::{Looks, Pointed},
     },
 };
@@ -108,10 +108,10 @@ pub(super) fn prepaint_in<R>(
     })
 }
 
-/// Paints a box with the look of `style`, which is what `data` gives for now, and `f` in it.
+/// Paints a box with the look of `style` and `boxes`, which are for now, and `f` in it.
 /// `pointed` is from [`prepaint_in`].
 pub(super) fn paint_in(
-    data: &StyleData,
+    boxes: Option<&boxes::More>,
     style: &StyleRefinement,
     bounds: Bounds<Pixels>,
     pointed: Option<&Hitbox>,
@@ -133,10 +133,9 @@ pub(super) fn paint_in(
         }
         let mut own = resolved(style, None);
         // GPUI has one border colour. Sides of other colours are drawn here, on top.
-        let apart = data
-            .rare()
+        let apart = boxes
             .zip(style.border_color)
-            .and_then(|(more, color)| more.boxes.apart(&own, color));
+            .and_then(|(boxes, color)| boxes.apart(&own, color));
         match apart {
             Some(colors) => {
                 own.border_color = None;
@@ -188,13 +187,12 @@ impl Element for Frame {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Looks) {
-        let more = self.style.rare().map(|more| &more.states);
-        let looks = Looks::of(&self.style.base, more, id, false, window);
+        let looks = Looks::of(&self.style.base, self.style.rare(), id, window, cx);
         let style = looks.style(&self.style.base);
         side_by_side(self.row, || {
             lay_out_at(self.spot, window, |window| {
                 with_text(style, window, |window| {
-                    self.children.request_layout(None, window, cx);
+                    looks.around(|| self.children.request_layout(None, window, cx));
                 });
             });
         });
@@ -224,7 +222,7 @@ impl Element for Frame {
                         child.prepaint(window, cx);
                     });
                 };
-                prepaint_in(&self.style, style, bounds, window, cx, inside).0
+                looks.around(|| prepaint_in(&self.style, style, bounds, window, cx, inside).0)
             })
         })
     }
@@ -242,7 +240,7 @@ impl Element for Frame {
         looks.follow(pointed, window, cx);
         let style = looks.style(&self.style.base);
         paint_in(
-            &self.style,
+            looks.boxes(self.style.rare()),
             style,
             bounds,
             pointed.hitbox(),

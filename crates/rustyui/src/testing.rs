@@ -152,9 +152,18 @@ impl TestApp {
         self.settle();
     }
 
-    /// Lets time pass, for timers, tooltips and messages.
+    /// Lets time pass, for timers, tooltips, messages and motion. What moves is drawn once, where
+    /// it is when the time is over.
     pub fn advance(&mut self, time: Duration) {
         self.context.executor().advance_clock(time);
+        self.settle();
+        // There is no screen here that asks for a frame.
+        self.context.cx.update(|cx| {
+            for window in cx.windows() {
+                let drawn = window.update(cx, |_, window, cx| window.simulate_next_frame(cx));
+                drawn.expect("a window of the app is open");
+            }
+        });
         self.settle();
     }
 

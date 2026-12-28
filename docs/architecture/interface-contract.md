@@ -1,6 +1,6 @@
 # Interface contract
 
-Rev: 5 | Updated: 2026-12-27 | Serves: `rules/alpha.md`
+Rev: 6 | Updated: 2026-12-28 | Serves: `rules/alpha.md`
 
 `docs/api.md` is the source for state, hooks, `#[widget]`, `f!`, styling and `each`/`when`. This file adds
 exact widget signatures and the layout of the code.
@@ -12,7 +12,7 @@ exact widget signatures and the layout of the code.
 | `rustyui` | `crates/rustyui` | Everything an app uses |
 | `rustyui-macros` | `crates/rustyui-macros` | `#[widget]`, `#[hook]`, `f!` |
 
-Pinned: `gpui = "=0.3.0"`, `gpui_platform = "=0.3.0"` (opens real windows), `gpui-base = "=1.1.0"`. Version `0.1.0-alpha.3`, `publish = false` until the owner
+Pinned: `gpui = "=0.3.0"`, `gpui_platform = "=0.3.0"` (opens real windows), `gpui-base = "=1.1.0"`. Version `0.1.0-alpha.4`, `publish = false` until the owner
 picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICENSE`.
 
 ## Files in `crates/rustyui/src`
@@ -21,15 +21,15 @@ picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICEN
 |---|---|
 | `lib.rs` | Module list, `prelude` |
 | `runtime.rs` | Value store, tracking, flush. No widget code |
-| `mount.rs` | Puts widgets on screen and keeps their identity |
+| `mount.rs` | Puts widgets on screen and keeps their identity. A widget's identity is a `Key(u64, u64)`, a number made from its place and its `each` key, not a GPUI element id |
 | `effects.rs` | Effects, clean-ups and tasks |
 | `state.rs` | `State`, `Atom`, `Derived`, `Bind`, `Callback`, `Read`, `Write` |
 | `hooks.rs` | `use_*`, `on_cleanup`, `spawn`, `sleep`, `Resource` |
 | `view.rs` | `View`, `AnyView`, `Children`, `IntoChildren`, `IntoText`, `each`, `when`, `raw` |
-| `style.rs` | `Style`, `Length`, `Color`, `Align`, `Justify`, `Shadow` |
+| `style/` | The styling API, one file per group: `mod.rs` (`Style`, `Look`, `look()`, `style_if`), `values.rs` (`Length`, `Color`, `ColorToken`, `Background`, gradients), `layout.rs` (`LayoutStyle`, `Align`, `Justify`), `boxes.rs` (`BoxStyle`, `Shadow`, `Cursor`, `Fit`), `words.rs` (`WordStyle`), `states.rs` (`StateStyle`) |
 | `theme.rs` | `Theme`, `THEME` |
 | `app.rs` | `app(name)`, window root |
-| `widgets/<file>.rs` | One file per group, listed below |
+| `widgets/<file>.rs` | One file per group, listed below, and helpers that are not widgets: `frame.rs` (the box of a layout, drawn as one element), `face.rs` (the parts of a button: label, icon and the like), `shared.rs`, `cover.rs` |
 
 ## Widgets
 
@@ -43,6 +43,8 @@ except `Text` and `PressableStyle`, which a helper function of an app names.
 | File | Signature | Optional methods and behaviour |
 |---|---|---|
 | `layout.rs` | `column(children)`, `row(children)` | `Style` methods, `.align(Align)`, `.justify(Justify)`, `.wrap()` |
+| `grid.rs` | `grid(children)` | `Style` methods, `.columns(n)` (equal columns, default 1), `.rows(n)` (shares the height, so it needs one). Children fill left to right. `.column_span`, `.column_span_full`, `.column_start`, `.row_span`, `.row_start` on any child |
+| `container.rs` | `container(\|size: Size\| view)` | `Style` methods. Fills its parent, builds its content by the room it gets (`Size { width, height }`, pixels), inside its padding and border. The content cannot size it. State inside is kept |
 | | `stack(children)` | Layers on top of each other. The last child is on top, and the first one sets the size. `Style` methods; `.align`, `.justify`, `.wrap` and `.center` do nothing |
 | | `scroll(children)` | Vertical. `Style` methods, no `.align`, `.justify` or `.wrap`. `.horizontal()`, `.label(text)` for screen readers. Needs a bounded size from its parent or `Style`. The wheel moves only the innermost scroll area until that reaches its end. In something that scrolls up and down (`scroll`, `list`, `dialog`), the plain wheel passes over a horizontal one and Shift turns it sideways |
 | | `spacer()` | Takes the free space |
@@ -88,21 +90,18 @@ impl Pressable {
     pub fn on_press(self, f: impl Fn() + 'static) -> Self;
     pub fn disabled(self, disabled: bool) -> Self;
     pub fn hover(self, style: impl FnOnce(PressableStyle) -> PressableStyle) -> Self;
-    pub fn pressed(self, style: impl FnOnce(PressableStyle) -> PressableStyle) -> Self;
+    pub fn active(self, style: impl FnOnce(PressableStyle) -> PressableStyle) -> Self;
+    pub fn pressed(self, style: impl FnOnce(PressableStyle) -> PressableStyle) -> Self; // same as active
+    pub fn focus_visible(self, style: impl FnOnce(PressableStyle) -> PressableStyle) -> Self;
 }
 
-impl PressableStyle {
-    pub fn background(self, color: impl Into<Color>) -> Self;
-    pub fn color(self, color: impl Into<Color>) -> Self;
-    pub fn border_color(self, color: impl Into<Color>) -> Self;
-    pub fn shadow(self, shadow: Shadow) -> Self;
-    pub fn opacity(self, opacity: f32) -> Self;
-}
+pub type PressableStyle = Look;
 ```
 
 - A click, Enter or Space presses it. Tab reaches it. Disabled, it ignores both and is skipped by Tab.
-- `hover` and `pressed` change only colours, shadow and opacity, so nothing moves. `pressed` goes over `hover`.
-  `PressableStyle` has no other method.
+- `PressableStyle` is a `Look`, so it takes every style method. `hover`, `active` and `pressed` change only what the look sets.
+  `pressed` goes over `hover`. Look values that change the size move the layout, so use colours, shadow and opacity for a
+  press. `focus_visible` replaces the built-in focus ring.
 - There is no default hover look. The only looks of its own are the pointer cursor, rounded corners (`radius`), the
   focus ring and fading while disabled. The hover look does not show while the keyboard is in use.
 - Screen readers say `name`. The content is not announced separately.
@@ -111,28 +110,41 @@ impl PressableStyle {
 
 ## Style methods
 
-`Style` is implemented by `Layout` (`column`, `row`, `stack`), `Scroll`, `List`, `Text`, `Image` and `Pressable`. The
-other controls do not implement it. `Length` comes from `i32`, `f32` or `f64` pixels. `Color` comes from a `u32` as `0xRRGGBB`, or
+`Style` is implemented by `Layout` (`column`, `row`, `stack`), `Scroll`, `List`, `Text` (and headings), `Image`, `Pressable`, `Grid`, `Container` and `Look`. The
+other controls do not implement it. Its methods are in four traits, `LayoutStyle`, `BoxStyle`, `WordStyle` and `StateStyle`, each
+implemented for every `Style`, and all in the prelude. `Length` comes from `i32`, `f32` or `f64` pixels. `Color` comes from a `u32` as `0xRRGGBB`, or
 `Color::new(0xRRGGBB)`. Below, `n`, `width` and the like are `impl Into<Length>`, and `color` is
 `impl Into<Color>`.
 
-| Group | Methods |
+| Trait | Methods |
 |---|---|
-| Space | `.gap(n)`, `.padding(n)`, `.padding_x(n)`, `.padding_y(n)`, `.padding_top(n)`, `.padding_bottom(n)`, `.padding_left(n)`, `.padding_right(n)` |
-| Size | `.width(n)`, `.height(n)`, `.min_width(n)`, `.max_width(n)`, `.min_height(n)`, `.max_height(n)`, `.grow()` |
-| Box | `.background(color)`, `.border(width, color)`, `.border_top(width, color)`, `.border_bottom(width, color)`, `.border_left(width, color)`, `.border_right(width, color)`, `.radius(n)`, `.shadow(Shadow)`, `.opacity(f32)` |
-| Children | `.center()` |
-| Text | `.color(color)`, `.size(n)`, `.bold()`, `.weight(u16)`, `.italic()`, `.underline()`, `.strikethrough()`, `.text_align(Align)`, `.font(name)` |
-| Condition | `.style_if(bool, \|it\| ...)` |
+| `LayoutStyle` | `.gap`, `.padding`, `.padding_x`, `.padding_y`, `.padding_top`, `.padding_bottom`, `.padding_left`, `.padding_right`, `.width`, `.height`, `.min_width`, `.max_width`, `.min_height`, `.max_height`, `.grow`, `.grow_by(f32)`, `.shrink(f32)`, `.basis`, `.align_self(Align)`, `.aspect_ratio(f32)`, `.overflow_hidden`, `.overflow_x_hidden`, `.overflow_y_hidden`, `.absolute`, `.top`, `.right`, `.bottom`, `.left`, `.inset`, `.z_index(u16)`, `.column_span(u16)`, `.column_span_full`, `.column_start(i16)`, `.row_span(u16)`, `.row_start(i16)`, `.center` |
+| `BoxStyle` | `.background(impl Into<Background>)`, `.border`, `.border_top`, `.border_right`, `.border_bottom`, `.border_left`, `.border_dashed`, `.radius`, `.radius_top`, `.radius_bottom`, `.radius_left`, `.radius_right`, `.radius_top_left`, `.radius_top_right`, `.radius_bottom_left`, `.radius_bottom_right`, `.radius_full`, `.shadow(impl Into<Shadows>)`, `.opacity(f32)`, `.cursor(Cursor)` |
+| `WordStyle` | `.color`, `.size`, `.bold`, `.weight(u16)`, `.italic`, `.underline`, `.strikethrough`, `.text_align(Align)`, `.line_height(f32)`, `.nowrap`, `.truncate`, `.font(name)` |
+| `StateStyle` | `.hover`, `.active`, `.group`, `.group_hover`, `.group_active`. The closures take a `Look` and return one |
+| `Style` | `.look(Look)`, `.style_if(bool, \|it\| ...)` |
 
-`Align` is `Start`, `Center`, `End` or `Stretch`. `Justify` is `Start`, `Center`, `End` or `Between`. `Shadow` is
-`Small`, `Medium` or `Large`.
+`Look` also has `.border_color(color)`. `Length` is a number of pixels, `percent(n)`, `FULL`, `rem(n)` or `AUTO`. `Color` is `0xRRGGBB`,
+`rgba(0xRRGGBBAA)`, `Color::new`, `TRANSPARENT`, `BLACK` or `WHITE`. `Background` is a colour or `linear_gradient(degrees, from, to)`.
+`ColorToken` is `color_token(light, dark)`, with `.get()`.
+`Align` is `Start`, `Center`, `End`, `Stretch` or `Baseline` (a row only). `Justify` is `Start`, `Center`, `End`, `Between`, `Around` or
+`Evenly`. `Shadow` is `Small`, `Medium`, `Large`, or `Shadow::new(x, y, blur, color)` with `.spread(n)` and `.inset()`; a shadow
+list is an array or `Vec`, and the last shadow is on top. `Cursor` is `Default`, `Pointer`, `Text`, `Grab`, `Grabbing`, `NotAllowed`,
+`Crosshair`, `ResizeX` or `ResizeY`. `Fit` (images, `.object_fit`) is `Cover`, `Contain`, `Fill`, `ScaleDown` or `None`. `Cursor` and
+`Fit` are `#[non_exhaustive]`.
 
-- A later call wins over an earlier one, also `padding` over `padding_left`.
-- A box has one border colour: the last border call sets it for every side.
+- A later call wins over an earlier one, also `padding` over `padding_left`. `.look(..)` counts as one call.
+- A box has a colour for each side, but only `column`, `row`, `grid` and `text` show them. On other widgets the first
+  colour set is used for all sides. `.border(..)` resets the side colours. `Look::border_color` sets the colour of
+  every side and keeps the width.
 - There is no margin. `gap` does that.
 - `max_height` does not clip. `opacity` is kept between 0 and 1.
-- A look used in several places is a function `fn name<S: Style>(it: S) -> S`.
+- `z_index` goes up to 99 and is on every widget. Dialogs, menus and toasts stay above it.
+- A grid's columns are equal. A container's content cannot size the container.
+- State order: `group_hover`, `hover`, `group_active`, `active`. The later wins, and only what a look sets changes.
+  `button`, `icon_button` and `link` have `.hover`, `.active` and `.focus_visible`, and no other style method but
+  `.width` and `.grow`.
+- A look used in several places is a `Look` from a function, or a function `fn name<S: Style>(it: S) -> S`.
 
 ## Theme
 

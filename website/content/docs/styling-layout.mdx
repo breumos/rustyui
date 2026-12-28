@@ -1,0 +1,132 @@
+---
+title: Layout styles
+description: Sizes, flex shares, grid, absolute position, z-index, overflow and container queries as method calls.
+---
+
+[Layout](/docs/layout) explains rows, columns, align and justify. This page lists the style methods that size and place a box, and the three widgets and settings that go beyond a row or a column: `grid`, `.absolute()` and `container`.
+
+## Size
+
+A number is pixels. `percent(n)`, `FULL`, `rem(n)` and `AUTO` are the other lengths. See [values](/docs/styling#values).
+
+| Method | Does |
+|---|---|
+| `.width(n)`, `.height(n)` | The size of the box |
+| `.min_width(n)`, `.max_width(n)`, `.min_height(n)`, `.max_height(n)` | Limits. A `max_*` does not clip |
+| `.grow()` | Takes the free room along the layout. Like `flex: 1` |
+| `.grow_by(n)` | Takes `n` shares of the free room. In a row, `.grow()` next to `.grow_by(2)` gives one third and two thirds |
+| `.shrink(n)` | Gives up `n` shares of the missing room. `.shrink(0)` keeps the size |
+| `.basis(len)` | The size along the layout before the free room is shared out |
+| `.align_self(Align)` | Where this box stands across its parent, whatever the parent's `.align()` says |
+| `.aspect_ratio(n)` | Width over height, where one of the two is known |
+| `.overflow_hidden()`, `.overflow_x_hidden()`, `.overflow_y_hidden()` | Clip what is outside the box |
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn split() -> impl View {
+    row((
+        column(text("Sidebar")).width(percent(25)).min_width(160),
+        column(text("Main")).grow(),
+        column(text("Notes")).basis(200).shrink(0),
+    ))
+    .gap(16)
+    .align(Align::Stretch)
+}
+```
+
+`Align` is `Start`, `Center`, `End`, `Stretch` and `Baseline`. `Baseline` works in a row only. `Justify` is `Start`, `Center`, `End`, `Between`, `Around` and `Evenly`.
+
+## Grid
+
+`grid(children)` is CSS grid with equal columns. Children fill the columns from left to right, and then the next row. The default is one column.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn gallery(names: Vec<String>) -> impl View {
+    grid((
+        heading3("Photos").column_span_full(),
+        each(names, |name| name.clone(), |name| {
+            text(name).padding(8).border(1, 0xe4e4e7).radius(6)
+        }),
+    ))
+    .columns(3)
+    .gap(8)
+}
+```
+
+| Method | Does |
+|---|---|
+| `.columns(n)` | `n` columns of equal width. Like `repeat(n, minmax(0, 1fr))` |
+| `.rows(n)` | `n` rows that share the height of the grid, so the grid needs a height |
+| `.gap(n)` | The space between rows and columns |
+| `.column_span(n)`, `.column_span_full()` | On a child: take `n` columns, or all of them |
+| `.row_span(n)` | On a child: take `n` rows |
+| `.column_start(n)`, `.row_start(n)` | On a child: start at this column or row. They count from 1, and a negative number counts from the end |
+
+The columns are equal. There are no tracks of a fixed width.
+
+## Position
+
+`.absolute()` takes a box out of the layout and puts it against its parent. The other children leave no room for it. Set the side with `.top()`, `.right()`, `.bottom()` and `.left()`, or all four with `.inset()`. They take a number, a `percent` or `FULL`.
+
+`.z_index(n)` draws a box above boxes with a lower index, and keeps the pointer from what is under it. The most is 99, and a higher number counts as 99. Dialogs, menus and toasts stay above every index. It works on every widget.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn photo() -> impl View {
+    stack((
+        image("photo.png", "A mountain lake")
+            .width(240)
+            .height(160)
+            .object_fit(Fit::Cover),
+        text("New")
+            .size(12)
+            .color(WHITE)
+            .padding_x(8)
+            .padding_y(2)
+            .radius_full()
+            .background(rgba(0x000000a0))
+            .absolute()
+            .top(8)
+            .right(8)
+            .z_index(1),
+    ))
+    .overflow_hidden()
+    .radius(8)
+}
+```
+
+## Container
+
+`container(|size| view)` builds its content by the room it gets. It is a container query: the screen can show another layout when it is narrow, with no window size in your code. `size.width` and `size.height` are in pixels.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn tiles(names: Vec<String>) -> impl View {
+    container(move |size| {
+        let columns = if size.width < 480. { 1 } else { 3 };
+        grid(each(names.clone(), |name| name.clone(), |name| text(name)))
+            .columns(columns)
+            .width(FULL)
+            .gap(8)
+    })
+    .padding(16)
+}
+```
+
+- It fills its parent. Its content cannot size it. To make it larger or smaller, set `.width()` or `.height()` on it, or `.grow()` along the layout.
+- The content is built inside the padding and the border of the container.
+- State inside it is kept while the room changes.
+- Give a `grid` inside it `.width(FULL)`. Without it the grid has no width to share, and its columns follow the widest child.
+
+## Limits
+
+- Grid columns are equal.
+- `.z_index()` goes up to 99.
+- `.rows(n)` needs a height on the grid.
+- The content of a `container` cannot size it.
+- There is no `sticky`. A box is either in the layout or `.absolute()`.

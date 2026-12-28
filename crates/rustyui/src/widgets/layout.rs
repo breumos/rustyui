@@ -11,7 +11,7 @@ use crate::{
     raw,
     style::{
         StyleData,
-        states::{More, Stated},
+        states::{Looks, More, Stated},
         write,
     },
 };
@@ -380,6 +380,7 @@ fn scrolling(
     };
     let area = Area {
         area,
+        states: states.and_then(More::transition),
         children,
         axis: if horizontal {
             Axis::Horizontal
@@ -430,6 +431,8 @@ fn scrolling(
 /// one, and not as [`Children::request_layout`] does.
 struct Area {
     area: Stateful<Div>,
+    /// How the space around and between the children moves, if it does.
+    states: Option<More>,
     children: Children,
     /// Which way they go.
     axis: Axis,
@@ -456,6 +459,10 @@ impl Element for Area {
     ) -> (LayoutId, ()) {
         let (children, axis) = (&mut self.children, self.axis);
         let area = self.area.interactivity();
+        if let (Some(states), Some(id)) = (&self.states, id) {
+            let looks = Looks::of_native(&area.base_style, states, id, false, window, cx);
+            *area.base_style = looks.style(&area.base_style).clone();
+        }
         let layout = area.request_layout(id, inspector, window, cx, |style, window, cx| {
             // As items they overflow. Without that they would shrink.
             children.request_layout(Some(axis), window, cx);
@@ -533,10 +540,9 @@ fn reach_out(area: &mut StyleRefinement, horizontal: bool) {
         let Some(own) = pixels(*padding) else {
             continue;
         };
-        if own < px(RING) {
-            *padding = Some(px(RING).into());
-            *margin = Some((own - px(RING)).into());
-        }
+        // Also where it is nothing: a padding that moves takes the margin along.
+        *margin = Some((own - px(RING)).min(px(0.)).into());
+        *padding = Some(own.max(px(RING)).into());
     }
     // Room for the scrollbar, so it does not cover the content.
     let side = if horizontal {
@@ -551,7 +557,7 @@ fn reach_out(area: &mut StyleRefinement, horizontal: bool) {
         } else {
             &mut area.margin.right
         };
-        *out = None;
+        *out = Some(px(0.).into());
         *side = Some(px(ROOM).into());
     }
 }
