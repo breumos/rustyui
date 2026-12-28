@@ -3,17 +3,21 @@
 use super::{
     cover::covers,
     frame::{paint_in, prepaint_in, resolved},
+    layout::{raised, z_index},
 };
 use crate::{
     AnyView, IntoText, Style, View, WordStyle,
     mount::{Placed, Spot, id_at, placed},
-    style::StyleData,
+    style::{
+        StyleData,
+        states::{Looks, Pointed, needs_id},
+    },
 };
 use gpui::{
     AbsoluteLength, App, AvailableSpace, Bounds, DefiniteLength, Edges, Element, ElementId, Empty,
-    FontId, GlobalElementId, Hitbox, InspectorElementId, LayoutId, Length, Pixels, Refineable,
-    Role, SharedString, TextAlign, TextRun, TextStyle, TruncateFrom, WhiteSpace, Window,
-    WrappedLine, accesskit, point, px, size,
+    FontId, GlobalElementId, InspectorElementId, LayoutId, Length, Pixels, Refineable, Role,
+    SharedString, TextAlign, TextRun, TextStyle, TruncateFrom, WhiteSpace, Window, WrappedLine,
+    accesskit, point, px, size,
 };
 use gpui_base::TestTextExt;
 use std::{
@@ -89,17 +93,23 @@ impl Style for Text {
 
 impl View for Text {
     fn view(mut self) -> AnyView {
+        let mut z = None;
         if let Some(style) = &mut self.style {
             style.settle();
+            z = z_index(style);
         }
-        placed(Letters {
+        let letters = placed(Letters {
             text: self.text.into(),
             style: self.style,
             heading_level: self.heading_level,
             max_lines: self.max_lines,
             spot: None,
             id: OnceCell::new(),
-        })
+        });
+        match z {
+            Some(_) => raised(letters, z),
+            None => letters,
+        }
     }
 }
 
@@ -205,14 +215,16 @@ impl Shape {
         let font_size = style.font_size.to_pixels(rem);
         let line_height = style.line_height.to_pixels(font_size.into(), rem);
         let run = style.to_run(text.len());
+        // Text that ends with an ellipsis is found like text of one line that is wrapped.
+        let truncates = style.text_overflow.is_some();
         Rc::new(Self {
             font: window.text_system().resolve_font(&run.font),
             text,
             run,
             font_size,
             line_height: window.pixel_snap(line_height),
-            wraps: style.white_space == WhiteSpace::Normal,
-            max_lines,
+            wraps: truncates || style.white_space == WhiteSpace::Normal,
+            max_lines: if truncates { Some(1) } else { max_lines },
             align: style.text_align,
             found: RefCell::default(),
         })
@@ -530,13 +542,21 @@ impl Placed for Letters {
 
 impl Element for Letters {
     /// Also the box of the letters, where only the layout knows how big the padding is.
-    type RequestLayoutState = (Rc<Shape>, Option<LayoutId>);
-    type PrepaintState = (Laid, Option<Box<Hitbox>>);
+    // The layout of the letters is boxed: it is only found for padding in percent, and a state of
+    // one word less is moved in the registers instead of by a call.
+    type RequestLayoutState = (Rc<Shape>, Option<Box<LayoutId>>, Looks);
+    type PrepaintState = (Laid, Pointed);
 
     fn id(&self) -> Option<ElementId> {
+        let watched = needs_id(
+            self.style
+                .as_ref()
+                .and_then(|it| it.rare())
+                .map(|it| &it.states),
+        );
         let name = match self.heading_level {
             Some(_) => "heading",
-            None if READER.get() => "text",
+            None if READER.get() || watched => "text",
             None => return None,
         };
         let id = self.id.get_or_init(|| match self.spot {
@@ -570,32 +590,43 @@ impl Element for Letters {
 
     fn request_layout(
         &mut self,
-        _: Option<&GlobalElementId>,
+        id: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         let mut style = window.text_style();
         let mut frame = gpui::Style::default();
+        let mut looks = Looks::default();
         if let Some(own) = &self.style {
-            style.refine(&own.base.text);
-            frame = resolved(&own.base, self.spot);
+            looks = Looks::of(
+                &own.base,
+                own.rare().map(|it| &it.states),
+                id,
+                false,
+                window,
+            );
+            let own = looks.style(&own.base);
+            style.refine(&own.text);
+            frame = resolved(own, self.spot);
         } else if self.spot.is_some_and(|spot| spot.item.is_some()) {
             frame.flex_shrink = 0.;
         }
-        if frame.min_size.width == Length::Auto {
+        let shape = Shape::new(self.text.clone(), &style, self.max_lines, window);
+        // Text that wraps or ends with an ellipsis gives way to the others in a row. Text that
+        // stays on its line keeps its width.
+        if shape.wraps && frame.min_size.width == Length::Auto {
             frame.min_size.width = px(0.).into();
         }
-        let shape = Shape::new(self.text.clone(), &style, self.max_lines, window);
         let sides = &frame.padding;
         let sides = [sides.top, sides.right, sides.bottom, sides.left];
         let of_parent = |side: &DefiniteLength| matches!(side, DefiniteLength::Fraction(_));
         if sides.iter().any(of_parent) {
             let letters = shape.request_layout(gpui::Style::default(), window);
             let layout = window.request_layout(frame, [letters], cx);
-            return (layout, (shape, Some(letters)));
+            return (layout, (shape, Some(Box::new(letters)), looks));
         }
-        (shape.request_layout(frame, window), (shape, None))
+        (shape.request_layout(frame, window), (shape, None, looks))
     }
 
     fn prepaint(
@@ -603,19 +634,19 @@ impl Element for Letters {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        (shape, letters): &mut (Rc<Shape>, Option<LayoutId>),
+        (shape, letters, looks): &mut (Rc<Shape>, Option<Box<LayoutId>>, Looks),
         window: &mut Window,
         cx: &mut App,
-    ) -> (Laid, Option<Box<Hitbox>>) {
+    ) -> (Laid, Pointed) {
         let Some(style) = &self.style else {
             let fitted = shape.drawn(bounds.size.width, window, cx);
             let laid = shape.lay(fitted, bounds, window);
             covers(laid.letters, window);
-            return (laid, None);
+            return (laid, Pointed::default());
         };
-        let own = &style.base;
-        let within = if let Some(letters) = *letters {
-            window.layout_bounds(letters)
+        let own = looks.style(&style.base);
+        let within = if let Some(letters) = letters.as_deref() {
+            window.layout_bounds(*letters)
         } else {
             let (mut padding, mut border) = (Edges::default(), Edges::default());
             padding.refine(&own.padding);
@@ -627,7 +658,7 @@ impl Element for Letters {
         // A background shows the whole box. Without one, only the letters show.
         let filled = own.background.is_some();
         covers(if filled { bounds } else { laid.letters }, window);
-        let (pointed, ()) = prepaint_in(style, bounds, window, cx, |_, _| ());
+        let (pointed, ()) = prepaint_in(style, own, bounds, window, cx, |_, _| ());
         (laid, pointed)
     }
 
@@ -636,23 +667,28 @@ impl Element for Letters {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        (shape, _): &mut Self::RequestLayoutState,
-        (laid, pointed): &mut (Laid, Option<Box<Hitbox>>),
+        (shape, _, looks): &mut Self::RequestLayoutState,
+        (laid, pointed): &mut (Laid, Pointed),
         window: &mut Window,
         cx: &mut App,
     ) {
         shown(&self.text, bounds, window, cx);
         match &self.style {
-            Some(style) => paint_in(
-                style,
-                bounds,
-                pointed.as_deref(),
-                window,
-                cx,
-                |window, cx| {
-                    laid.paint(shape, window, cx);
-                },
-            ),
+            Some(style) => {
+                looks.follow(pointed, window, cx);
+                let applied = looks.style(&style.base);
+                paint_in(
+                    style,
+                    applied,
+                    bounds,
+                    pointed.hitbox(),
+                    window,
+                    cx,
+                    |window, cx| {
+                        laid.paint(shape, window, cx);
+                    },
+                );
+            }
             None => laid.paint(shape, window, cx),
         }
     }

@@ -2,11 +2,13 @@
 
 pub(crate) mod button;
 pub(crate) mod choice;
+pub(crate) mod container;
 mod cover;
 pub(crate) mod dialog;
 mod face;
 pub(crate) mod feedback;
 mod frame;
+pub(crate) mod grid;
 pub(crate) mod layout;
 pub(crate) mod list;
 pub(crate) mod media;

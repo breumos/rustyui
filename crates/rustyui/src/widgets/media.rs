@@ -2,17 +2,19 @@
 
 use super::{
     cover::{cover, covered_if},
+    layout::{raised, z_index},
     shared::visual_text,
 };
 use crate::{
-    AnyView, Color, FULL, IntoText, Length, Read, Style, THEME, View, icons, raw, style::StyleData,
+    AnyView, Color, FULL, IntoText, Length, Read, Style, THEME, View, icons, raw,
+    style::{StyleData, states::Stated},
 };
 use gpui::{
     AbsoluteLength, Animation, AnimationExt, App, Bounds, DefiniteLength, Element, ElementId,
     Empty, GlobalElementId, Img, InspectorElementId, InteractiveElement, Interactivity,
-    IntoElement, LayoutId, ParentElement, PathBuilder, Pixels, RenderOnce, Role, SharedString,
-    Stateful, StatefulInteractiveElement, StyleRefinement, Styled, StyledImage, Window, accesskit,
-    canvas, div, img, point, px, svg,
+    IntoElement, LayoutId, ObjectFit, ParentElement, PathBuilder, Pixels, RenderOnce, Role,
+    SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, StyledImage,
+    Window, accesskit, canvas, div, img, point, px, svg,
 };
 use gpui_base::TestSupportExt;
 use std::{f32::consts::TAU, panic::Location, path::PathBuf, time::Duration};
@@ -44,10 +46,57 @@ pub fn decorative_image(src: impl Into<PathBuf>) -> Image {
 pub struct Image {
     src: PathBuf,
     description: Option<String>,
+    fit: Option<Fit>,
     style: Box<StyleData>,
 }
 
+/// How an [`Image`] fills its box when the box has other proportions than the file.
+///
+/// ```
+/// # use rustyui::prelude::*;
+/// image("cover.png", "A cover").width(200).height(100).object_fit(Fit::Cover);
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[non_exhaustive]
+pub enum Fit {
+    /// Fills the box and crops what sticks out, keeping the proportions.
+    Cover,
+    /// Shows all of it inside the box, keeping the proportions.
+    Contain,
+    /// Stretches to the box, whatever the proportions.
+    #[default]
+    Fill,
+    /// Like `Contain`, but never larger than the file.
+    ScaleDown,
+    /// Shows the file at its own size, cropped by the box.
+    None,
+}
+
+impl Fit {
+    fn gpui(self) -> ObjectFit {
+        match self {
+            Self::Cover => ObjectFit::Cover,
+            Self::Contain => ObjectFit::Contain,
+            Self::Fill => ObjectFit::Fill,
+            Self::ScaleDown => ObjectFit::ScaleDown,
+            Self::None => ObjectFit::None,
+        }
+    }
+}
+
 impl Image {
+    /// How the file fills the box when `width` and `height` have other proportions than it. Only
+    /// images have this.
+    ///
+    /// ```
+    /// # use rustyui::prelude::*;
+    /// image("avatar.png", "An avatar").width(48).height(48).object_fit(Fit::Cover);
+    /// ```
+    pub fn object_fit(mut self, fit: Fit) -> Self {
+        self.fit = Some(fit);
+        self
+    }
+
     #[track_caller]
     fn new(src: PathBuf, description: Option<String>) -> Self {
         let address = src.to_string_lossy();
@@ -61,6 +110,7 @@ impl Image {
         Self {
             src,
             description,
+            fit: None,
             style,
         }
     }
@@ -85,29 +135,48 @@ impl View for Image {
         // proportions when only one side is set. It is drawn over its padding, though, so with
         // padding they go on a box around it.
         self.style.settle();
+        let z = z_index(&self.style);
+        let states = self.style.rare().map(|it| it.states.clone());
         let style = self.style.base;
         let padding = &style.padding;
         let sides = [padding.top, padding.right, padding.bottom, padding.left];
         let mut frame = None;
-        if sides.iter().any(Option::is_some) {
+        // GPUI paints the border over the image, so a border gets a box around the image as well.
+        let widths = &style.border_widths;
+        let borders = [widths.top, widths.right, widths.bottom, widths.left]
+            .iter()
+            .any(Option::is_some);
+        if borders || sides.iter().any(Option::is_some) {
             *image.style() = inside_padding(&style);
             frame = Some(style);
         } else {
             *image.style() = style;
         }
+        if let Some(fit) = self.fit {
+            image = image.object_fit(fit.gpui());
+        }
         // The id lets an animated image move.
         let image = image.id("image");
+        // The looks that show at times go on the box when there is one, else on the image.
+        let (own, for_box) = match frame {
+            Some(_) => (None, states.as_ref()),
+            None => (states.as_ref(), None),
+        };
         let image = match description {
-            Some(description) => cover(Described { description, image }.test_support()),
-            None => cover(image),
+            Some(description) => cover(Stated::of(
+                Described { description, image }.test_support(),
+                own,
+            )),
+            None => cover(Stated::of(image, own)),
         };
         let Some(style) = frame else {
-            return raw(image);
+            return raised(raw(image), z);
         };
         let filled = style.background.is_some();
         let mut frame = div();
         *frame.style() = style;
-        covered_if(filled, frame.flex().child(image))
+        let frame = Stated::of(frame.flex().child(image), for_box);
+        raised(covered_if(filled, frame), z)
     }
 }
 

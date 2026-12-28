@@ -47,7 +47,7 @@ pub use hooks::{
 };
 pub use rustyui_macros::{f, hook, widget};
 pub use state::{Atom, Bind, Callback, Derived, Read, State, Write, atom, derived};
-pub use style::boxes::{BoxStyle, Shadow};
+pub use style::boxes::{BoxStyle, Cursor, Shadow, Shadows};
 pub use style::layout::{Align, Justify, LayoutStyle};
 pub use style::states::StateStyle;
 pub use style::values::{
@@ -61,11 +61,13 @@ pub use view::{AnyView, Child, Children, IntoChildren, IntoText, View, each, raw
 pub use widgets::{
     button::{Button, Link, button, icon_button, link},
     choice::{RadioGroup, Select, radio_group, select},
+    container::{Container, Size, container},
     dialog::{Dialog, dialog},
     feedback::{toast, toast_error, tooltip},
+    grid::{Grid, grid},
     layout::{Divider, Layout, Scroll, column, divider, row, scroll, spacer, stack},
     list::{List, list},
-    media::{Icon, Image, Spinner, decorative_image, icon, image, spinner},
+    media::{Fit, Icon, Image, Spinner, decorative_image, icon, image, spinner},
     pressable::{Pressable, PressableStyle, pressable},
     tabs::{IntoTabs, Tab, Tabs, tab, tabs},
     text::{Text, heading1, heading2, heading3, heading4, heading5, heading6, text},
@@ -77,12 +79,12 @@ pub use widgets::{
 pub mod prelude {
     pub use crate::{
         AnyView, Atom, Bind, Callback, Children, Derived, IntoChildren, IntoText, PressableStyle,
-        Read, Resource, State, THEME, Text, Theme, View, Write, app, atom, button, checkbox,
-        column, decorative_image, derived, dialog, divider, each, f, heading1, heading2, heading3,
-        heading4, heading5, heading6, hook, icon, icon_button, image, link, list, on_cleanup,
-        pressable, radio_group, raw, row, scroll, select, sleep, spacer, spawn, spinner, stack,
-        switch, tab, tabs, text, text_area, text_field, toast, toast_error, tooltip, use_effect,
-        use_memo, use_resource, use_state, use_state_with, when, widget,
+        Read, Resource, Size, State, THEME, Text, Theme, View, Write, app, atom, button, checkbox,
+        column, container, decorative_image, derived, dialog, divider, each, f, grid, heading1,
+        heading2, heading3, heading4, heading5, heading6, hook, icon, icon_button, image, link,
+        list, on_cleanup, pressable, radio_group, raw, row, scroll, select, sleep, spacer, spawn,
+        spinner, stack, switch, tab, tabs, text, text_area, text_field, toast, toast_error,
+        tooltip, use_effect, use_memo, use_resource, use_state, use_state_with, when, widget,
     };
 
     // Styling, one line for each file of it.
@@ -91,7 +93,7 @@ pub mod prelude {
         color_token, linear_gradient, percent, rem, rgba,
     };
     pub use crate::{Align, Justify, LayoutStyle as _};
-    pub use crate::{BoxStyle as _, Shadow};
+    pub use crate::{BoxStyle as _, Cursor, Fit, Shadow};
     pub use crate::{Look, Style, look};
     pub use crate::{StateStyle as _, WordStyle as _};
 }

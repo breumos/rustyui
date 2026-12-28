@@ -2,14 +2,14 @@
 
 use super::{
     cover::cover,
-    layout::{LINE, Vertical},
+    layout::{LINE, Vertical, raised, z_index},
     shared::{RING, ROOM, focus_ring, keep_in_view, keep_wheel, native, scroll_bar, use_native},
 };
 use crate::{
     AnyView, IntoText, Style, View,
     mount::{Key, KeyMap, Spot, mount_fn},
     raw,
-    style::StyleData,
+    style::{StyleData, states::Stated},
     view::ItemKeys,
 };
 use gpui::{
@@ -104,7 +104,9 @@ impl Style for List {
 
 impl View for List {
     fn view(self) -> AnyView {
-        native(move |window, cx| {
+        let z = z_index(&self.style);
+        let states = self.style.rare().map(|it| it.states.clone());
+        let list = native(move |window, cx| {
             let state = use_native(|| ListState::new(0, ListAlignment::Top, px(OVERDRAW)));
             let known = use_native(Known::default);
             let focus = use_native(|| cx.focus_handle().tab_stop(true));
@@ -134,38 +136,38 @@ impl View for List {
                 seen.replace(moved.logical_scroll_top()) != moved.logical_scroll_top()
             });
 
-            raw(cover(
-                frame
-                    .role(Role::List)
-                    .aria_size_of_set(self.keys.len())
-                    .when_some(self.label, |list, label| list.aria_label(label))
-                    .test_support()
-                    .track_focus(&focus)
-                    .focus_visible(focus_ring)
-                    // Also gets the keys that a control in a row does not use.
-                    .on_key_down(move |event, _, cx| {
-                        if scroll_with_key(&scrolled, event) {
-                            cx.notify(view);
-                            cx.stop_propagation();
-                        }
-                    })
-                    .child(rows)
-                    // Prepainted after the rows, and before the scrollbar reads the heights.
-                    .child(
-                        canvas(
-                            move |_, _, _| {
-                                estimate_heights(&measure);
-                                measured_at.set(measure.logical_scroll_top());
-                            },
-                            |_, (), _, _| {},
-                        )
-                        .absolute(),
+            let frame = frame
+                .role(Role::List)
+                .aria_size_of_set(self.keys.len())
+                .when_some(self.label, |list, label| list.aria_label(label))
+                .test_support()
+                .track_focus(&focus)
+                .focus_visible(focus_ring)
+                // Also gets the keys that a control in a row does not use.
+                .on_key_down(move |event, _, cx| {
+                    if scroll_with_key(&scrolled, event) {
+                        cx.notify(view);
+                        cx.stop_propagation();
+                    }
+                })
+                .child(rows)
+                // Prepainted after the rows, and before the scrollbar reads the heights.
+                .child(
+                    canvas(
+                        move |_, _, _| {
+                            estimate_heights(&measure);
+                            measured_at.set(measure.logical_scroll_top());
+                        },
+                        |_, (), _, _| {},
                     )
-                    .child(scroll_bar(ScrollbarAxis::Vertical, &state))
-                    // Tells a scroll around the list where to look when the list gets the keyboard.
-                    .a11y_disabled(false),
-            ))
-        })
+                    .absolute(),
+                )
+                .child(scroll_bar(ScrollbarAxis::Vertical, &state))
+                // Tells a scroll around the list where to look when the list gets the keyboard.
+                .a11y_disabled(false);
+            raw(cover(Stated::of(frame, states.as_ref())))
+        });
+        raised(list, z)
     }
 }
 

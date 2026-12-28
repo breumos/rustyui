@@ -2,14 +2,19 @@
 
 use super::{
     cover::Fit,
-    face::Face,
+    face::{Face, Own},
     media,
     shared::{Extent, Look, Ring, Tone, control_height, scaled, visual_text},
 };
-use crate::{AnyView, Callback, IntoText, Length, Read, THEME, View, icons, mount::placed, raw};
+use crate::{
+    AnyView, Callback, IntoText, Length, Read, THEME, View, icons,
+    mount::placed,
+    raw,
+    style::states::{More, control_states},
+};
 use gpui::{
-    App, ClickEvent, InteractiveElement, Role, SharedString, StatefulInteractiveElement, Styled,
-    Window, phi, px, transparent_black,
+    App, ClickEvent, InteractiveElement, Role, SharedString, Styled, Window, phi, px,
+    transparent_black,
 };
 
 /// A button with a text. Give it an action with `.on_press(f)`.
@@ -33,6 +38,7 @@ pub struct Button {
     on_press: Callback,
     size: Size,
     extent: Extent,
+    states: Option<Box<More>>,
 }
 
 #[derive(Clone, Copy)]
@@ -57,6 +63,7 @@ impl Button {
             on_press: Callback::default(),
             size: Size::Medium,
             extent: Extent::default(),
+            states: None,
         }
     }
 
@@ -126,6 +133,7 @@ impl View for Button {
         let mut face = Face::new("button", Role::Button, name.clone(), disabled, ring);
         let look = Look::new(theme, self.tone);
         look.dress(face.parts(), theme, disabled);
+        face.looks(self.states);
         face.point(&look);
         let mut it = face.parts().h(px(height)).px(px(padding));
         if disabled {
@@ -183,6 +191,7 @@ pub fn link<Kind>(text: impl IntoText<Kind>, address: impl Into<String>) -> Link
         address: address.into(),
         disabled: false,
         on_press: None,
+        states: None,
     }
 }
 
@@ -193,6 +202,7 @@ pub struct Link {
     address: String,
     disabled: bool,
     on_press: Option<Callback>,
+    states: Option<Box<More>>,
 }
 
 impl Link {
@@ -208,6 +218,9 @@ impl Link {
         self
     }
 }
+
+control_states!(Button);
+control_states!(Link);
 
 /// Whether a `mailto` query names a file to attach, which some mail clients do.
 fn attaches_a_file(address: &str) -> bool {
@@ -264,6 +277,7 @@ impl View for Link {
             address,
             disabled,
             on_press,
+            states,
         } = self;
         let theme = &THEME.get();
         let color = theme.primary.hsla();
@@ -278,17 +292,18 @@ impl View for Link {
         let (name, ring) = (text.into(), Ring::new(theme));
         let mut face = Face::new("link", Role::Link, name, disabled, ring);
         Look::new(theme, Tone::Plain).dress(face.parts(), theme, disabled);
-        let it = face
-            .parts()
+        face.parts()
             .h_auto()
             .px_0()
             .border_0()
             .line_height(phi())
             .text_color(color)
             .group("link");
-        if !disabled {
-            it.active(|style| style.opacity(0.7));
-        }
+        face.looks(states);
+        face.own(Own {
+            fade: Some(0.7),
+            ..Own::default()
+        });
         let on_click = move |_: &ClickEvent, _: &mut Window, cx: &mut App| match &on_press {
             Some(on_press) => on_press.call(()),
             None => open(&address, cx),

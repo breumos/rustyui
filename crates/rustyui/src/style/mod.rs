@@ -41,6 +41,11 @@ impl StyleData {
         self.more.as_deref()
     }
 
+    /// What few widgets set, to change only where it is already there.
+    pub(crate) fn rare_mut(&mut self) -> Option<&mut More> {
+        self.more.as_deref_mut()
+    }
+
     /// Adds the values of `later`, which win over the ones that are here.
     pub(crate) fn add(&mut self, later: Self) {
         gpui::Refineable::refine(&mut self.base, &later.base);
