@@ -456,6 +456,46 @@ fn tile(title: &'static str) -> impl View {
 }
 ```
 
+### Motion
+
+`.transition(150)` moves each value that changes to its new place in 150 milliseconds, instead of switching at once.
+That is also so when the change comes from `hover`, `active`, `focus_visible` or a group. A change on the way
+starts from what shows then. A widget that appears is there at once. `.transition(..)` returns the widget, so the
+ease and the delay go inside the value: `.transition(motion(150).ease(Ease::Out).delay(50))`. It does nothing
+inside a `hover` look.
+
+`Ease` is `In`, `Out`, `InOut` (the default), `Linear` and `Bezier(a, b, c, d)`, the curve of `cubic-bezier`.
+`a` and `c` are kept between 0 and 1. A `b` or `d` outside of that goes past the end and comes back.
+
+`.animate(keyframes(ms))` goes through looks by itself. `.at(percent, |it| ..)` sets the look at that part of the
+time, from 0 to 100. Where no keyframe sets a value at 0 or at 100, it is the value of the widget itself. `.ease()`
+and `.delay()` work as in `motion`. `.times(n)` goes through them `n` times (at least once), `.repeat()` has no end,
+and `.alternate()` goes backwards every second time. They start when the widget appears, and again when their time
+or percentages change. They go over all other looks. At the end the widget keeps what the 100 keyframe sets, and
+the rest goes back to the look of the widget. `Keyframes::pulse()` and `Keyframes::fade_in()` are ready ones.
+
+These move: colours, a gradient to another gradient, opacity, lengths in pixels (sizes, `basis`, padding, gap,
+offsets, border widths, radii, text size) and shadows when there are as many before as after. All the rest
+switches at once, such as `AUTO`, `percent(..)` and `rem(..)`.
+
+`app(..).reduce_motion(true)` stops all of it. Transitions switch at once, keyframes with an end jump to their end,
+and endless ones stand still with the look of the widget. A running animation draws the window again on each frame.
+An app with nothing that moves asks for none. In a test, `advance(duration)` draws once where the motion is then.
+
+```rust
+fn tile(title: &'static str) -> impl View {
+    column((
+        row(()).width(120).height(12).radius(4).background(0xe4e4e7).animate(Keyframes::pulse()),
+        text(title).bold(),
+    ))
+    .padding(16)
+    .border(1, 0xe4e4e7)
+    .hover(|it| it.border_color(0x2563eb))
+    .transition(motion(150).ease(Ease::Out))
+    .animate(keyframes(300).at(0, |it| it.opacity(0.)))
+}
+```
+
 ### CSS to RustyUI
 
 The docs site has the full table, with the Tailwind names. The short form:
@@ -468,6 +508,9 @@ The docs site has the full table, with the Tailwind names. The short form:
 | `z-index` | `.z_index(n)`, up to 99 |
 | `margin` | None. Use `.gap()` on the parent |
 | `:hover`, `:active`, `group-hover:` | `.hover(..)`, `.active(..)`, `.group()` and `.group_hover(..)` |
+| `transition: all 150ms ease-out` | `.transition(motion(150).ease(Ease::Out))` |
+| `@keyframes`, `animation` | `.animate(keyframes(300).at(0, \|it\| ..))`, `Keyframes::pulse()` |
+| `prefers-reduced-motion` | `app(..).reduce_motion(true)` |
 | `text-overflow: ellipsis` | `.truncate()` |
 | `clsx({ done: isDone })` | `.style_if(is_done, \|it\| it.strikethrough())` |
 

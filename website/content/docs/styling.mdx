@@ -29,7 +29,7 @@ fn invoice(paid: bool) -> impl View {
 
 The screen above is the `styling` example in the repository. Run it with `cargo run -p rustyui --example styling`.
 
-This page covers values, looks, boxes and text. [Layout styles](/docs/styling-layout) covers sizes, grid, position and container. [States](/docs/styling-states) covers hover, active, focus and groups.
+This page covers values, looks, boxes and text. [Layout styles](/docs/styling-layout) covers sizes, grid, position and container. [States](/docs/styling-states) covers hover, active, focus and groups. [Motion](/docs/styling-motion) covers transitions and keyframes.
 
 ## What you can style
 
@@ -263,6 +263,11 @@ Where CSS uses a margin, do one of these:
 | `:hover`, `:active` | `hover:`, `active:` | `.hover(\|it\| ..)`, `.active(\|it\| ..)`. See [States](/docs/styling-states) |
 | `:focus-visible` | `focus-visible:` | `.focus_visible(\|it\| ..)`, on controls |
 | `.group:hover .child` | `group`, `group-hover:` | `.group()`, `.group_hover(\|it\| ..)` |
+| `transition: all 150ms ease-out` | `transition duration-150 ease-out` | `.transition(motion(150).ease(Ease::Out))`. `.transition(150)` for the default ease. See [Motion](/docs/styling-motion) |
+| `transition-delay: 50ms` | `delay-50` | `.transition(motion(150).delay(50))` |
+| `@keyframes` with `animation` | `animate-[..]` | `.animate(keyframes(300).at(0, \|it\| ..).at(100, \|it\| ..))` |
+| `animation: pulse 2s infinite` | `animate-pulse` | `.animate(Keyframes::pulse())` |
+| `@media (prefers-reduced-motion: reduce)` | `motion-reduce:` | `app(..).reduce_motion(true)` |
 | A class or a component with styles | `@apply`, a component | `look()` and `.look(..)` |
 | `clsx({ done: isDone })` | A class that depends on a flag | `.style_if(is_done, \|it\| it.strikethrough())` |
 | `position: sticky`, `transform`, `filter`, `letter-spacing`, `radial-gradient` | `sticky`, `rotate-*`, `scale-*`, `blur-*`, `tracking-*`, `bg-radial` | Left out. GPUI 0.3.0 has no such thing |

@@ -140,6 +140,7 @@ website_pages! {
     state => "state",
     styling => "styling",
     styling_layout => "styling-layout",
+    styling_motion => "styling-motion",
     styling_states => "styling-states",
     testing => "testing",
     text_values => "text-values",

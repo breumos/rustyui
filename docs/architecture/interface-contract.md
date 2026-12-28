@@ -111,7 +111,7 @@ pub type PressableStyle = Look;
 ## Style methods
 
 `Style` is implemented by `Layout` (`column`, `row`, `stack`), `Scroll`, `List`, `Text` (and headings), `Image`, `Pressable`, `Grid`, `Container` and `Look`. The
-other controls do not implement it. Its methods are in four traits, `LayoutStyle`, `BoxStyle`, `WordStyle` and `StateStyle`, each
+other controls do not implement it. Its methods are in five traits, `LayoutStyle`, `BoxStyle`, `WordStyle`, `StateStyle` and `MotionStyle`, each
 implemented for every `Style`, and all in the prelude. `Length` comes from `i32`, `f32` or `f64` pixels. `Color` comes from a `u32` as `0xRRGGBB`, or
 `Color::new(0xRRGGBB)`. Below, `n`, `width` and the like are `impl Into<Length>`, and `color` is
 `impl Into<Color>`.
@@ -122,6 +122,7 @@ implemented for every `Style`, and all in the prelude. `Length` comes from `i32`
 | `BoxStyle` | `.background(impl Into<Background>)`, `.border`, `.border_top`, `.border_right`, `.border_bottom`, `.border_left`, `.border_dashed`, `.radius`, `.radius_top`, `.radius_bottom`, `.radius_left`, `.radius_right`, `.radius_top_left`, `.radius_top_right`, `.radius_bottom_left`, `.radius_bottom_right`, `.radius_full`, `.shadow(impl Into<Shadows>)`, `.opacity(f32)`, `.cursor(Cursor)` |
 | `WordStyle` | `.color`, `.size`, `.bold`, `.weight(u16)`, `.italic`, `.underline`, `.strikethrough`, `.text_align(Align)`, `.line_height(f32)`, `.nowrap`, `.truncate`, `.font(name)` |
 | `StateStyle` | `.hover`, `.active`, `.group`, `.group_hover`, `.group_active`. The closures take a `Look` and return one |
+| `MotionStyle` | `.transition(impl Into<Motion>)`, `.animate(Keyframes)`. Both return the widget |
 | `Style` | `.look(Look)`, `.style_if(bool, \|it\| ...)` |
 
 `Look` also has `.border_color(color)`. `Length` is a number of pixels, `percent(n)`, `FULL`, `rem(n)` or `AUTO`. `Color` is `0xRRGGBB`,
@@ -133,6 +134,16 @@ list is an array or `Vec`, and the last shadow is on top. `Cursor` is `Default`,
 `Crosshair`, `ResizeX` or `ResizeY`. `Fit` (images, `.object_fit`) is `Cover`, `Contain`, `Fill`, `ScaleDown` or `None`. `Cursor` and
 `Fit` are `#[non_exhaustive]`.
 
+- Motion types, all in the prelude except `Motion`, which is `rustyui::Motion`: `Ease` is `In`, `Out`, `InOut` (default),
+  `Linear` or `Bezier(a, b, c, d)` (`a` and `c` kept between 0 and 1). `motion(ms)` makes a `Motion` with `.ease(Ease)` and
+  `.delay(ms)`; a `u32` is a `Motion` of that many milliseconds. `keyframes(ms)` makes `Keyframes` with `.at(percent, |it| ..)`
+  (0 to 100), `.repeat()`, `.times(n)` (at least 1), `.alternate()`, `.ease(Ease)` and `.delay(ms)`. `Keyframes::pulse()` and
+  `Keyframes::fade_in()` are ready ones. `app(..).reduce_motion(bool)` stops all motion.
+- `.transition` is for the widget itself and does nothing inside a `Look`. It moves colours, gradient to gradient, opacity, lengths
+  in pixels and shadows of equal count; `AUTO`, `percent`, `rem` and the rest switch at once. A change on the way starts from what
+  shows. What appears is there at once. Keyframes start when the widget appears or gets them, restart when their time or
+  percentages change, and go over all other looks. A running motion asks for a frame each time (`request_animation_frame`), an
+  idle app asks for none; `TestApp::advance` delivers one frame.
 - A later call wins over an earlier one, also `padding` over `padding_left`. `.look(..)` counts as one call.
 - A box has a colour for each side, but only `column`, `row`, `grid` and `text` show them. On other widgets the first
   colour set is used for all sides. `.border(..)` resets the side colours. `Look::border_color` sets the colour of

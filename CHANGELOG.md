@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.1.0-alpha.4 (2026-12-28)
+
+Speed
+
+- A screen takes less time to draw. The row of texts and a button went from 2.68 to 1.12 times the instructions of plain GPUI, and the cards from 2.34 to 0.99. In time, about 1.15 and 1.1 times. Measured on Linux.
+
+Styling
+
+- New layout methods: `grid` with `column_span`, `column_span_full`, `column_start`, `row_span` and `row_start`; `container` for queries on the size of a box; `absolute`, `top`, `right`, `bottom`, `left`, `inset` and `z_index`; `grow_by`, `shrink`, `basis`, `align_self`, `aspect_ratio`, `overflow_hidden`, `overflow_x_hidden` and `overflow_y_hidden`. `Align::Baseline` and `Justify::Around` and `Evenly` are new.
+- New box methods: a colour for each side of a border, `border_dashed`, a radius for each corner and each side, `radius_full`, `cursor(Cursor)`, several shadows, inset shadows and `Shadow::new(x, y, blur, color).spread(n)`, and `linear_gradient` for `background`.
+- New text methods: `line_height`, `nowrap` and `truncate`. `image` has `object_fit(Fit)`.
+- `Length` can be `percent(n)`, `rem(n)`, `FULL` or `AUTO`. A colour with alpha is `rgba(0xRRGGBBAA)`. A plain number has no alpha.
+- States: `hover`, `active`, `group`, `group_hover`, `group_active` and `focus_visible` take any style method. `look()` makes a look that you keep and pass to `.look(..)`. `color_token(light, dark)` gives a colour that follows the theme.
+- The CSS and Tailwind table on the docs site has a row for each.
+
+Motion
+
+- `.transition(150)` moves a value to its new place instead of switching at once. `motion(150).ease(Ease::Out).delay(50)` says how. `Ease` is `In`, `Out`, `InOut`, `Linear` or `Bezier(a, b, c, d)`.
+- `.animate(keyframes(300).at(0, |it| ..).at(100, |it| ..))` runs keyframes, with `repeat`, `times`, `alternate`, `ease` and `delay`. `Keyframes::pulse()` and `Keyframes::fade_in()` are ready ones.
+- `app(..).reduce_motion(true)` stops all motion, and the spinner stands still.
+- New page: Motion on the docs site.
+
+Changed behaviour
+
+- A text that stays on one line keeps its width in a row.
+- The effects of siblings may start in another order than before.
+- An image with a border sits in a box, so the border is no longer drawn over the picture.
+- A change draws the whole window again, and so does each frame of a running animation. An app with nothing that moves asks for no frame.
+
+Breaking names
+
+- The style methods moved from `Style` into `LayoutStyle`, `BoxStyle`, `WordStyle`, `StateStyle` and `MotionStyle`. `Style` keeps `look` and `style_if`, and `map_frame` is gone. All are in the prelude, so code that only calls the methods needs no change.
+- `Shadow` is a struct. `Shadow::Small`, `Medium` and `Large` still work. `.shadow(..)` takes one shadow, an array or a `Vec`.
+- `PressableStyle` is the same as `Look`, and `pressed` is another name of `active`.
+- `.background(..)` takes a colour or a gradient.
+
 ## 0.1.0-alpha.3 (2026-12-27)
 
 - New `pressable(name, child)` makes any content one button, such as a clickable card. `hover` and `pressed` change only colours, shadow and opacity. Screen readers say the name.

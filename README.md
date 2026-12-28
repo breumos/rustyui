@@ -21,7 +21,7 @@ with `cargo run --example planner`.
 
 - Layouts, text, images, buttons, inputs, dialogs, tabs and long lists, ready to use.
 - [`pressable`](docs/api.md#pressable-a-box-you-can-press): any content as one button, such as a clickable card.
-- [Styling](docs/api.md#styling) with method calls and names that sound like Tailwind, such as `.padding(16).radius(8).shadow(Shadow::Small)`: grid, absolute position, gradients, hover and group states, container queries. See `cargo run -p rustyui --example styling`.
+- [Styling](docs/api.md#styling) with method calls and names that sound like Tailwind, such as `.padding(16).radius(8).shadow(Shadow::Small)`: grid, absolute position, gradients, hover and group states, container queries, [transitions and keyframes](docs/api.md#motion). See `cargo run -p rustyui --example styling`.
 - A light and a dark [theme](docs/api.md#theme) that you can change.
 
 ## Set up Ubuntu

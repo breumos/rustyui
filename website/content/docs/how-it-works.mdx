@@ -23,7 +23,13 @@ it.
 All changes in one event are applied together. A change that nothing on screen read, or a `set` to the same
 value, draws nothing.
 
+<Callout title="A redraw builds the whole screen">
+A change draws the whole window again. Each drawing builds the widgets on screen, not only the ones that read the
+value. A long [`list`](/docs/widgets/lists) builds only its visible rows. An app with nothing that moves asks for no
+frame. A running [animation](/docs/styling-motion) draws the window again on each frame.
+
 The cost of this against plain GPUI is on [Status and limits](/docs/limits#speed).
+</Callout>
 
 ## Each widget has an identity
 

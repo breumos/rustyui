@@ -28,8 +28,9 @@ On Linux, a screen takes about 1.15 times the time of the same screen in plain G
 screens: one with a row of two texts and a button, and one with a set of cards. It is the time to draw a frame.
 Nothing else was measured: not memory, not start-up, not macOS or Windows.
 
-There are no performance controls to learn: no `memo` and no redraw boundary. For long data, use
-[`list`](/docs/widgets/lists), which draws only the visible rows.
+A change draws the whole window again, and each drawing builds the widgets on screen. A running
+[animation](/docs/styling-motion) does the same on each frame. There are no performance controls to learn: no
+`memo` and no redraw boundary. For long data, use [`list`](/docs/widgets/lists), which builds only the visible rows.
 
 ## Known limits
 
