@@ -194,7 +194,7 @@ impl Element for Frame {
         side_by_side(self.row, || {
             lay_out_at(self.spot, window, |window| {
                 with_text(style, window, |window| {
-                    self.children.request_layout(window, cx);
+                    self.children.request_layout(None, window, cx);
                 });
             });
         });

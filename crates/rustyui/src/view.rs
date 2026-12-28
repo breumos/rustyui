@@ -1,14 +1,14 @@
 //! Turning values into something on the screen: views, children and text.
 
 use crate::{
-    mount::{Key, KeyMap, SetSpot, Spot, wrapped},
+    mount::{Key, KeyMap, Spot, Steps, wrapped},
     widgets::text::text,
 };
 use gpui::{AnyElement, App, Axis, IntoElement, LayoutId, Window};
 use std::fmt::{Debug, Display, Write};
 
 /// Any view, with its type erased. [`View::view`] makes one.
-pub struct AnyView(pub(crate) AnyElement, pub(crate) SetSpot);
+pub struct AnyView(pub(crate) AnyElement, pub(crate) &'static Steps);
 
 /// Something that can be drawn: a widget or a text.
 #[diagnostic::on_unimplemented(
@@ -50,6 +50,9 @@ pub struct Children {
     added: usize,
 }
 
+/// How many children are built before they are laid out. What they hold still fits a cache then.
+const AT_A_TIME: usize = 16;
+
 /// A child and what tells it from its siblings: its position, or its key in [`each`], and the
 /// positions of the groups around it.
 struct KeyedChild {
@@ -76,27 +79,24 @@ impl Children {
 
     /// The children as GPUI elements. Each keeps its state when its siblings change.
     pub(crate) fn into_elements(self) -> impl Iterator<Item = AnyElement> {
-        self.place(None)
-    }
-
-    /// The children as the items of a scroll, which goes along `axis`.
-    pub(crate) fn into_items(self, axis: Axis) -> impl Iterator<Item = AnyElement> {
-        self.place(Some(axis))
-    }
-
-    fn place(self, item: Option<Axis>) -> impl Iterator<Item = AnyElement> {
         let children = self.items.into_iter();
-        children.map(move |KeyedChild { key, view, .. }| view.at(Spot { key, item }))
+        children.map(|KeyedChild { key, view, .. }| view.at(Spot { key, item: None }))
     }
 
-    /// Lays out the children where they are.
-    pub(crate) fn request_layout(&mut self, window: &mut Window, cx: &mut App) {
-        for KeyedChild { key, view, layout } in &mut self.items {
-            view.place(Spot {
-                key: *key,
-                item: None,
-            });
-            *layout = Some(view.element().request_layout(window, cx));
+    /// Lays out the children where they are, as the items of a scroll that goes along `item` if
+    /// there is one.
+    ///
+    /// They are built some at a time and then laid out, not one by one. The code of both together
+    /// is larger than the fastest cache of a processor, and would be read again for each child.
+    pub(crate) fn request_layout(&mut self, item: Option<Axis>, window: &mut Window, cx: &mut App) {
+        for some in self.items.chunks_mut(AT_A_TIME) {
+            for KeyedChild { key, view, .. } in &mut *some {
+                view.place(Spot { key: *key, item });
+                view.build(window, cx);
+            }
+            for child in some {
+                child.layout = Some(child.view.element().request_layout(window, cx));
+            }
         }
     }
 

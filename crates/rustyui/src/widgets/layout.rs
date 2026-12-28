@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     Align, AnyView, Children, IntoChildren, IntoText, Justify, Read, Style, THEME, View,
-    mount::{Placed, SetSpot, Spot, placed},
+    mount::{Placed, Spot, Steps, placed},
     raw,
     style::{
         StyleData,
@@ -17,9 +17,9 @@ use crate::{
 };
 use gpui::{
     AnyElement, App, Axis, Bounds, DefiniteLength, Div, Element, ElementId, EntityId, FocusHandle,
-    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, KeyDownEvent, Keystroke,
-    LayoutId, ParentElement, Pixels, Role, ScrollHandle, Stateful, StatefulInteractiveElement,
-    StyleRefinement, Styled, Window, canvas, div, point, px,
+    GlobalElementId, Hitbox, InspectorElementId, InteractiveElement, IntoElement, KeyDownEvent,
+    Keystroke, LayoutId, ParentElement, Pixels, Role, ScrollHandle, Stateful,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, canvas, div, point, px,
 };
 use gpui_base::{A11yDisabledExt, ScrollbarAxis, layer_priority};
 use std::{
@@ -168,10 +168,10 @@ pub(super) fn raised(view: AnyView, z: Option<u16>) -> AnyView {
 
 #[inline(never)]
 fn in_layer(view: AnyView, z: u16) -> AnyView {
-    let AnyView(child, set) = view;
+    let AnyView(child, steps) = view;
     placed(Raised {
         child: Some(child),
-        set,
+        steps,
         z: z.min(MOST_Z),
         priority: 0,
     })
@@ -182,7 +182,7 @@ fn in_layer(view: AnyView, z: u16) -> AnyView {
 /// [`stack`] does.
 struct Raised {
     child: Option<AnyElement>,
-    set: SetSpot,
+    steps: &'static Steps,
     z: u16,
     priority: usize,
 }
@@ -190,7 +190,7 @@ struct Raised {
 impl Placed for Raised {
     fn place(&mut self, spot: Spot) {
         if let Some(child) = &mut self.child {
-            (self.set)(child, spot);
+            (self.steps.place)(child, spot);
         }
     }
 }
@@ -316,12 +316,6 @@ impl View for Scroll {
         style.settle();
         let z = z_index(&style);
         let states = style.rare().map(|it| it.states.clone());
-        // As items they overflow. Without that they would shrink.
-        let items = children.into_items(if horizontal {
-            Axis::Horizontal
-        } else {
-            Axis::Vertical
-        });
 
         // The space around and between the children scrolls with them.
         let mut area = div().id("area").flex().flex_auto().min_w_0().min_h_0();
@@ -331,12 +325,19 @@ impl View for Scroll {
         area.style().align_items = style.align_items.take();
         reach_out(area.style(), horizontal);
 
-        let area = area.children(items);
         let mut frame = div();
         *frame.style() = std::mem::take(style);
         raised(
             native(move |window, cx| {
-                scrolling(frame, area, horizontal, label, states.as_ref(), window, cx)
+                scrolling(
+                    frame,
+                    (area, children),
+                    horizontal,
+                    label,
+                    states.as_ref(),
+                    window,
+                    cx,
+                )
             }),
             z,
         )
@@ -346,7 +347,7 @@ impl View for Scroll {
 /// The part of a [`scroll`] that needs the window: its position, its keys and its scrollbar.
 fn scrolling(
     mut frame: Div,
-    area: Stateful<Div>,
+    (area, children): (Stateful<Div>, Children),
     horizontal: bool,
     label: Option<String>,
     states: Option<&More>,
@@ -376,6 +377,15 @@ fn scrolling(
         )
     } else {
         (area.flex_col().overflow_y_scroll(), ScrollbarAxis::Vertical)
+    };
+    let area = Area {
+        area,
+        children,
+        axis: if horizontal {
+            Axis::Horizontal
+        } else {
+            Axis::Vertical
+        },
     };
     let filled = frame.style().background.is_some();
     let measured = handle.clone();
@@ -413,6 +423,100 @@ fn scrolling(
         raw(along(true, frame.0))
     } else {
         raw(Vertical(frame.0))
+    }
+}
+
+/// The box in a [`scroll`] that moves, with the children in it. A `div` would lay them out one by
+/// one, and not as [`Children::request_layout`] does.
+struct Area {
+    area: Stateful<Div>,
+    children: Children,
+    /// Which way they go.
+    axis: Axis,
+}
+
+impl Element for Area {
+    type RequestLayoutState = ();
+    type PrepaintState = Option<Hitbox>;
+
+    fn id(&self) -> Option<ElementId> {
+        Element::id(&self.area)
+    }
+
+    fn source_location(&self) -> Option<&'static Location<'static>> {
+        self.area.source_location()
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let (children, axis) = (&mut self.children, self.axis);
+        let area = self.area.interactivity();
+        let layout = area.request_layout(id, inspector, window, cx, |style, window, cx| {
+            // As items they overflow. Without that they would shrink.
+            children.request_layout(Some(axis), window, cx);
+            window.request_layout(style, children.layouts(), cx)
+        });
+        (layout, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Hitbox> {
+        let children = &mut self.children;
+        let content = children
+            .layouts()
+            .map(|child| window.layout_bounds(child))
+            .reduce(|all, child| all.union(&child))
+            .map_or(bounds.size, |all| all.size);
+        self.area.interactivity().prepaint(
+            id,
+            inspector,
+            bounds,
+            content,
+            window,
+            cx,
+            |_, offset, hitbox, window, cx| {
+                window.with_element_offset(offset, |window| {
+                    children.each(|child| {
+                        child.prepaint(window, cx);
+                    });
+                });
+                hitbox
+            },
+        )
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        hitbox: &mut Option<Hitbox>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let (children, hitbox) = (&mut self.children, hitbox.as_ref());
+        self.area.interactivity().paint(
+            id,
+            inspector,
+            bounds,
+            hitbox,
+            window,
+            cx,
+            |_, window, cx| children.each(|child| child.paint(window, cx)),
+        );
     }
 }
 
