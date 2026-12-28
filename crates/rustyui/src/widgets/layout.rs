@@ -12,7 +12,8 @@ use crate::{
     raw,
     style::{
         StyleData,
-        states::{Looks, More, Stated},
+        layout::held,
+        states::{More, Room, Stated},
         write,
     },
     view::raw_in,
@@ -38,6 +39,11 @@ thread_local! {
     static IN_VERTICAL: Cell<bool> = const { Cell::new(false) };
     /// Whether what is being laid out stands side by side with its siblings.
     static IN_ROW: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether what is being laid out stands side by side with its siblings.
+pub(crate) fn in_row() -> bool {
+    IN_ROW.get()
 }
 
 /// Places children below each other.
@@ -163,7 +169,7 @@ pub(super) fn side_by_side<R>(row: bool, f: impl FnOnce() -> R) -> R {
 ///
 /// When they do not fit it also scrolls with the arrow keys, Page Up, Page Down, Home and End,
 /// except while a text field in it has the keyboard. Tab stops at it only if nothing inside takes
-/// the keyboard. A look such as `hover` does not change its `gap`.
+/// the keyboard.
 pub fn scroll(children: impl IntoChildren) -> Scroll {
     let mut style = Box::<StyleData>::default();
     style.write().flex().flex_col().min_w_0().min_h_0();
@@ -215,22 +221,13 @@ impl View for Scroll {
         style.settle();
         let index = style.index();
         let states = style.rare().map(|it| it.states.clone());
-
-        // The space around and between the children scrolls with them.
-        let mut area = div().id("area").flex().flex_auto().min_w_0().min_h_0();
-        let style = &mut style.base;
-        area.style().padding = std::mem::take(&mut style.padding);
-        area.style().gap = std::mem::take(&mut style.gap);
-        area.style().align_items = style.align_items.take();
-        reach_out(area.style(), horizontal);
-
         let mut frame = div();
-        *frame.style() = std::mem::take(style);
+        *frame.style() = std::mem::take(&mut style.base);
         at_index(
             native(move |window, cx| {
                 scrolling(
                     frame,
-                    (area, children),
+                    children,
                     horizontal,
                     label,
                     states.as_ref(),
@@ -246,7 +243,7 @@ impl View for Scroll {
 /// The part of a [`scroll`] that needs the window: its position, its keys and its scrollbar.
 fn scrolling(
     mut frame: Div,
-    (area, children): (Stateful<Div>, Children),
+    children: Children,
     horizontal: bool,
     label: Option<String>,
     states: Option<&More>,
@@ -262,6 +259,9 @@ fn scrolling(
     let nested = IN_VERTICAL.get();
     let view = window.current_view();
 
+    let style = frame.style();
+    style.flex_shrink = style.flex_shrink.or(held(style));
+    let area = div().id("area").flex().flex_auto().min_w_0().min_h_0();
     let mut area = area.track_scroll(&handle);
     // A wheel that reads down a page must not push a horizontal scroll in it sideways.
     // Shift turns the wheel sideways, as in a browser.
@@ -277,9 +277,10 @@ fn scrolling(
     } else {
         (area.flex_col().overflow_y_scroll(), ScrollbarAxis::Vertical)
     };
+    let room = Room::default();
     let area = Area {
         area,
-        states: states.and_then(More::transition),
+        room: room.clone(),
         children,
         axis: if horizontal {
             Axis::Horizontal
@@ -318,7 +319,7 @@ fn scrolling(
     let frame = keep_in_view(frame, handle, axis);
     // Tells a scroll around this one where to look when this one gets the keyboard.
     let frame = frame.a11y_disabled(false);
-    let frame = Stated::of(frame, states);
+    let frame = Stated::around(frame, states, room);
     let frame = covered_if(filled, frame);
     if horizontal {
         raw_in(along(true, frame.0), in_flow)
@@ -331,8 +332,8 @@ fn scrolling(
 /// one, and not as [`Children::request_layout`] does.
 struct Area {
     area: Stateful<Div>,
-    /// How the space around and between the children moves, if it does.
-    states: Option<More>,
+    /// The space around and between the children, which scrolls with them. It is set on the frame.
+    room: Room,
     children: Children,
     /// Which way they go.
     axis: Axis,
@@ -359,10 +360,11 @@ impl Element for Area {
     ) -> (LayoutId, ()) {
         let (children, axis) = (&mut self.children, self.axis);
         let area = self.area.interactivity();
-        if let (Some(states), Some(id)) = (&self.states, id) {
-            let looks = Looks::of_native(&area.base_style, states, id, false, window, cx);
-            *area.base_style = looks.style(&area.base_style).clone();
-        }
+        let room = self.room.take();
+        area.base_style.padding = room.padding;
+        area.base_style.gap = room.gap;
+        area.base_style.align_items = room.align_items;
+        reach_out(&mut area.base_style, axis == Axis::Horizontal);
         let layout = area.request_layout(id, inspector, window, cx, |style, window, cx| {
             // As items they overflow. Without that they would shrink.
             children.request_layout(Some(axis), window, cx);
@@ -438,7 +440,6 @@ fn reach_out(area: &mut StyleRefinement, horizontal: bool) {
         let Some(own) = pixels(*padding) else {
             continue;
         };
-        // Also where it is nothing: a padding that moves takes the margin along.
         *margin = Some((own - px(RING)).min(px(0.)).into());
         *padding = Some(own.max(px(RING)).into());
     }
@@ -717,8 +718,14 @@ impl Element for Remembered {
 }
 
 /// Lays out `child` as standing in a row, or not.
-pub(super) fn along(row: bool, child: impl IntoElement + 'static) -> Along {
-    Along(Some(Box::new(move |_| (row, child.into_any_element()))))
+fn along(row: bool, child: impl IntoElement + 'static) -> Along {
+    along_at(move |_| (row, child.into_any_element()))
+}
+
+/// Makes a child while it is laid out. `make` is told whether it stands in a row, and says whether
+/// its child does.
+pub(super) fn along_at(make: impl FnOnce(bool) -> (bool, AnyElement) + 'static) -> Along {
+    Along(Some(Box::new(make)))
 }
 
 /// A control with `.grow()`. In a row it takes the free room. Elsewhere it takes only the width, if

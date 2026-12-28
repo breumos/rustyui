@@ -269,3 +269,93 @@ fn a_box_keeps_its_looks_over_its_own_layers() {
     app.hover("Upper");
     assert_eq!(app.bounds("Lower").size, rest);
 }
+
+#[widget]
+fn tabs_with_a_raised_panel() -> impl View {
+    let open = use_state(0);
+    let pressed = use_state("nothing");
+    column((
+        text(f!("Pressed: {pressed}")).height(20),
+        column((
+            pressable("Bar", text("Bar"))
+                .on_press(move || pressed.set("bar"))
+                .absolute()
+                .top(0)
+                .left(0)
+                .z_index(1),
+            tabs(
+                "Parts",
+                open,
+                tab("One", || column(text("Panel")).z_index(5)),
+            ),
+        )),
+    ))
+}
+
+// Bug (V5): the index of the root of a tab panel counted for the whole `tabs`.
+#[test]
+fn the_index_of_a_tab_panel_stays_in_the_tabs() {
+    let mut app = testing::open(tabs_with_a_raised_panel);
+    click_where(&mut app, "Bar");
+    assert!(app.sees("Pressed: bar"));
+}
+
+#[widget]
+fn raised_on_hover() -> impl View {
+    let pressed = use_state("nothing");
+    let raised = |it: Look| it.z_index(2);
+    let over = |name| {
+        pressable("Over", text(name))
+            .on_press(move || pressed.set("over"))
+            .absolute()
+            .top(0)
+            .left(100)
+            .width(100)
+            .height(40)
+            .z_index(1)
+    };
+    let under = |name| {
+        pressable(name, text(name))
+            .on_press(move || pressed.set(name))
+            .width(200)
+            .height(40)
+    };
+    column((
+        text(f!("Pressed: {pressed}")).height(20),
+        column((under("Box").hover(raised), over("Over box"))),
+        column((
+            scroll(under("Scroll")).width(200).height(40).hover(raised),
+            over("Over scroll"),
+        )),
+        column((
+            button("Button")
+                .width(200)
+                .hover(raised)
+                .on_press(move || pressed.set("Button")),
+            over("Over button"),
+        )),
+    ))
+}
+
+// Bug (V10): `z_index` in a hover look did nothing.
+#[test]
+fn a_hover_look_raises_a_box() {
+    let mut app = testing::open(raised_on_hover);
+    for name in ["Box", "Scroll", "Button"] {
+        let bounds = app.bounds(name);
+        let (left, right): (f32, f32) = (bounds.left().into(), bounds.right().into());
+        let middle = bounds.center().y.into();
+        away(&mut app);
+        app.click_at(right - 10., middle);
+        assert!(app.sees("Pressed: over"), "{name} is under it at rest");
+        // Over the part that shows, and from there to the part that was covered.
+        app.context().simulate_mouse_move(
+            point(px(left + 10.), px(middle)),
+            None,
+            Modifiers::none(),
+        );
+        app.context().run_until_parked();
+        app.click_at(right - 10., middle);
+        assert!(app.sees(&format!("Pressed: {name}")), "{name} is raised");
+    }
+}

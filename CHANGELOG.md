@@ -27,6 +27,9 @@ Changed behaviour
 - A text that stays on one line keeps its width in a row.
 - The effects of siblings may start in another order than before.
 - An image with a border sits in a box, so the border is no longer drawn over the picture.
+- A size in pixels holds in a tight row or column also when the other side is a part of the parent, as in `.width(240).height(FULL)`.
+- A `text_field`, `text_area` or `select` with a width that is a part of the parent can be narrower than 200.
+- A `scroll` moves its padding and gap in a look such as `hover`.
 - A change draws the whole window again, and so does each frame of a running animation. An app with nothing that moves asks for no frame.
 
 Breaking names

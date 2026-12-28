@@ -7,7 +7,6 @@ use super::{
 use crate::{
     AnyView, IntoText, Style, View, WordStyle,
     mount::{Placed, Spot, id_at, placed},
-    order::set_index,
     style::{
         StyleData,
         states::{Looks, Pointed, needs_id},
@@ -592,10 +591,8 @@ impl Element for Letters {
         let mut frame = gpui::Style::default();
         let mut looks = Looks::default();
         if let Some(own) = &self.style {
-            if let Some(index) = own.index() {
-                set_index(index);
-            }
             looks = Looks::of(&own.base, own.rare(), id, window, cx);
+            looks.raise(own.index());
             let own = looks.style(&own.base);
             style.refine(&own.text);
             frame = resolved(own, self.spot);

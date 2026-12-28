@@ -147,7 +147,9 @@ list is an array or `Vec`, and the last shadow is on top. `Cursor` is `Default`,
   every side and keeps the width.
 - There is no margin. `gap` does that.
 - `max_height` does not clip. `opacity` is kept between 0 and 1.
-- `z_index` is on every widget and orders the children of one parent, which prepaints and paints them in that order (`order.rs`). Nothing is deferred, so clipping, opacity, groups and clicks work as without it. Tab keeps the written order. Screen readers get the drawn order. Dialogs, menus, tooltips and toasts stay above it.
+- `z_index` is on every widget and orders the children of one parent, which prepaints and paints them in that order (`order.rs`). Nothing is deferred, so clipping, opacity, groups and clicks work as without it. Tab keeps the written order. Screen readers get the drawn order. Dialogs, menus, tooltips and toasts stay above it. A look can set it, keyframes cannot. The root of a list row has no siblings, so it does nothing there.
+- With a pointer that stands still, a widget or a group that layout takes from under it gets its `hover` back at most once, until the pointer does something (`Tracker::catch_up`). So no look can make the window draw without an end.
+- `width` and `height` in pixels do not shrink, a part of the parent does. With one of each, the side along the parent decides (`style/layout.rs`, `held`).
 - A grid's columns are equal. A container's content cannot size the container.
 - State order: `group_hover`, `hover`, `group_active`, `active`. The later wins, and only what a look sets changes.
   `button`, `icon_button` and `link` have `.hover`, `.active` and `.focus_visible`, and no other style method but

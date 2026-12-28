@@ -318,3 +318,87 @@ fn a_part_of_the_parent_switches_and_does_not_move_from_nothing() {
     app.advance(Duration::from_millis(50));
     assert_eq!(app.bounds("In").left(), px(20.));
 }
+
+fn badge_at_the_corner() -> impl View {
+    column(column((
+        text("Card").height(80).hover(|it| it.height(60)),
+        text("Badge")
+            .height(20)
+            .background(0xff0000)
+            .absolute()
+            .bottom(0)
+            .z_index(1),
+    )))
+}
+
+/// Bug (V3): a look that brings a raised sibling over a pointer that stands still goes on and off
+/// without an end.
+#[test]
+fn a_look_that_brings_a_sibling_over_a_still_pointer_comes_to_rest() {
+    let mut app = testing::open(badge_at_the_corner);
+    let height = |app: &mut TestApp| app.bounds("Card").size.height;
+    let start = app.bounds("Card").origin;
+    point_at(&mut app, start + gpui::point(px(5.), px(50.)));
+    for _ in 0..12 {
+        app.advance(Duration::from_millis(50));
+    }
+    assert!(!asks_for_frames(&mut app));
+    // It still follows the pointer.
+    point_at(&mut app, start + gpui::point(px(5.), px(10.)));
+    assert_eq!(height(&mut app), px(60.));
+}
+
+fn card_under_a_toast() -> impl View {
+    column((
+        text("Away").height(300),
+        column((
+            text("Actions").width(100).group_hover(|it| it.width(200)),
+            text("Own").width(100).height(280).hover(|it| it.width(200)),
+        ))
+        .align(Align::End)
+        .group(),
+    ))
+}
+
+/// Bug (V8): a group look stays off after a toast passed over a pointer that stands still.
+#[test]
+fn a_group_look_comes_back_when_a_toast_goes() {
+    let mut app = testing::open(card_under_a_toast);
+    let widths = |app: &mut TestApp| ["Actions", "Own"].map(|name| width(app, name));
+    app.change(|| toast("Saved"));
+    let toast = app.bounds("Saved").center();
+    app.advance(Duration::from_secs(10));
+    point_at(&mut app, toast);
+    assert_eq!(widths(&mut app), [px(200.); 2]);
+    app.change(|| rustyui::prelude::toast("Again"));
+    app.advance(Duration::ZERO);
+    assert_eq!(widths(&mut app), [px(100.); 2]);
+    app.advance(Duration::from_secs(10));
+    app.advance(Duration::ZERO);
+    assert_eq!(widths(&mut app), [px(200.); 2]);
+    assert!(!asks_for_frames(&mut app));
+}
+
+fn padded_scroll() -> impl View {
+    let area = |name| scroll(text(name)).height(100).padding(16);
+    column((
+        area("Plain").hover(|it| it.padding(24)),
+        area("Slow").hover(|it| it.padding(24)).transition(100),
+        text("Away"),
+    ))
+}
+
+/// Bug (V6): the padding in a hover look of a scroll came on top of its own padding.
+#[test]
+fn a_hover_look_sets_the_padding_of_a_scroll() {
+    let mut app = testing::open(padded_scroll);
+    for name in ["Plain", "Slow"] {
+        app.hover("Away");
+        app.advance(Duration::from_millis(200));
+        assert_eq!(app.bounds(name).left(), px(16.), "{name}");
+        app.hover(name);
+        app.advance(Duration::from_millis(200));
+        app.advance(Duration::ZERO);
+        assert_eq!(app.bounds(name).left(), px(24.), "{name}");
+    }
+}

@@ -16,7 +16,7 @@ use std::{cell::Cell, panic::Location};
 
 thread_local! {
     /// The index of the element that was laid out last, until its parent takes it.
-    static INDEX: Cell<u16> = const { Cell::new(0) };
+    static INDEX: Cell<Option<u16>> = const { Cell::new(None) };
     /// How many times children were drawn in another order than the written one.
     static CHANGES: Cell<u64> = const { Cell::new(0) };
 }
@@ -24,13 +24,13 @@ thread_local! {
 /// Tells the parent of an element its index. Call it at the end of the layout of the element, after
 /// what is in it.
 pub(crate) fn set_index(index: u16) {
-    INDEX.set(index);
+    INDEX.set(Some(index));
 }
 
 /// The index of the element that was just laid out: its own, or that of the element it only passes
 /// on, such as what a widget returns.
 pub(crate) fn take_index() -> u16 {
-    INDEX.replace(0)
+    INDEX.take().unwrap_or_default()
 }
 
 /// Records that children are drawn in another order than the written one.
@@ -84,7 +84,8 @@ pub(crate) fn at_index(view: AnyView, index: Option<u16>) -> AnyView {
     })
 }
 
-/// Is laid out and drawn exactly as its child, and tells the parent the index.
+/// Is laid out and drawn exactly as its child, and tells the parent the index, unless a look of the
+/// child has one now.
 struct Indexed {
     child: AnyElement,
     steps: &'static Steps,
@@ -117,7 +118,9 @@ impl Element for Indexed {
         cx: &mut App,
     ) -> (LayoutId, ()) {
         let layout = self.child.request_layout(window, cx);
-        set_index(self.index);
+        if INDEX.get().is_none() {
+            set_index(self.index);
+        }
         (layout, ())
     }
 

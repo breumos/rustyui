@@ -3,13 +3,14 @@
 use super::{
     cover::cover,
     face::Face,
+    layout::side_by_side,
     shared::{Ring, native},
 };
 use crate::{
     AnyView, Callback, IntoText, Look, Read, Style, THEME, View,
     mount::Spot,
     order::{at_index, take_index},
-    style::{StyleData, states::refine},
+    style::{StyleData, layout::held, states::refine},
     view::raw_in,
 };
 use gpui::{
@@ -134,6 +135,7 @@ impl Pressable {
             style = style.cursor_pointer();
         }
         style.refine(own);
+        style.flex_shrink = style.flex_shrink.or(held(&style));
         if disabled {
             style = style.opacity(0.5).cursor_not_allowed();
         }
@@ -186,7 +188,7 @@ impl Element for Unheard {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        let layout = self.0.request_layout(window, cx);
+        let layout = side_by_side(false, || self.0.request_layout(window, cx));
         // Counts in the button only.
         take_index();
         (layout, ())

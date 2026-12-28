@@ -319,6 +319,7 @@ impl Element for Control {
         let (layout, state) = lay_out_at(Some(spot), window, |window| {
             looks.around(|| inner.request_layout(id, inspector, window, cx))
         });
+        looks.raise(None);
         self.inner = Some(inner);
         (layout, (state, looks))
     }

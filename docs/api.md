@@ -321,7 +321,7 @@ fn plan() -> impl View {
 | `.aspect_ratio(16. / 9.)` | Width over height, where one is known |
 | `.overflow_hidden()`, `.overflow_x_hidden()`, `.overflow_y_hidden()` | Clip what is outside the box |
 | `.absolute()` with `.top`, `.right`, `.bottom`, `.left`, `.inset` | Take the box out of the layout and put it against its parent |
-| `.z_index(n)` | Draw above the children of the same parent with a lower index. Tab keeps the written order. Dialogs, menus, tooltips and toasts stay above every index |
+| `.z_index(n)` | Draw above the children of the same parent with a lower index. Tab keeps the written order. Dialogs, menus, tooltips and toasts stay above every index. Works in a look such as `hover` too |
 
 `Align` is `Start`, `Center`, `End`, `Stretch` and `Baseline` (in a row only). `Justify` is `Start`, `Center`, `End`,
 `Between`, `Around` and `Evenly`. `justify` shows only where the layout is larger than its children.
@@ -520,7 +520,7 @@ The docs site has the full table, with the Tailwind names. The short form:
 - A later call wins. `.padding(16).padding_left(4)` leaves 4 on the left. `.padding_left(4).padding(16)` leaves 16,
   because `padding` sets the left side again.
 - Grid columns are equal. There are no tracks of a fixed width.
-- `z_index` compares the children of one parent. A high index inside a low box does not come out of it, as if every box had `isolation: isolate` in CSS.
+- `z_index` compares the children of one parent. A high index inside a low box does not come out of it, as if every box had `isolation: isolate` in CSS. On the root of a row of a `list` it does nothing: each row stands alone in its box.
 - A side colour is kept only on `column`, `row`, `grid` and `text`.
 - The content of a `container` cannot size it.
 - Left out, because GPUI 0.3.0 has no such thing: sticky, transform, filter, letter spacing and radial gradients.

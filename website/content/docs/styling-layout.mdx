@@ -71,7 +71,7 @@ The columns are equal. There are no tracks of a fixed width.
 
 `.absolute()` takes a box out of the layout and puts it against its parent. The other children leave no room for it. Set the side with `.top()`, `.right()`, `.bottom()` and `.left()`, or all four with `.inset()`. They take a number, a `percent` or `FULL`.
 
-`.z_index(n)` draws a box above the children of the same parent that have a lower index, and keeps the pointer from what is under it. Children with the same index are drawn as written, and a box without an index is at 0. The Tab key goes through controls as written. Dialogs, menus, tooltips and toasts stay above every index. It works on every widget.
+`.z_index(n)` draws a box above the children of the same parent that have a lower index, and keeps the pointer from what is under it. Children with the same index are drawn as written, and a box without an index is at 0. The Tab key goes through controls as written. Dialogs, menus, tooltips and toasts stay above every index. It works on every widget, and in a look such as `.hover()`.
 
 ```rust,no_run
 # use rustyui::prelude::*;
@@ -127,7 +127,7 @@ fn tiles(names: Vec<String>) -> impl View {
 ## Limits
 
 - Grid columns are equal.
-- `.z_index()` compares the children of one parent only.
+- `.z_index()` compares the children of one parent only. On the root of a row of a `list` it does nothing, as each row stands alone in its box.
 - `.rows(n)` needs a height on the grid.
 - The content of a `container` cannot size it.
 - There is no `sticky`. A box is either in the layout or `.absolute()`.

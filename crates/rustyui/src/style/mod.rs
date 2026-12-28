@@ -54,9 +54,7 @@ impl StyleData {
 
     /// Adds the values of `later`, which win over the ones that are here.
     pub(crate) fn add(&mut self, later: Self) {
-        let grid = self.base.grid_location.clone();
-        gpui::Refineable::refine(&mut self.base, &later.base);
-        layout::keep_grid(grid, &mut self.base);
+        layout::refine(&mut self.base, &later.base);
         let sides = later.more.as_ref().map(|more| &more.boxes);
         if sides.is_some() || self.more.is_some() {
             self.more().boxes.add(sides, &later.base);
@@ -81,6 +79,7 @@ impl StyleData {
             least.width.get_or_insert(gpui::px(0.).into());
             least.height.get_or_insert(gpui::px(0.).into());
         }
+        layout::settle(&mut self.base);
         self.settle_border();
     }
 

@@ -5,13 +5,14 @@
 //! looks starts from what it gives.
 
 use super::{
-    Look, Style, boxes,
+    Look, Style, boxes, layout,
     motion::{Keyframes, Motion, Moves, Moving, Values, while_text_moves},
     values::Ramp,
 };
 use crate::{
     input::Input,
     mount::{Spot, id_at},
+    order::set_index,
 };
 use gpui::{
     A11ySubtreeBuilder, App, Bounds, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior,
@@ -104,6 +105,11 @@ impl More {
         self.looks(now).rev().find_map(of).or(own)
     }
 
+    /// The index in the last look that has one now.
+    fn index(&self, now: Now) -> Option<u16> {
+        self.looks(now).rev().find_map(|look| look.data().index())
+    }
+
     /// Whether nothing is set.
     pub(crate) fn is_empty(&self) -> bool {
         !self.keeps() && self.focus_visible.is_none() && !self.group
@@ -153,7 +159,7 @@ fn applying(
             applied.get_or_insert_with(|| (base.clone(), boxes.cloned().unwrap_or_default()));
         let look = look.data();
         boxes.add(look.rare().map(|more| &more.boxes), &look.base);
-        gpui::Refineable::refine(style, &look.base);
+        layout::lay_over(style, &look.base);
     }
     if let Some((style, boxes)) = &mut applied {
         boxes.settle(style);
@@ -225,10 +231,15 @@ pub(crate) struct Tracker(Rc<Cell<Pointer>>);
 #[derive(Clone, Copy, Default)]
 struct Pointer {
     now: Now,
-    /// When the widget, and the group it is in, went away under a pointer that stood still: the
-    /// [`turn`](Input::turn) of the pointer.
-    gone: [Option<u32>; 2],
+    /// The [`turn`](Input::turn) of the pointer that this counts for.
+    turn: u32,
+    /// How many times the widget, and the group it is in, went from under the pointer since it last
+    /// did something.
+    losses: [u8; 2],
 }
+
+/// The pointer comes back to a widget by itself while it lost it fewer times than this.
+const LOSSES: u8 = 2;
 
 impl Tracker {
     /// The tracker of the element `id`.
@@ -262,24 +273,22 @@ impl Tracker {
         pointer.now != before
     }
 
-    /// What is under a pointer that did not move changed: a layer came or went, or this widget
-    /// moved. When it moved away it does not come back by itself, or a look that takes it away
-    /// from the pointer would go on and off without an end.
-    fn catch_up(&self, live: [bool; 2], stands: bool, turn: u32) {
+    /// What is under a pointer that did not move changed: a layer came or went, or something moved.
+    /// It can go and come back once, as when a toast passes. After that it does not come back by
+    /// itself, or a look that takes the pointer from its own widget would go on and off without an
+    /// end.
+    fn catch_up(&self, live: [bool; 2], turn: u32) {
         let mut pointer = self.0.get();
+        if pointer.turn != turn {
+            (pointer.turn, pointer.losses) = (turn, [0; 2]);
+        }
         let now = &mut pointer.now;
         let was = [&mut now.hovered, &mut now.group_hovered];
-        for (at, (was, live)) in was.into_iter().zip(live).enumerate() {
-            let gone = &mut pointer.gone[at];
-            if live && !*was && *gone == Some(turn) {
-                continue;
+        for ((was, live), losses) in was.into_iter().zip(live).zip(&mut pointer.losses) {
+            if *was && !live {
+                *losses = losses.saturating_add(1);
             }
-            // Of a group it is not known what took the pointer from it.
-            let away = at == 1 || !stands;
-            if *was && !live && away {
-                *gone = Some(turn);
-            }
-            *was = live;
+            *was = live && (*was || *losses < LOSSES);
         }
         self.0.set(pointer);
     }
@@ -294,11 +303,7 @@ impl Tracker {
         };
         if !window.last_input_was_keyboard() {
             let shown = self.now(window);
-            let place = window.mouse_position();
-            let stands = at.hitbox().is_some_and(|it| {
-                it.bounds.contains(&place) && it.content_mask.bounds.contains(&place)
-            });
-            self.catch_up(under(window, cx), stands, Input::of(window, cx).turn);
+            self.catch_up(under(window, cx), Input::of(window, cx).turn);
             if self.now(window) != shown {
                 window.on_next_frame(|window, _| window.refresh());
             }
@@ -356,6 +361,8 @@ struct Kept {
     text_moves: bool,
     /// Whether the look for the keyboard is one that can be seen, and shows now.
     marks_focus: bool,
+    /// Of a look that counts now.
+    index: Option<u16>,
     tracker: Option<Tracker>,
 }
 
@@ -425,8 +432,18 @@ impl Looks {
             applied,
             text_moves,
             marks_focus,
+            index: more.index(now),
             tracker,
         })))
+    }
+
+    /// Tells the parent the index of the box, which is `own` where no look has one. Call it at the
+    /// end of the layout of the box.
+    #[inline]
+    pub(crate) fn raise(&self, own: Option<u16>) {
+        if let Some(index) = self.0.as_ref().and_then(|kept| kept.index).or(own) {
+            set_index(index);
+        }
     }
 
     /// Whether the look for the keyboard shows where the keyboard is. A ring does it otherwise.
@@ -761,6 +778,22 @@ pub(crate) struct Stated<E> {
     /// Is the one of `inner`, or this one, which is made only for an `inner` that has none.
     id: ElementId,
     own_id: bool,
+    /// Where the padding goes, when it is not for `inner` itself.
+    room: Option<Room>,
+}
+
+/// The padding, the gap and the alignment of a box, for a box in it to use instead. Written while
+/// the outer box is laid out, before the inner one.
+pub(crate) type Room = Rc<Cell<StyleRefinement>>;
+
+/// Moves what is for a [`Room`] out of `style`.
+fn make_room(style: &mut StyleRefinement, room: &Room) {
+    room.set(StyleRefinement {
+        padding: std::mem::take(&mut style.padding),
+        gap: std::mem::take(&mut style.gap),
+        align_items: style.align_items.take(),
+        ..StyleRefinement::default()
+    });
 }
 
 impl<E: Element + InteractiveElement> Stated<E> {
@@ -779,7 +812,20 @@ impl<E: Element + InteractiveElement> Stated<E> {
             base: None,
             id,
             own_id,
+            room: None,
         }))
+    }
+
+    /// The same for a box that gives its padding, as it is now, to one in it.
+    pub(crate) fn around(mut inner: E, states: Option<&More>, room: Room) -> AnyElementOr<E> {
+        if states.is_none_or(|it| !it.keeps()) {
+            make_room(&mut inner.interactivity().base_style, &room);
+        }
+        let mut element = Self::of(inner, states);
+        if let AnyElementOr::Stated(stated) = &mut element {
+            stated.room = Some(room);
+        }
+        element
     }
 }
 
@@ -825,12 +871,17 @@ impl<E: Element + InteractiveElement> Element for Stated<E> {
                 .base
                 .get_or_insert_with(|| (*self.inner.interactivity().base_style).clone());
             looks = Looks::of_native(base, &self.states, id, false, window, cx);
-            *self.inner.interactivity().base_style = looks.style(base).clone();
+            let mut style = looks.style(base).clone();
+            if let Some(room) = &self.room {
+                make_room(&mut style, room);
+            }
+            *self.inner.interactivity().base_style = style;
         }
         // An element without an id of its own stays without one.
         let given = if self.own_id { None } else { id };
         let inner = &mut self.inner;
         let (layout, state) = looks.around(|| inner.request_layout(given, inspector, window, cx));
+        looks.raise(None);
         (layout, (state, looks))
     }
 

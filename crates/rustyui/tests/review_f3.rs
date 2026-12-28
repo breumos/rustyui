@@ -123,3 +123,156 @@ fn grow_keeps_the_basis_that_was_set() {
     let b = app.bounds("B").size.width;
     assert!((a - b - px(100.)).abs() < px(1.), "{a:?} and {b:?}");
 }
+
+fn held_sidebars() -> impl View {
+    let beside = |name| text(name).width(900);
+    column((
+        row((
+            column(text("1")).width(240).height(FULL),
+            beside("Beside a column"),
+        )),
+        row((
+            column(text("2")).shrink(0).basis(240).height(FULL),
+            beside("Beside a basis"),
+        )),
+        row((
+            scroll(text("3")).width(240).height(FULL),
+            beside("Beside a scroll"),
+        ))
+        .height(50),
+        row((
+            pressable("Card", text("4")).width(240).height(FULL),
+            beside("Beside a pressable"),
+        )),
+        row((
+            image(PICTURE, "Photo").width(240).height(FULL),
+            beside("Beside an image"),
+        ))
+        .height(50),
+    ))
+    .width(800)
+}
+
+// Bug (V1): a height that is a part of the parent let the parent shrink a width in pixels.
+#[test]
+fn a_pixel_width_holds_beside_a_part_height() {
+    let mut app = testing::open(held_sidebars);
+    for name in ["a column", "a basis", "a scroll", "a pressable", "an image"] {
+        let beside = app.bounds(&format!("Beside {name}"));
+        assert_eq!(beside.left(), px(240.), "{name}");
+    }
+}
+
+fn halves_with_a_height() -> impl View {
+    let half = |name| column(text(name)).width(percent(50)).height(40);
+    let photo = |name| image(PICTURE, name).width(percent(50)).height(40);
+    column((
+        row((half("A"), half("B"))).gap(8),
+        row((photo("C"), photo("D"))).gap(8),
+    ))
+    .width(320)
+}
+
+// Bug: a height in pixels kept two halves of a row from making room for the gap between them.
+#[test]
+fn two_halves_with_a_height_fit_their_row() {
+    let mut app = testing::open(halves_with_a_height);
+    for (first, last) in [("A", "B"), ("C", "D")] {
+        let width = app.bounds(last).right() - app.bounds(first).left();
+        assert_eq!(width, px(320.), "{first} and {last}");
+    }
+}
+
+fn hovered_span() -> impl View {
+    grid((
+        text("A")
+            .column_span(2)
+            .hover(|it| it.row_start(1).height(60)),
+        text("B"),
+    ))
+    .columns(4)
+    .width(400)
+}
+
+// Bug (V4): a hover look that sets the row of a grid item took its span away.
+#[test]
+fn a_hover_look_keeps_the_span_of_a_grid_item() {
+    let mut app = testing::open(hovered_span);
+    app.hover("B");
+    let rest = app.bounds("A");
+    app.hover("A");
+    let hovered = app.bounds("A");
+    assert!(hovered.size.height > rest.size.height, "the look shows");
+    assert_eq!(hovered.size.width, px(200.));
+}
+
+fn look_that_grows() -> impl View {
+    row((
+        text("A").basis(200).look(look().grow()),
+        text("B").basis(100).grow(),
+    ))
+    .width(500)
+}
+
+// Bug (V7): `grow` in a look took the basis of the widget back.
+#[test]
+fn a_look_that_grows_keeps_the_basis() {
+    let mut app = testing::open(look_that_grows);
+    assert_eq!(app.bounds("A").size.width, px(300.));
+}
+
+fn lists_in_pixels() -> impl View {
+    let rows = |name| list(0..3, |n| *n, |n| text(("Row ", n))).label(name);
+    column((
+        rows("Capped").width(300).max_width(percent(50)).height(50),
+        row(rows("Narrow").width(300).max_width(percent(50)).height(50)),
+        row(rows("Wide").width(100).max_width(percent(50)).height(50)),
+    ))
+    .width(400)
+}
+
+// Bug (V9): a list with a width in pixels ignored a maximum that is a part of its parent.
+#[test]
+fn a_list_in_pixels_keeps_to_a_part_of_its_parent() {
+    let mut app = testing::open(lists_in_pixels);
+    for (name, width) in [("Capped", 200.), ("Narrow", 200.), ("Wide", 100.)] {
+        assert_eq!(app.bounds(name).size.width, px(width), "{name}");
+    }
+}
+
+fn scroll_in_a_container() -> impl View {
+    let lines = |name| each(0..40, |n| *n, move |n| text((name, n)));
+    column((
+        container(move |_| scroll(lines("Plain ")).grow()).height(100),
+        container(move |_| scroll(lines("Bare "))).height(100),
+    ))
+}
+
+// Bug (V10): a scroll in a container was as high as its rows, so it did not scroll.
+#[test]
+fn a_growing_scroll_in_a_container_scrolls() {
+    let mut app = testing::open(scroll_in_a_container);
+    for name in ["Plain 2", "Bare 2"] {
+        let start = app.bounds(name).top();
+        app.scroll(name, 20.);
+        assert_eq!(start - app.bounds(name).top(), px(20.), "{name}");
+    }
+}
+
+fn span_taken_back() -> impl View {
+    grid((
+        text("A"),
+        text("B").column_span_full().column_span(2),
+        text("C").column_span_full().look(look().column_span(1)),
+    ))
+    .columns(4)
+    .width(400)
+}
+
+// Bug (V10): `column_span` after `column_span_full` left the item fixed to the first column.
+#[test]
+fn a_later_span_takes_the_full_span_back() {
+    let mut app = testing::open(span_taken_back);
+    assert_eq!(app.bounds("B").left() - app.bounds("A").left(), px(100.));
+    assert_eq!(app.bounds("C").left() - app.bounds("A").left(), px(300.));
+}

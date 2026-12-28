@@ -72,8 +72,11 @@ impl View for Container {
                     width: f32::from(room.width),
                     height: f32::from(room.height),
                 };
-                // As wide and high as the room, so that a scroll in it ends at the edge.
+                // As wide and high as the room, and a column, so that a scroll in it ends at the
+                // edge.
                 div()
+                    .flex()
+                    .flex_col()
                     .w(room.width)
                     .h(room.height)
                     .child(mount_fn(move |_, _| build(size)).at(Spot::ONLY))

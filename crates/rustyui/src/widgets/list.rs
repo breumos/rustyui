@@ -2,7 +2,7 @@
 
 use super::{
     cover::cover,
-    layout::{LINE, Vertical},
+    layout::{LINE, Vertical, in_row},
     shared::{RING, ROOM, keep_in_view, keep_wheel, keys_ring, native, scroll_bar, use_native},
 };
 use crate::{
@@ -122,7 +122,7 @@ impl View for List {
             tab_to_hidden_rows(&state, &row_focus, window, cx);
 
             self.style.settle_border();
-            let (frame, mut gap) = sized(self.style.base);
+            let (frame, mut gap) = sized(self.style.base, in_row());
             let transition = states.as_ref().and_then(More::transition);
             if let Some(moves) = transition.and_then(|it| it.moves) {
                 gap = moved_gap(&use_native(Rc::default), gap, &moves, window, cx);
@@ -184,7 +184,7 @@ impl View for List {
 }
 
 /// The frame of a list with the look `style` and its size, and the space between its rows.
-fn sized(mut style: StyleRefinement) -> (Div, Option<DefiniteLength>) {
+fn sized(mut style: StyleRefinement, in_row: bool) -> (Div, Option<DefiniteLength>) {
     let gap = style.gap.height;
     // Growing between a least and a most size works in a column and in a row alike. As in CSS, the
     // least size wins.
@@ -201,6 +201,17 @@ fn sized(mut style: StyleRefinement) -> (Div, Option<DefiniteLength>) {
             (least.height.or(Some(usual.into())), most.height)
         }
     };
+    // Where the most is a part of the parent, the list starts from its size and does not grow.
+    let (size, most) = if in_row {
+        (style.size.width, style.max_size.width)
+    } else {
+        (style.size.height, style.max_size.height)
+    };
+    if set(size).and_then(pixels).is_some() && set(most).is_some_and(|it| pixels(it).is_none()) {
+        style.flex_grow.get_or_insert(0.);
+        style.flex_shrink.get_or_insert(0.);
+        style.flex_basis = style.flex_basis.or(size);
+    }
     style.flex_grow.get_or_insert(1.);
     style.flex_shrink.get_or_insert(1.);
     style.flex_basis.get_or_insert(relative(0.).into());
@@ -254,10 +265,9 @@ fn between(
         let size = Some(size.min(most).max(least).into());
         return (size, size);
     }
-    // A part of the parent (`size_known` is none) is unknown here; the flex free space settles it.
+    // A part of the parent is unknown here; the flex free space settles it.
     let least = least.unwrap_or(if most.is_some() { px(0.).into() } else { size });
-    let most = most.filter(|_| size_known.is_none()).unwrap_or(size);
-    (Some(least.into()), Some(most.into()))
+    (Some(least.into()), Some(most.unwrap_or(size).into()))
 }
 
 /// The keys of the items at the last drawing, and the handles of their rows.

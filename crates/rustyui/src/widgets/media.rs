@@ -2,6 +2,7 @@
 
 use super::{
     cover::{cover, covered_in},
+    layout::along_at,
     shared::visual_text,
 };
 use crate::{
@@ -10,6 +11,7 @@ use crate::{
     raw,
     style::{
         StyleData,
+        layout::{held, undecided},
         states::{More, Stated},
     },
     view::raw_in,
@@ -112,13 +114,11 @@ impl Image {
             !lower.starts_with("http://") && !lower.starts_with("https://"),
             "images from the web are not in the alpha: save \"{address}\" as a file and pass its path"
         );
-        let mut style = Box::<StyleData>::default();
-        style.write().flex_none();
         Self {
             src,
             description,
             fit: None,
-            style,
+            style: Box::default(),
         }
     }
 }
@@ -131,6 +131,28 @@ impl Style for Image {
 
 impl View for Image {
     fn view(mut self) -> AnyView {
+        let style = &mut self.style.base;
+        style.flex_grow.get_or_insert(0.);
+        style.flex_basis.get_or_insert(gpui::Length::Auto);
+        if style.size.width.is_none() && style.size.height.is_none() {
+            style.flex_shrink.get_or_insert(0.);
+        }
+        self.style.settle();
+        if !undecided(&self.style.base) {
+            return self.build();
+        }
+        let in_flow = self.style.in_flow();
+        let image = along_at(move |in_row| {
+            let style = &mut self.style.base;
+            style.flex_shrink = held(style).or(Some(1.));
+            (in_row, self.build().0)
+        });
+        raw_in(image, in_flow)
+    }
+}
+
+impl Image {
+    fn build(self) -> AnyView {
         let description = self.description;
         let shown_instead = description.clone();
         let muted = THEME.get().muted_text.hsla();
@@ -141,7 +163,6 @@ impl View for Image {
         // The styles go on the image itself: it takes the size of the file, and keeps the
         // proportions when only one side is set. It is drawn over its padding, though, so with
         // padding they go on a box around it.
-        self.style.settle();
         let index = self.style.index();
         let states = self.style.rare().map(|it| it.states.clone());
         let in_flow = self.style.in_flow();

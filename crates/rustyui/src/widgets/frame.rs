@@ -4,10 +4,10 @@ use super::{cover::covering, layout::side_by_side};
 use crate::{
     Children,
     mount::{Placed, Spot, lay_out_at},
-    order::set_index,
     style::{
         StyleData,
         boxes::{self, paint_sides},
+        layout::held,
         states::{Looks, Pointed},
     },
 };
@@ -56,6 +56,9 @@ fn with_text<R>(
 pub(super) fn resolved(style: &StyleRefinement, spot: Option<Spot>) -> Style {
     let mut resolved = Style::default();
     resolved.refine(style);
+    if let Some(shrink) = held(style) {
+        resolved.flex_shrink = shrink;
+    }
     if spot.is_some_and(|spot| spot.item.is_some()) {
         (resolved.flex_grow, resolved.flex_shrink) = (0., 0.);
         resolved.flex_basis = gpui::Length::Auto;
@@ -202,9 +205,7 @@ impl Element for Frame {
             });
         });
         let style = resolved(style, self.spot);
-        if let Some(index) = self.style.index() {
-            set_index(index);
-        }
+        looks.raise(self.style.index());
         (
             window.request_layout(style, self.children.layouts(), cx),
             looks,

@@ -7,13 +7,13 @@
 use super::{
     Look, Style,
     boxes::{self, BoxStyle},
-    states,
+    layout, states,
     values::Ramp,
 };
 use crate::Number;
 use gpui::{
-    AbsoluteLength, App, BoxShadow, DefiniteLength, GlobalElementId, Hsla, Refineable, Rgba,
-    StyleRefinement, Task, Window, linear_color_stop, linear_gradient, point, px,
+    AbsoluteLength, App, BoxShadow, DefiniteLength, GlobalElementId, Hsla, Rgba, StyleRefinement,
+    Task, Window, linear_color_stop, linear_gradient, point, px,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -353,7 +353,7 @@ pub(crate) struct Values {
 impl Values {
     fn add(&mut self, later: &Self) {
         self.boxes.add(Some(&later.boxes), &later.style);
-        self.style.refine(&later.style);
+        layout::lay_over(&mut self.style, &later.style);
         self.ramp = later.ramp.or(self.ramp);
     }
 
@@ -632,11 +632,6 @@ slots! {
     style.padding.right,
     style.padding.bottom,
     style.padding.left,
-    // Of the area of a scroll, which reaches out of its box.
-    style.margin.top,
-    style.margin.right,
-    style.margin.bottom,
-    style.margin.left,
     style.gap.width,
     style.gap.height,
     style.inset.top,

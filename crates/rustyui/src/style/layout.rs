@@ -1,8 +1,9 @@
 //! How big a box is, where it stands, and the room in it.
 
 use super::{Style, write, write_some};
-use crate::{Length, Number};
-use gpui::{GridLocation, GridPlacement, StyleRefinement, Styled, relative};
+use crate::{Length, Number, widgets::layout::in_row};
+use gpui::{DefiniteLength, GridPlacement, Refineable, StyleRefinement, Styled, relative};
+use std::ops::Range;
 
 /// What the layout of a box has besides the values of GPUI.
 #[derive(Clone, Default)]
@@ -74,15 +75,15 @@ pub trait LayoutStyle: Style {
     /// Sets the width. A parent does not shrink it, unless it is a part of the parent, as in
     /// `.width(percent(50))`.
     fn width(self, width: impl Into<Length>) -> Self {
-        let width = width.into();
-        write(self, |it| held(it.w(width.any()), width))
+        let width = width.into().any();
+        write(self, |it| it.w(width))
     }
 
     /// Sets the height. A parent does not shrink it, unless it is a part of the parent, as in
     /// `.height(FULL)`.
     fn height(self, height: impl Into<Length>) -> Self {
-        let height = height.into();
-        write(self, |it| held(it.h(height.any()), height))
+        let height = height.into().any();
+        write(self, |it| it.h(height))
     }
 
     /// The box is never narrower than this, also where its parent has less room.
@@ -132,12 +133,8 @@ pub trait LayoutStyle: Style {
     /// ```
     fn grow_by(self, share: impl Number) -> Self {
         let share = share.number().max(0.);
-        write(self, |mut it| {
-            let basis = it.style().flex_basis;
-            let mut it = it.flex_grow(share).flex_shrink(1.).flex_basis(relative(0.));
-            it.style().flex_basis = basis.or(it.style().flex_basis);
-            it
-        })
+        // The basis is filled in where all is known that was set: see `settle` and `lay_over`.
+        write(self, |it| it.flex_grow(share).flex_shrink(1.))
     }
 
     /// How much of the missing room the box gives up when its parent has too little, as `shrink`
@@ -267,7 +264,8 @@ pub trait LayoutStyle: Style {
     /// come later, and keeps the pointer from what is under it. Children with the same index are
     /// drawn as written, and one without an index is at 0. Tab goes through the controls as written,
     /// whatever their index. Dialogs, menus, tooltips and toasts stay above every index. Works on
-    /// every widget.
+    /// every widget, also in a look such as [`hover`](crate::StateStyle::hover). It does nothing on
+    /// the root of a row of a [`list`](crate::list), which has no siblings.
     ///
     /// ```
     /// # use rustyui::prelude::*;
@@ -328,8 +326,12 @@ pub trait LayoutStyle: Style {
     /// ```
     fn column_span(self, columns: u16) -> Self {
         write(self, |mut it| {
-            // Only the end: GPUI's own `col_span` also writes the start, and so drops a start line.
-            it.style().grid_location_mut().column.end = GridPlacement::Span(columns.max(1));
+            // GPUI's own `col_span` also writes the start, and so drops a start line.
+            let place = &mut it.style().grid_location_mut().column;
+            if spans_all(place) {
+                place.start = GridPlacement::Auto;
+            }
+            place.end = GridPlacement::Span(columns.max(1));
             it
         })
     }
@@ -388,29 +390,84 @@ pub trait LayoutStyle: Style {
 
 impl<S: Style> LayoutStyle for S {}
 
-/// Keeps a parent from shrinking a side that was set to pixels, and takes that back where it is
-/// set to something else.
-fn held<S: Styled>(mut it: S, side: Length) -> S {
-    it.style().flex_shrink = side.fixed().map(|_| 0.);
-    it
+/// Whether an item was told to span all columns or rows.
+fn spans_all(place: &Range<GridPlacement>) -> bool {
+    (place.start, place.end) == (GridPlacement::Line(1), GridPlacement::Line(-1))
 }
 
-/// Keeps what an earlier style said about where a box stands in a grid, for each end that the
-/// style added after it leaves open: a look with `row_start` does not take away a column span.
-pub(super) fn keep_grid(earlier: Option<GridLocation>, base: &mut StyleRefinement) {
-    let (Some(earlier), Some(now)) = (earlier, base.grid_location.as_mut()) else {
+/// Fills in what follows from the values that were set, when no more are to come.
+pub(super) fn settle(style: &mut StyleRefinement) {
+    if style.flex_grow.is_some() {
+        style.flex_basis.get_or_insert(relative(0.).into());
+    }
+    if style.flex_shrink.is_none() && style.size.width.is_some() | style.size.height.is_some() {
+        style.flex_shrink = shrink(style, None);
+    }
+}
+
+/// How much a parent shrinks a box of which only the size was set, if that says it: not at all along
+/// a side in pixels. Where one side is in pixels and the other a part of the parent, it depends on
+/// whether the box stands in a row, which is only known when it is laid out.
+fn shrink(style: &StyleRefinement, row: Option<bool>) -> Option<f32> {
+    let part = |side: Option<gpui::Length>| match side {
+        Some(gpui::Length::Definite(DefiniteLength::Absolute(_))) => Some(false),
+        Some(gpui::Length::Definite(DefiniteLength::Fraction(_))) => Some(true),
+        _ => None,
+    };
+    let holds = match (part(style.size.width), part(style.size.height), row) {
+        (Some(width), Some(height), Some(row)) => !(if row { width } else { height }),
+        (Some(width), Some(height), None) => !width && !height,
+        (Some(part), None, _) | (None, Some(part), _) => !part,
+        (None, None, _) => false,
+    };
+    holds.then_some(0.)
+}
+
+/// How much a parent shrinks a box where [`settle`] could not say it. Call it while the box is laid
+/// out, before what is in it.
+#[inline]
+pub(crate) fn held(style: &StyleRefinement) -> Option<f32> {
+    undecided(style)
+        .then(|| shrink(style, Some(in_row())))
+        .flatten()
+}
+
+/// Whether [`held`] has something to say about a box.
+#[inline]
+pub(crate) fn undecided(style: &StyleRefinement) -> bool {
+    style.flex_shrink.is_none() && style.size.width.is_some() && style.size.height.is_some()
+}
+
+/// Puts `later` over `style`. For each end of a place in a grid that `later` leaves open, what was
+/// said before stays: a look with `row_start` does not take away a column span.
+pub(super) fn refine(style: &mut StyleRefinement, later: &StyleRefinement) {
+    let earlier = style.grid_location.clone();
+    style.refine(later);
+    let (Some(earlier), Some(now)) = (earlier, style.grid_location.as_mut()) else {
         return;
     };
     for (now, earlier) in [
         (&mut now.column, earlier.column),
         (&mut now.row, earlier.row),
     ] {
-        if now.start == GridPlacement::Auto {
+        let taken_back = spans_all(&earlier) && now.end != GridPlacement::Auto;
+        if now.start == GridPlacement::Auto && !taken_back {
             now.start = earlier.start;
         }
         if now.end == GridPlacement::Auto {
             now.end = earlier.end;
         }
+    }
+}
+
+/// Puts the look `later` over the settled `style` of a widget, while it is laid out.
+pub(super) fn lay_over(style: &mut StyleRefinement, later: &StyleRefinement) {
+    refine(style, later);
+    if later.flex_grow.is_some() {
+        style.flex_basis.get_or_insert(relative(0.).into());
+    }
+    if style.flex_shrink.is_none() && later.size.width.is_some() | later.size.height.is_some() {
+        style.flex_shrink = shrink(style, Some(in_row()));
     }
 }
 

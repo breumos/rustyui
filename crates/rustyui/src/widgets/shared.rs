@@ -54,11 +54,12 @@ impl Extent {
         if let Some(width) = self.width {
             // Wins over the least width a field has by itself. A part of the parent may shrink, so
             // that two halves with a gap between fit.
-            control = if width.fixed().is_some() {
-                control.w(width.any()).min_w(width.any()).flex_shrink_0()
-            } else {
-                control.w(width.any())
-            };
+            control = control.w(width.any());
+            if width.fixed().is_some() {
+                control = control.min_w(width.any()).flex_shrink_0();
+            } else if width.definite().is_some() {
+                control = control.min_w_0();
+            }
         }
         self.pass_to(control)
     }
