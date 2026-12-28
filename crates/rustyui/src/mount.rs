@@ -29,10 +29,20 @@ pub trait Widget: Sized + 'static {
 /// Places a widget on the screen. It gets its own state and is drawn again on its own.
 #[doc(hidden)]
 pub fn mount<W: Widget>(widget: W) -> AnyView {
-    placed(MountedWidget {
+    let widget = MountedWidget {
         widget: Some(widget),
         spot: None,
-    })
+        built: None,
+    };
+    AnyView(
+        widget.into_any(),
+        &Steps {
+            place: set_spot::<MountedWidget<W>>,
+            build: Some(|element, window, cx| {
+                inner::<MountedWidget<W>>(element).build(window, cx);
+            }),
+        },
+    )
 }
 
 /// Like [`mount`], for a closure, which also gets GPUI's window and context.
@@ -174,12 +184,23 @@ pub(crate) trait Placed: Element {
     fn place(&mut self, spot: Spot);
 }
 
-/// Tells the element in here where it stands.
-pub(crate) type SetSpot = fn(&mut AnyElement, Spot);
+/// What is done with the element of a view before it is laid out.
+pub(crate) struct Steps {
+    /// Tells it where it stands.
+    pub(crate) place: fn(&mut AnyElement, Spot),
+    /// Builds a widget, where it is laid out later. One that was not built is built then.
+    build: Option<fn(&mut AnyElement, &mut Window, &mut App)>,
+}
 
 /// The view of an element that keeps its size by itself when it is the item of a scroll.
 pub(crate) fn placed<E: Placed>(element: E) -> AnyView {
-    AnyView(element.into_any(), set_spot::<E>)
+    AnyView(
+        element.into_any(),
+        &Steps {
+            place: set_spot::<E>,
+            build: None,
+        },
+    )
 }
 
 /// The view of any GPUI element.
@@ -189,31 +210,51 @@ pub(crate) fn wrapped<E: Element>(element: E) -> AnyView {
         spot: None,
         there: OnceCell::new(),
     };
-    AnyView(element.into_any(), |element, spot| {
-        set_spot::<Wrapped<E>>(element, spot);
-        let Some(axis) = spot.item else {
-            return;
-        };
-        let inner = std::mem::replace(element, Empty.into_any());
-        // It stretches its child across, as the scroll itself would.
-        let item = div().flex().flex_none().child(inner);
-        *element = match axis {
-            Axis::Horizontal => item,
-            Axis::Vertical => item.flex_col(),
-        }
-        .into_any_element();
-    })
+    AnyView(
+        element.into_any(),
+        &Steps {
+            place: |element, spot| {
+                set_spot::<Wrapped<E>>(element, spot);
+                if let Some(axis) = spot.item {
+                    as_item(element, axis);
+                }
+            },
+            build: None,
+        },
+    )
+}
+
+/// Puts a box around the item of a scroll.
+fn as_item(element: &mut AnyElement, axis: Axis) {
+    let inner = std::mem::replace(element, Empty.into_any());
+    // It stretches its child across, as the scroll itself would.
+    let item = div().flex().flex_none().child(inner);
+    *element = match axis {
+        Axis::Horizontal => item,
+        Axis::Vertical => item.flex_col(),
+    }
+    .into_any_element();
 }
 
 fn set_spot<E: Placed>(element: &mut AnyElement, spot: Spot) {
-    let inner: &mut E = element.downcast_mut().expect("an element keeps its type");
-    inner.place(spot);
+    inner::<E>(element).place(spot);
+}
+
+fn inner<E: Element>(element: &mut AnyElement) -> &mut E {
+    element.downcast_mut().expect("an element keeps its type")
 }
 
 impl AnyView {
     /// Tells the element of this view that it stands at `spot`.
     pub(crate) fn place(&mut self, spot: Spot) {
-        (self.1)(&mut self.0, spot);
+        (self.1.place)(&mut self.0, spot);
+    }
+
+    /// Builds the widget in this view, if it is one, after it was told where it stands.
+    pub(crate) fn build(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some(build) = self.1.build {
+            build(&mut self.0, window, cx);
+        }
     }
 
     /// The element of this view, where it is.
@@ -354,6 +395,7 @@ pub(crate) fn id_at(spot: Spot, name: &impl Hash) -> ElementId {
 struct MountedWidget<W> {
     widget: Option<W>,
     spot: Option<Spot>,
+    built: Option<Built>,
 }
 
 /// A widget that was built.
@@ -389,6 +431,46 @@ fn hosts_at(spot: Option<Spot>, window: &mut Window) -> (Rc<Hosts>, Key, bool) {
     (hosts, Key::ONLY, true)
 }
 
+/// Where the views in a widget stand and whose code runs, until the result is dropped.
+fn enter(hosts: &Rc<Hosts>, id: EntityId, scope: &Rc<Scope>) -> impl Sized + use<> {
+    let around = Entered::new(hosts.clone(), Key::widget(id));
+    (runtime::enter(scope), around)
+}
+
+impl<W: Widget> MountedWidget<W> {
+    fn build(&mut self, window: &mut Window, cx: &mut App) {
+        let widget = self.widget.take().expect("a widget is built once");
+        // Before anything of the widget is laid out, so its texts know.
+        crate::widgets::text::reader_is_on(window.is_a11y_active());
+        let (hosts, place, owner) = hosts_at(self.spot, window);
+        let (id, memory, scope) = hosts.with::<W, _>(place, cx, |id, host| {
+            (id, host.memory.clone(), host.scope.clone())
+        });
+        let _inside = enter(&hosts, id, &scope);
+        // The id is for states of GPUI that the widget itself uses.
+        let view = window.with_id(ElementId::View(id), |window| {
+            runtime::build_widget(&memory, id, || widget.build(window, cx))
+        });
+        let element = view.at(Spot {
+            item: self.spot.and_then(|spot| spot.item),
+            ..Spot::ONLY
+        });
+        self.built = Some(Built {
+            element,
+            id,
+            scope,
+            hosts,
+            owner,
+        });
+    }
+
+    fn built(&mut self) -> &mut Built {
+        self.built
+            .as_mut()
+            .expect("a widget is built before it is drawn")
+    }
+}
+
 impl<W: Widget> Placed for MountedWidget<W> {
     fn place(&mut self, spot: Spot) {
         self.spot = Some(spot);
@@ -396,7 +478,7 @@ impl<W: Widget> Placed for MountedWidget<W> {
 }
 
 impl<W: Widget> Element for MountedWidget<W> {
-    type RequestLayoutState = Built;
+    type RequestLayoutState = ();
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -413,33 +495,13 @@ impl<W: Widget> Element for MountedWidget<W> {
         _: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (LayoutId, Built) {
-        let widget = self.widget.take().expect("an element is laid out once");
-        // Before anything of the widget is laid out, so its texts know.
-        crate::widgets::text::reader_is_on(window.is_a11y_active());
-        let (hosts, place, owner) = hosts_at(self.spot, window);
-        let (id, memory, scope) = hosts.with::<W, _>(place, cx, |id, host| {
-            (id, host.memory.clone(), host.scope.clone())
-        });
-        let _around = Entered::new(hosts.clone(), Key::widget(id));
-        let _scope = runtime::enter(&scope);
-        // The id is for states of GPUI that the widget itself uses.
-        let view = window.with_id(ElementId::View(id), |window| {
-            runtime::build_widget(&memory, id, || widget.build(window, cx))
-        });
-        let mut element = view.at(Spot {
-            item: self.spot.and_then(|spot| spot.item),
-            ..Spot::ONLY
-        });
-        let layout = element.request_layout(window, cx);
-        let built = Built {
-            element,
-            id,
-            scope,
-            hosts,
-            owner,
-        };
-        (layout, built)
+    ) -> (LayoutId, ()) {
+        if self.built.is_none() {
+            self.build(window, cx);
+        }
+        let built = self.built();
+        let _inside = enter(&built.hosts, built.id, &built.scope);
+        (built.element.request_layout(window, cx), ())
     }
 
     fn prepaint(
@@ -447,13 +509,13 @@ impl<W: Widget> Element for MountedWidget<W> {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         _: Bounds<Pixels>,
-        built: &mut Built,
+        _: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
+        let built = self.built();
         // The rows of a list are built in here.
-        let _around = Entered::new(built.hosts.clone(), Key::widget(built.id));
-        let _scope = runtime::enter(&built.scope);
+        let _inside = enter(&built.hosts, built.id, &built.scope);
         built.element.prepaint(window, cx);
     }
 
@@ -462,11 +524,12 @@ impl<W: Widget> Element for MountedWidget<W> {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         _: Bounds<Pixels>,
-        built: &mut Built,
+        _: &mut (),
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
+        let built = self.built();
         built.element.paint(window, cx);
         if built.owner {
             built.hosts.end_drawing();

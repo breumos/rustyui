@@ -12,9 +12,9 @@ use gpui::{App, AsyncApp, EntityId};
 use std::{
     any::Any,
     cell::{Cell, RefCell},
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet, hash_map::Entry},
     future::poll_fn,
-    hash::{BuildHasherDefault, Hasher},
+    hash::{BuildHasherDefault, Hash, Hasher},
     panic::Location,
     pin::pin,
     rc::Rc,
@@ -86,7 +86,7 @@ thread_local! {
     /// The widgets being built, innermost last.
     static BUILDING: RefCell<Vec<Rc<RefCell<Memory>>>> = const { RefCell::new(Vec::new()) };
     /// The `#[hook]` calls being run, outermost first.
-    static HOOKS: RefCell<Vec<Place>> = const { RefCell::new(Vec::new()) };
+    static HOOKS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
     /// The derived values that are being brought up to date, innermost last.
     static REFRESHING: RefCell<Vec<ValueId>> = const { RefCell::new(Vec::new()) };
     /// The widgets whose code is running or whose children are placed, innermost last.
@@ -201,12 +201,11 @@ fn app_thread() -> std::sync::MutexGuard<'static, Option<ThreadId>> {
 }
 
 /// Without this, a write from another thread would change a copy that nobody sees.
+#[cold]
 #[track_caller]
 fn expect_app_thread() {
-    if with_runtime(|runtime| runtime.app.is_none()) {
-        let other = app_thread().is_some_and(|app| app != thread::current().id());
-        assert!(!other, "{OTHER_THREAD}");
-    }
+    let other = app_thread().is_some_and(|app| app != thread::current().id());
+    assert!(!other, "{OTHER_THREAD}");
 }
 
 /// Starts the runtime for an app. Atoms keep what was set before the first app of a thread, and
@@ -276,13 +275,27 @@ pub(crate) fn add_derived<T: PartialEq + 'static>(calculate: fn() -> T) -> Value
 /// The value behind the `static` at `address`, made on first use.
 #[track_caller]
 pub(crate) fn global(address: usize, make: impl FnOnce() -> ValueId) -> ValueId {
-    expect_app_thread();
-    if let Some(id) = with_runtime(|runtime| runtime.globals.get(&address).copied()) {
-        return id;
+    known(address).unwrap_or_else(|| {
+        let id = make();
+        with_runtime(|runtime| runtime.globals.insert(address, id));
+        id
+    })
+}
+
+/// The value behind the `static` at `address`, if it was used before.
+#[inline(never)]
+#[track_caller]
+fn known(address: usize) -> Option<ValueId> {
+    let (known, app) = with_runtime(|runtime| {
+        (
+            runtime.globals.get(&address).copied(),
+            runtime.app.is_some(),
+        )
+    });
+    if !app {
+        expect_app_thread();
     }
-    let id = make();
-    with_runtime(|runtime| runtime.globals.insert(address, id));
-    id
+    known
 }
 
 fn find(id: ValueId) -> Option<Rc<Value>> {
@@ -298,11 +311,19 @@ fn downcast<T: 'static>(data: &dyn Any) -> &T {
     data.downcast_ref().expect("a value keeps its type")
 }
 
+/// The value to read, with the current reader subscribed to it.
+#[inline(never)]
+#[track_caller]
+fn subscribed(id: ValueId) -> Rc<Value> {
+    let value = expect_value(id);
+    subscribe(id, &value);
+    value
+}
+
 /// Reads a value and subscribes the current reader to it.
 #[track_caller]
 pub(crate) fn read<T: 'static, R>(id: ValueId, f: impl FnOnce(&T) -> R) -> R {
-    let value = expect_value(id);
-    subscribe(id, &value);
+    let value = subscribed(id);
     let data = value.data.try_borrow().expect(BUSY);
     f(downcast(&**data))
 }
@@ -310,8 +331,7 @@ pub(crate) fn read<T: 'static, R>(id: ValueId, f: impl FnOnce(&T) -> R) -> R {
 /// Like [`read`], for the part of a value that a bound field points at. `f` must not change it.
 #[track_caller]
 pub(crate) fn read_part<T: 'static, R>(id: ValueId, f: impl FnOnce(&mut T) -> R) -> R {
-    let value = expect_value(id);
-    subscribe(id, &value);
+    let value = subscribed(id);
     let mut data = value.data.try_borrow_mut().expect(BUSY_PART);
     f(data.downcast_mut().expect("a value keeps its type"))
 }
@@ -355,32 +375,48 @@ pub(crate) fn untracked<R>(f: impl FnOnce() -> R) -> R {
 pub(crate) fn track_view<R>(view: EntityId, f: impl FnOnce() -> R) -> R {
     let reader = Reader::Widget(view);
     let (result, seen) = track(reader, f);
-    let dropped = with_runtime(|runtime| {
+    note_build(view, seen);
+    result
+}
+
+/// Notes what a view read when it was built.
+#[inline(never)]
+fn note_build(view: EntityId, seen: Vec<Seen>) {
+    let before = with_runtime(|runtime| {
         // A drawing builds every widget, and no event arrives in the middle of one.
         runtime.undrawn = false;
         // A widget that reads nothing needs no entry.
-        let mut before = if seen.is_empty() {
-            runtime.widgets.remove(&view)?
-        } else {
-            runtime.widgets.insert(view, seen)?
-        };
-        let now = runtime.widgets.get(&view).map_or(&[][..], Vec::as_slice);
-        // Most builds read what the last one read, and then there is nothing to compare.
-        if before
-            .iter()
-            .map(|seen| seen.id)
-            .eq(now.iter().map(|seen| seen.id))
-        {
-            return None;
+        if seen.is_empty() {
+            return runtime.widgets.remove(&view);
         }
+        match runtime.widgets.entry(view) {
+            Entry::Occupied(mut entry) => {
+                let before = entry.insert(seen);
+                // Most builds read what the last one read, and then there is nothing to compare.
+                let same = before.len() == entry.get().len()
+                    && before.iter().zip(entry.get()).all(|(a, b)| a.id == b.id);
+                (!same).then_some(before)
+            }
+            Entry::Vacant(entry) => {
+                entry.insert(seen);
+                None
+            }
+        }
+    });
+    if let Some(before) = before {
+        drop_reads(view, before);
+    }
+}
+
+/// Ends the subscriptions to what a view read `before`, and did not in its last build.
+#[cold]
+fn drop_reads(view: EntityId, mut before: Vec<Seen>) {
+    with_runtime(|runtime| {
+        let now = runtime.widgets.get(&view).map_or(&[][..], Vec::as_slice);
         let kept: FastSet<_> = now.iter().map(|seen| seen.id).collect();
         before.retain(|seen| !kept.contains(&seen.id));
-        Some(before)
     });
-    if let Some(dropped) = dropped {
-        unsubscribe(reader, &dropped);
-    }
-    result
+    unsubscribe(Reader::Widget(view), &before);
 }
 
 /// Runs `f`, and also returns what the current reader read in it.
@@ -441,9 +477,14 @@ fn any_changed(seen: &[Seen]) -> bool {
 /// Brings a derived value up to date and returns its version. It is only calculated again if
 /// something it read really changed.
 fn refresh(value: &Value, id: ValueId) -> u64 {
-    let Some(derivation) = &value.derived else {
-        return value.version.get();
-    };
+    if let Some(derivation) = &value.derived {
+        calculate(value, derivation, id);
+    }
+    value.version.get()
+}
+
+#[inline(never)]
+fn calculate(value: &Value, derivation: &Derivation, id: ValueId) {
     let cycle = REFRESHING.with_borrow(|refreshing| refreshing.contains(&id));
     assert!(!cycle, "{CYCLE}");
     if derivation.stale.replace(false) {
@@ -461,7 +502,6 @@ fn refresh(value: &Value, id: ValueId) -> u64 {
             resubscribe(reader, &inputs);
         }
     }
-    value.version.get()
 }
 
 /// Marks everything that depends on this value. The subscriptions end here and are renewed when the
@@ -581,12 +621,23 @@ pub(crate) fn in_scope<F: Future>(work: F) -> impl Future<Output = F::Output> {
 pub(crate) struct Memory {
     entity: Option<EntityId>,
     /// One entry per `use_*` call, found by where the call stands in the source code.
-    slots: FastMap<Vec<Place>, Kept>,
+    slots: FastMap<Vec<Call>, Kept>,
     builds: u64,
     /// The newest version of each callback prop.
     callbacks: FastMap<&'static str, ValueId>,
     effects: Vec<Effect>,
     scope: Rc<Scope>,
+}
+
+/// Where a hook is called.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Call(Place);
+
+impl Hash for Call {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // Without the file: the calls of one widget are rarely in two.
+        state.write_u64(u64::from(self.0.line()) << 32 | u64::from(self.0.column()));
+    }
 }
 
 /// What one `use_*` call keeps.
@@ -616,6 +667,16 @@ impl Memory {
 
     pub(crate) fn scope(&self) -> Rc<Scope> {
         self.scope.clone()
+    }
+
+    /// What the `use_*` call with this key kept, if it is not the first one.
+    #[track_caller]
+    fn kept(&self, key: &[Call]) -> Option<&dyn Any> {
+        let kept = self.slots.get(key)?;
+        if kept.used.replace(self.builds) == self.builds {
+            ran_twice(key);
+        }
+        kept.value.as_deref()
     }
 }
 
@@ -664,38 +725,53 @@ fn memory() -> Rc<RefCell<Memory>> {
         )
 }
 
+#[cold]
+#[track_caller]
+fn ran_twice(key: &[Call]) -> ! {
+    let place = key
+        .last()
+        .map(|call| call.0)
+        .expect("a key ends with the call");
+    panic!(
+        "the use_* call at {place} ran twice in one widget, so its two states cannot be told \
+         apart. If it is in a function you use more than once, add #[widget] above that \
+         function. If it is in a loop, make each item its own #[widget]. If the function only \
+         helps with state, add #[hook] above it"
+    )
+}
+
 /// Everything until the scope is dropped belongs to the hook called at `place`.
 #[doc(hidden)]
 #[must_use = "the scope lasts until it is dropped"]
 pub fn hook_scope(place: Place) -> impl Sized {
-    Pushed::new(&HOOKS, place)
+    Pushed::new(&HOOKS, Call(place))
 }
 
 /// What the `use_*` call at `place` keeps between builds, made by `init` the first time.
 #[track_caller]
 pub(crate) fn slot<V: Clone + 'static>(place: Place, init: impl FnOnce() -> V) -> V {
     let memory = memory();
+    let place = Call(place);
     // Outside a `#[hook]` the place alone is the key, and looking it up allocates nothing.
     let in_hooks = HOOKS
         .with_borrow(|hooks| (!hooks.is_empty()).then(|| [hooks.as_slice(), &[place]].concat()));
     let key = in_hooks.as_deref().unwrap_or(std::slice::from_ref(&place));
-    let build = memory.borrow().builds;
-    if let Some(kept) = memory.borrow().slots.get(key) {
-        assert!(
-            kept.used.replace(build) != build,
-            "the use_* call at {place} ran twice in one widget, so its two states cannot be told \
-             apart. If it is in a function you use more than once, add #[widget] above that \
-             function. If it is in a loop, make each item its own #[widget]. If the function only \
-             helps with state, add #[hook] above it"
-        );
-        if let Some(value) = &kept.value {
-            return downcast::<V>(&**value).clone();
-        }
+    if let Some(value) = memory.borrow().kept(key) {
+        return downcast::<V>(value).clone();
     }
+    first_value(&memory, key, init)
+}
+
+#[cold]
+fn first_value<V: Clone + 'static>(
+    memory: &RefCell<Memory>,
+    key: &[Call],
+    init: impl FnOnce() -> V,
+) -> V {
     // Noted before `init` runs, so that a call to the same place from inside it is found.
     let kept = Kept {
         value: None,
-        used: Cell::new(build),
+        used: Cell::new(memory.borrow().builds),
     };
     memory.borrow_mut().slots.insert(key.to_vec(), kept);
     let value = init();
