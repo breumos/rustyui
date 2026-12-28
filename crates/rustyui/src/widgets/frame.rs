@@ -4,17 +4,19 @@ use super::{cover::covering, layout::side_by_side};
 use crate::{
     Children,
     mount::{Placed, Spot, lay_out_at},
+    style::StyleData,
 };
 use gpui::{
-    App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, InteractiveElement,
-    LayoutId, Pixels, Refineable, Style, StyleRefinement, Styled, Window, div,
+    App, Bounds, ContentMask, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior,
+    InspectorElementId, InteractiveElement, LayoutId, Pixels, Refineable, Style, StyleRefinement,
+    Styled, Window, div,
 };
 use std::panic::Location;
 
 /// A box with a look and children, as one element. A `div` would also carry what makes it react to
 /// the pointer and the keyboard, and work out its look three times in a drawing.
 pub(super) struct Frame {
-    style: Box<StyleRefinement>,
+    style: Box<StyleData>,
     /// Whether the children stand side by side.
     row: bool,
     children: Children,
@@ -22,7 +24,8 @@ pub(super) struct Frame {
 }
 
 impl Frame {
-    pub(super) fn new(style: Box<StyleRefinement>, row: bool, children: Children) -> Self {
+    pub(super) fn new(mut style: Box<StyleData>, row: bool, children: Children) -> Self {
+        style.settle();
         Self {
             style,
             row,
@@ -56,37 +59,67 @@ pub(super) fn resolved(style: &StyleRefinement, spot: Option<Spot>) -> Style {
     resolved
 }
 
-/// Runs `f`, the prepaint of what is in a box, as see-through as `style` asks.
-pub(super) fn prepaint_in<R>(
+/// What shows of what is in a box, if the box hides the rest.
+#[inline]
+fn clip(
     style: &StyleRefinement,
+    bounds: Bounds<Pixels>,
+    window: &Window,
+) -> Option<ContentMask<Pixels>> {
+    if style.overflow.x.is_none() && style.overflow.y.is_none() {
+        return None;
+    }
+    resolved(style, None).overflow_mask(bounds, window.rem_size())
+}
+
+/// Runs `f`, the prepaint of what is in a box, cut off and as see-through as `style` asks. Also
+/// gives where the pointer is over the box, if the box needs to know. Few do, so it is a pointer.
+pub(super) fn prepaint_in<R>(
+    style: &StyleData,
     bounds: Bounds<Pixels>,
     window: &mut Window,
     cx: &mut App,
     f: impl FnOnce(&mut Window, &mut App) -> R,
-) -> R {
-    let Some(opacity) = style.opacity else {
-        return f(window, cx);
-    };
-    // Only a `div` can set the opacity of what is in it.
-    div().opacity(opacity).interactivity().prepaint(
-        None,
-        None,
-        bounds,
-        bounds.size,
-        window,
-        cx,
-        |_, _, _, window, cx| f(window, cx),
-    )
+) -> (Option<Box<Hitbox>>, R) {
+    let style = &style.base;
+    window.with_content_mask(clip(style, bounds, window), |window| {
+        // Before those of what is in the box, which are on top of it.
+        let pointed = style
+            .mouse_cursor
+            .map(|_| Box::new(window.insert_hitbox(bounds, HitboxBehavior::Normal)));
+        let Some(opacity) = style.opacity else {
+            return (pointed, f(window, cx));
+        };
+        // Only a `div` can set the opacity of what is in it.
+        let result = div().opacity(opacity).interactivity().prepaint(
+            None,
+            None,
+            bounds,
+            bounds.size,
+            window,
+            cx,
+            |_, _, _, window, cx| f(window, cx),
+        );
+        (pointed, result)
+    })
 }
 
-/// Paints a box with the look of `style`, and `f` in it.
+/// Paints a box with the look of `style`, and `f` in it. `pointed` is from [`prepaint_in`].
 pub(super) fn paint_in(
-    style: &StyleRefinement,
+    style: &StyleData,
     bounds: Bounds<Pixels>,
+    pointed: Option<&Hitbox>,
     window: &mut Window,
     cx: &mut App,
     f: impl FnOnce(&mut Window, &mut App),
 ) {
+    let style = &style.base;
+    let f = |window: &mut Window, cx: &mut App| {
+        if let (Some(cursor), Some(pointed)) = (style.mouse_cursor, pointed) {
+            window.set_cursor_style(cursor, pointed);
+        }
+        window.with_content_mask(clip(style, bounds, window), |window| f(window, cx));
+    };
     let shows =
         style.background.is_some() || style.border_color.is_some() || style.box_shadow.is_some();
     let paint = |window: &mut Window, cx: &mut App| {
@@ -118,7 +151,7 @@ impl Placed for Frame {
 
 impl Element for Frame {
     type RequestLayoutState = ();
-    type PrepaintState = ();
+    type PrepaintState = Option<Box<Hitbox>>;
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -137,12 +170,12 @@ impl Element for Frame {
     ) -> (LayoutId, ()) {
         side_by_side(self.row, || {
             lay_out_at(self.spot, window, |window| {
-                with_text(&self.style, window, |window| {
+                with_text(&self.style.base, window, |window| {
                     self.children.request_layout(window, cx);
                 });
             });
         });
-        let style = resolved(&self.style, self.spot);
+        let style = resolved(&self.style.base, self.spot);
         (
             window.request_layout(style, self.children.layouts(), cx),
             (),
@@ -157,18 +190,19 @@ impl Element for Frame {
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
-    ) {
+    ) -> Option<Box<Hitbox>> {
         // A background shows the whole box.
-        let shown = self.style.background.is_some().then_some(bounds);
+        let shown = self.style.base.background.is_some().then_some(bounds);
         covering(shown, window, |window| {
-            with_text(&self.style, window, |window| {
-                prepaint_in(&self.style, bounds, window, cx, |window, cx| {
+            with_text(&self.style.base, window, |window| {
+                let inside = |window: &mut Window, cx: &mut App| {
                     self.children.each(|child| {
                         child.prepaint(window, cx);
                     });
-                });
-            });
-        });
+                };
+                prepaint_in(&self.style, bounds, window, cx, inside).0
+            })
+        })
     }
 
     fn paint(
@@ -177,14 +211,39 @@ impl Element for Frame {
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _: &mut (),
-        _: &mut (),
+        pointed: &mut Option<Box<Hitbox>>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        paint_in(&self.style, bounds, window, cx, |window, cx| {
-            with_text(&self.style, window, |window| {
+        let pointed = pointed.as_deref();
+        paint_in(&self.style, bounds, pointed, window, cx, |window, cx| {
+            with_text(&self.style.base, window, |window| {
                 self.children.each(|child| child.paint(window, cx));
             });
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{prelude::*, testing};
+    use gpui::Styled;
+
+    static PRESSED: Atom<bool> = atom(|| false);
+
+    fn cut_off() -> impl View {
+        let press = || PRESSED.set(true);
+        let mut short = column((text("Above").height(100), button("Below").on_press(press)));
+        short.style_data().write().overflow_hidden();
+        column(short.height(50))
+    }
+
+    /// Bug: a box draws its background and border but not the rest of its style, so what it cuts
+    /// off still shows and can be pressed.
+    #[test]
+    fn what_a_box_cuts_off_cannot_be_pressed() {
+        let mut app = testing::open(cut_off);
+        app.click_at(10., 110.);
+        assert!(!PRESSED.get());
     }
 }

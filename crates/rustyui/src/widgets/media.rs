@@ -4,9 +4,11 @@ use super::{
     cover::{cover, covered_if},
     shared::visual_text,
 };
-use crate::{AnyView, Color, IntoText, Length, Read, Style, THEME, View, icons, raw};
+use crate::{
+    AnyView, Color, FULL, IntoText, Length, Read, Style, THEME, View, icons, raw, style::StyleData,
+};
 use gpui::{
-    AbsoluteLength, Animation, AnimationExt, App, Bounds, DefiniteLength, Div, Element, ElementId,
+    AbsoluteLength, Animation, AnimationExt, App, Bounds, DefiniteLength, Element, ElementId,
     Empty, GlobalElementId, Img, InspectorElementId, InteractiveElement, Interactivity,
     IntoElement, LayoutId, ParentElement, PathBuilder, Pixels, RenderOnce, Role, SharedString,
     Stateful, StatefulInteractiveElement, StyleRefinement, Styled, StyledImage, Window, accesskit,
@@ -42,7 +44,7 @@ pub fn decorative_image(src: impl Into<PathBuf>) -> Image {
 pub struct Image {
     src: PathBuf,
     description: Option<String>,
-    frame: Div,
+    style: Box<StyleData>,
 }
 
 impl Image {
@@ -54,18 +56,19 @@ impl Image {
             !lower.starts_with("http://") && !lower.starts_with("https://"),
             "images from the web are not in the alpha: save \"{address}\" as a file and pass its path"
         );
+        let mut style = Box::<StyleData>::default();
+        style.write().flex_none();
         Self {
             src,
             description,
-            frame: div().flex_none(),
+            style,
         }
     }
 }
 
 impl Style for Image {
-    fn map_frame(mut self, f: impl FnOnce(Div) -> Div) -> Self {
-        self.frame = f(self.frame);
-        self
+    fn style_data(&mut self) -> &mut StyleData {
+        &mut self.style
     }
 }
 
@@ -81,14 +84,16 @@ impl View for Image {
         // The styles go on the image itself: it takes the size of the file, and keeps the
         // proportions when only one side is set. It is drawn over its padding, though, so with
         // padding they go on a box around it.
-        let style = self.frame.style().clone();
+        self.style.settle();
+        let style = self.style.base;
         let padding = &style.padding;
         let sides = [padding.top, padding.right, padding.bottom, padding.left];
-        let padded = sides.iter().any(Option::is_some);
-        if padded {
+        let mut frame = None;
+        if sides.iter().any(Option::is_some) {
             *image.style() = inside_padding(&style);
+            frame = Some(style);
         } else {
-            *image.style() = style.clone();
+            *image.style() = style;
         }
         // The id lets an animated image move.
         let image = image.id("image");
@@ -96,23 +101,30 @@ impl View for Image {
             Some(description) => cover(Described { description, image }.test_support()),
             None => cover(image),
         };
-        if !padded {
+        let Some(style) = frame else {
             return raw(image);
-        }
-        let frame = self.frame.flex().child(image);
-        covered_if(style.background.is_some(), frame)
+        };
+        let filled = style.background.is_some();
+        let mut frame = div();
+        *frame.style() = style;
+        covered_if(filled, frame.flex().child(image))
     }
 }
 
 /// The style of an image inside a box that has `frame`'s padding. The width and height set on
 /// `frame` include that padding and the border, so the image gets what is left.
 fn inside_padding(frame: &StyleRefinement) -> StyleRefinement {
-    let pixels = |length: DefiniteLength| length.to_pixels(px(0.).into(), px(0.));
+    let pixels = |length: DefiniteLength| match length {
+        DefiniteLength::Absolute(length) => Some(length.to_pixels(px(0.))),
+        DefiniteLength::Fraction(_) => None,
+    };
     let less = |side: Option<gpui::Length>, edges: [Option<DefiniteLength>; 4]| match side {
         Some(gpui::Length::Definite(side)) => {
             let edges = edges.into_iter().flatten().map(pixels);
-            let inside = edges.fold(pixels(side), |side, edge| side - edge);
-            Some(inside.max(px(0.)).into())
+            let edges = edges.sum::<Option<Pixels>>();
+            let inside = pixels(side).zip(edges).map(|(side, edges)| side - edges);
+            // What is a part of the parent is only known once the box is, so fill the box.
+            Some(inside.map_or(FULL.any(), |inside| inside.max(px(0.)).into()))
         }
         side => side,
     };
@@ -278,7 +290,7 @@ pub(super) fn svg_icon(
     SvgIcon {
         path,
         color,
-        size: size.into().pixels(),
+        size: size.into().any(),
     }
 }
 
@@ -286,7 +298,7 @@ pub(super) fn svg_icon(
 struct SvgIcon {
     path: SharedString,
     color: Option<Color>,
-    size: Pixels,
+    size: gpui::Length,
 }
 
 impl RenderOnce for SvgIcon {

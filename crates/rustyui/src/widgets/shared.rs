@@ -48,7 +48,7 @@ impl Extent {
     /// Puts the size on the outer box of a control.
     pub(super) fn apply(self, mut control: impl Styled + IntoElement + 'static) -> AnyElement {
         if let Some(width) = self.width {
-            let width = width.pixels();
+            let width = width.any();
             // Wins over the least width a field has by itself.
             control = control.w(width).min_w(width).flex_shrink_0();
         }
@@ -219,7 +219,8 @@ impl Look {
 /// The background of a control under the pointer.
 fn hovered(theme: Theme, tone: Tone) -> Hsla {
     // A theme made from `Theme::light()` keeps its light `surface_hover`, also behind light text.
-    let readable = theme.text.contrast(theme.surface_hover) >= 4.5;
+    let (text, behind) = (theme.text, theme.surface_hover);
+    let readable = text.contrast(behind, theme.background) >= 4.5;
     match tone {
         Tone::Secondary | Tone::Plain if readable => theme.surface_hover.hsla(),
         _ => tinted(theme, tone, 0.08),

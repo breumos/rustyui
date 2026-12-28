@@ -9,13 +9,15 @@ use crate::{
     AnyView, IntoText, Style, View,
     mount::{Key, KeyMap, Spot, mount_fn},
     raw,
+    style::StyleData,
     view::ItemKeys,
 };
 use gpui::{
     AnyElement, App, Bounds, ContentMask, DefiniteLength, Div, Element, ElementId, FocusHandle,
     GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, KeyDownEvent, Keystroke,
     LayoutId, ListAlignment, ListOffset, ListState, ParentElement, Pixels, Point, Role, Size,
-    StatefulInteractiveElement, Styled, Window, canvas, div, prelude::FluentBuilder, px,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, canvas, div,
+    prelude::FluentBuilder, px, relative,
 };
 use gpui_base::{A11yDisabledExt, ScrollbarAxis, ScrollbarHandle, TestSupportExt};
 use std::{
@@ -70,7 +72,7 @@ where
     let mut keys = ItemKeys::default();
     let keys = items.iter().map(|item| keys.next(&key(item))).collect();
     List {
-        frame: div(),
+        style: Box::default(),
         keys: Rc::new(keys),
         row: Rc::new(move |index| view(items[index].clone()).view()),
         label: None,
@@ -80,7 +82,7 @@ where
 /// Made with [`list`].
 #[must_use = "a list is only drawn when it is returned or placed inside another widget"]
 pub struct List {
-    frame: Div,
+    style: Box<StyleData>,
     keys: Rc<Vec<Key>>,
     row: Rc<dyn Fn(usize) -> AnyView>,
     label: Option<String>,
@@ -95,14 +97,8 @@ impl List {
 }
 
 impl Style for List {
-    // A list takes the free space without this, and the least height it has by itself stays.
-    fn grow(self) -> Self {
-        self
-    }
-
-    fn map_frame(mut self, f: impl FnOnce(Div) -> Div) -> Self {
-        self.frame = f(self.frame);
-        self
+    fn style_data(&mut self) -> &mut StyleData {
+        &mut self.style
     }
 }
 
@@ -115,7 +111,7 @@ impl View for List {
             let row_focus = keep_rows(&state, &known, &self.keys, cx);
             tab_to_hidden_rows(&state, &row_focus, window, cx);
 
-            let (frame, gap) = sized(self.frame);
+            let (frame, gap) = sized(self.style.base);
 
             let view = window.current_view();
             let scrolled = state.clone();
@@ -173,43 +169,68 @@ impl View for List {
     }
 }
 
-/// A size that was set in pixels, or none.
-fn set(length: Option<gpui::Length>) -> Option<Pixels> {
+/// The frame of a list with the look `style` and its size, and the space between its rows.
+fn sized(mut style: StyleRefinement) -> (Div, Option<DefiniteLength>) {
+    let gap = style.gap.height;
+    // Growing between a least and a most size works in a column and in a row alike. As in CSS, the
+    // least size wins.
+    let (least, most) = (&mut style.min_size, &mut style.max_size);
+    (least.width, most.width) = match set(style.size.width) {
+        Some(width) => between(width, set(least.width), None),
+        None => (least.width.or(Some(px(0.).into())), most.width),
+    };
+    (least.height, most.height) = match set(style.size.height) {
+        Some(height) => between(height, set(least.height), set(most.height)),
+        None => {
+            let usual = set(most.height).and_then(pixels).unwrap_or(Pixels::MAX);
+            let usual = usual.min(px(MIN_HEIGHT));
+            (least.height.or(Some(usual.into())), most.height)
+        }
+    };
+    style.flex_grow.get_or_insert(1.);
+    style.flex_shrink.get_or_insert(1.);
+    style.flex_basis.get_or_insert(relative(0.).into());
+
+    let mut frame = div();
+    *frame.style() = style;
+    (frame.flex().flex_col(), gap)
+}
+
+/// A size that was set, or none.
+fn set(length: Option<gpui::Length>) -> Option<DefiniteLength> {
     match length {
-        Some(gpui::Length::Definite(length)) => Some(length.to_pixels(px(0.).into(), px(0.))),
+        Some(gpui::Length::Definite(length)) => Some(length),
         _ => None,
     }
 }
 
-/// Gives the frame of a list its size, and returns the space between its rows.
-fn sized(mut frame: Div) -> (Div, Option<DefiniteLength>) {
-    let style = frame.style();
-    let (width, height, gap) = (style.size.width, style.size.height, style.gap.height);
-    let least_width = set(style.min_size.width).unwrap_or_default();
-    let (least, most) = (set(style.min_size.height), set(style.max_size.height));
-
-    // Growing and then limiting works in a column and in a row alike.
-    let mut frame = frame
-        .relative()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_w(least_width);
-    if let Some(width) = set(width) {
-        // As in CSS, the least width wins over the width.
-        let width = width.max(least_width);
-        frame = frame.min_w(width).max_w(width);
+/// A length in pixels, unless it is a part of the parent.
+fn pixels(length: DefiniteLength) -> Option<Pixels> {
+    match length {
+        DefiniteLength::Absolute(length) => Some(length.to_pixels(px(0.))),
+        DefiniteLength::Fraction(_) => None,
     }
-    // As in CSS, the least height wins over the most.
-    let most = most.unwrap_or(Pixels::MAX);
-    frame = match set(height) {
-        Some(height) => {
-            let height = height.min(most).max(least.unwrap_or_default());
-            frame.min_h(height).max_h(height)
-        }
-        None => frame.min_h(least.unwrap_or_else(|| px(MIN_HEIGHT).min(most))),
-    };
-    (frame, gap)
+}
+
+/// The least and the most size of something that grows, for it to end up at `size`, or at `least` or
+/// `most` where those stop it.
+fn between(
+    size: DefiniteLength,
+    least: Option<DefiniteLength>,
+    most: Option<DefiniteLength>,
+) -> (Option<gpui::Length>, Option<gpui::Length>) {
+    let known = |length: Option<DefiniteLength>, usual| length.map_or(Some(usual), pixels);
+    let size_known = pixels(size);
+    if let (Some(size), Some(least), Some(most)) =
+        (size_known, known(least, px(0.)), known(most, Pixels::MAX))
+    {
+        let size = Some(size.min(most).max(least).into());
+        return (size, size);
+    }
+    // One of them is only known once the parent is. The free space decides between the others.
+    let least = least.unwrap_or(if most.is_some() { px(0.).into() } else { size });
+    let most = most.filter(|_| size_known.is_none()).unwrap_or(size);
+    (Some(least.into()), Some(most.into()))
 }
 
 /// The keys of the items at the last drawing, and the handles of their rows.

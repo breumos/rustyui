@@ -155,7 +155,7 @@ impl View for Button {
             None => it.whitespace_nowrap(),
         };
         if let Some(width) = extent.width {
-            it = it.w(width.pixels());
+            it = it.w(width.inside());
         }
         if extent.grow {
             it.flex_grow(1.).flex_shrink(1.).min_w_0();
