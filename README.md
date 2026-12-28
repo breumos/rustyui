@@ -15,7 +15,8 @@ with `cargo run --example planner`.
 - Tested on Linux only. CI compiles and tests it on macOS and Windows. Nobody has opened a window
   there yet.
 - Not in the alpha: slider, date picker, table, menu, combobox, navigation, web, and mobile.
-- Speed: about 1.15 times the time of plain GPUI to draw two measured screens, on Linux.
+- Speed: drawing takes about 1.25 times the time of plain GPUI on one measured screen and about 1.1 times on
+  another, on Linux.
 
 ## What is in it
 
