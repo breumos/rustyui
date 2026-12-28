@@ -1,11 +1,11 @@
 ---
 title: Styling
-description: Style layouts, text and images with method calls, using names and values you know from CSS.
+description: Style layouts, text and images with method calls. The names sound like Tailwind, and the values work like CSS.
 ---
 
-A style is a method call. There is no stylesheet, no class name and no style object.
+A style is a method call. There is no stylesheet, no class name and no style object. The names are full words, so Tailwind's `p-4` is `.padding(16)`.
 
-<Shot name="styling" alt="Boxes with padding, borders and shadows, next to text in several styles" />
+<Shot name="styling" alt="A window with a blue and purple gradient header and six team cards in a grid. Each card has an avatar, a name, a role, a badge and an Open link. The first card is under the pointer, so its border is blue and its shadow is larger." />
 
 ```rust,no_run
 # use rustyui::prelude::*;
@@ -27,84 +27,145 @@ fn invoice(paid: bool) -> impl View {
 }
 ```
 
+The screen above is the `styling` example in the repository. Run it with `cargo run -p rustyui --example styling`.
+
+This page covers values, looks, boxes and text. [Layout styles](/docs/styling-layout) covers sizes, grid, position and container. [States](/docs/styling-states) covers hover, active, focus and groups. [Motion](/docs/styling-motion) covers transitions and keyframes.
+
 ## What you can style
 
-The style methods work on `column`, `row`, `stack`, `scroll`, `list`, `text`, headings, images and [`pressable`](/docs/widgets/pressable). An icon has only `.size()` and `.color()`.
+The style methods work on `column`, `row`, `stack`, `scroll`, `list`, `grid`, `container`, `text`, headings, images and [`pressable`](/docs/widgets/pressable). An icon has only `.size()` and `.color()`.
 
-Controls such as buttons and fields have no style methods. Their look comes from the [theme](/docs/theme). To put padding or a background around a control, put it in a `column` and style the column.
+Buttons, links and icon buttons take their look from the [theme](/docs/theme). They have `.width()`, `.grow()` and the [state methods](/docs/styling-states), and no other style method. To put padding or a background around a control, put it in a `column` and style the column.
 
 ## Values
 
 | Value | How you write it |
 |---|---|
-| A length | Pixels, as a whole or decimal number: `.padding(16)`, `.gap(7.5)` |
-| A colour | `0xRRGGBB`, such as `.color(0x333333)`, or a `Color` from the theme or from `Color::new(0x333333)` |
-| A shadow | `Shadow::Small`, `Shadow::Medium` or `Shadow::Large`. Give the box a `.background()` too, or the shadow shows through it |
+| A length | A number is pixels: `.padding(16)`, `.gap(7.5)`. Also `percent(50)`, `FULL` (100%), `rem(1.5)` and `AUTO` |
+| A colour | `0xRRGGBB`, such as `.color(0x333333)`. For alpha use `rgba(0xRRGGBBAA)` or `color.alpha(0.5)`. Also `Color::new(..)`, `TRANSPARENT`, `BLACK`, `WHITE` and the colours of the theme |
+| A background | A colour, or `linear_gradient(degrees, from, to)` |
+| A colour for each theme | `color_token(light, dark)`. See below |
+| A shadow | `Shadow::Small`, `Medium`, `Large`, `Shadow::new(x, y, blur, color)`, or a list of them |
 
-## Methods
+`AUTO` works for sizes, offsets and `.basis()`. Borders, corners and the text size take no percent. A `rem` is the text size of the [theme](/docs/theme), 14 pixels by default, so `rem(1.5)` is 21.
 
-| Group | Methods |
+### Gradients
+
+The angle is in degrees as in CSS: 0 points up, 90 to the right and 180 down. `.stops(start, end)` moves where the first colour ends and the second one starts to stand alone, in percent of the way. Without it the stops are 0 and 100.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn banner() -> impl View {
+    row(heading2("Team").color(WHITE))
+        .padding(24)
+        .background(linear_gradient(90, 0x2563eb, 0x7c3aed).stops(10, 90))
+}
+```
+
+### A colour for each theme
+
+`color_token(light, dark)` is a colour with one value for each built-in theme. Declare it once as a `static`. `.get()` gives the value for the current theme, and every colour method takes the token itself.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+static BRAND: ColorToken = color_token(0x2563eb, 0x60a5fa);
+
+fn link_text() -> impl View {
+    text("Read more")
+        .color(BRAND)
+        .border_bottom(1, BRAND)
+        .background(BRAND.get().alpha(0.1))
+}
+```
+
+## Looks
+
+A `Look` is a style without a widget. `look()` makes an empty one. You set values on it as on a widget, and `.look(..)` gives it to any widget. It does the job of a CSS class or a styled component. A later call wins, so the look comes first and the exceptions after it.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn card() -> Look {
+    let theme = THEME.get();
+    look()
+        .padding(16)
+        .radius(theme.radius)
+        .border(1, theme.border)
+        .shadow(Shadow::Small)
+}
+
+fn plan() -> impl View {
+    column((text("Team plan"), button("Change")))
+        .look(card())
+        .gap(8)
+        .padding(24) // the later call wins
+}
+```
+
+A function `fn panel<S: Style>(it: S) -> S` also works. It takes anything with style methods, but it can only run where you have the widget, and a `Look` is a value you can return, store and pass.
+
+## Boxes
+
+| CSS | Method |
 |---|---|
-| Space | `.gap(n)`, `.padding(n)`, `.padding_x(n)`, `.padding_y(n)`, `.padding_top(n)`, `.padding_bottom(n)`, `.padding_left(n)`, `.padding_right(n)` |
-| Size | `.width(n)`, `.height(n)`, `.min_width(n)`, `.max_width(n)`, `.min_height(n)`, `.max_height(n)`, `.grow()` |
-| Box | `.background(color)`, `.border(width, color)`, `.border_top(width, color)`, `.border_bottom(width, color)`, `.border_left(width, color)`, `.border_right(width, color)`, `.radius(n)`, `.shadow(shadow)`, `.opacity(amount)` |
-| Children | `.center()` |
-| Text | `.color(color)`, `.size(n)`, `.bold()`, `.weight(n)`, `.italic()`, `.underline()`, `.strikethrough()`, `.text_align(align)`, `.font(name)` |
-| Condition | `.style_if(condition, \|it\| ...)` |
-
-Some widgets add methods of their own. `column` and `row` have `.align()`, `.justify()` and `.wrap()`, which [Layout](/docs/layout) explains. Text and headings have [`.max_lines()`](/docs/widgets/text).
-
-## CSS to RustyUI
-
-| CSS | RustyUI |
-|---|---|
-| `display: flex` with `flex-direction: column` or `row` | `column(...)`, `row(...)` |
-| `gap: 8px` | `.gap(8)` |
-| `padding: 16px` | `.padding(16)` |
-| `padding: 8px 16px` | `.padding_y(8).padding_x(16)` |
-| `padding-top`, `-bottom`, `-left`, `-right` | `.padding_top(8)`, `.padding_bottom(8)`, `.padding_left(8)`, `.padding_right(8)` |
-| `margin` | None. Use `.gap()` on the parent |
-| `margin-left: auto` in a flex row | `spacer()` before the child |
-| `width`, `height` | `.width(240)`, `.height(120)`. The parent does not shrink them |
-| `min-width`, `max-width` | `.min_width(200)`, `.max_width(600)` |
-| `min-height`, `max-height` | `.min_height(100)`, `.max_height(400)` |
-| `flex: 1` | `.grow()` |
-| `flex-wrap: wrap` | `.wrap()` |
-| `align-items` | `.align(Align::Start)`, `Center`, `End`, `Stretch`. `.center()` is short for `Center` |
-| `justify-content` | `.justify(Justify::Start)`, `Center`, `End`, `Between` |
-| `overflow-y: auto`, `overflow-x: auto` | `scroll(...)`, `scroll(...).horizontal()` |
-| `position: absolute` to lay one child over another | `stack(...)` |
+| `background` | `.background(0xffffff)`, or a gradient |
 | `border: 1px solid #e4e4e7` | `.border(1, 0xe4e4e7)` |
-| `border-top`, `-bottom`, `-left`, `-right` | `.border_top(1, color)`, `.border_bottom(1, color)`, `.border_left(1, color)`, `.border_right(1, color)` |
+| `border-top`, `-right`, `-bottom`, `-left` | `.border_top(1, color)`, `.border_right(..)`, `.border_bottom(..)`, `.border_left(..)` |
+| `border-style: dashed` | `.border_dashed()` |
 | `border-radius: 8px` | `.radius(8)` |
-| `box-shadow` | `.shadow(Shadow::Small)`, `Shadow::Medium` or `Shadow::Large` |
+| One corner or one side | `.radius_top_left(8)`, `.radius_top_right(8)`, `.radius_bottom_left(8)`, `.radius_bottom_right(8)`, `.radius_top(8)`, `.radius_bottom(8)`, `.radius_left(8)`, `.radius_right(8)` |
+| `border-radius: 9999px` | `.radius_full()` |
+| `box-shadow` | `.shadow(Shadow::Medium)` |
 | `opacity: 0.5` | `.opacity(0.5)` |
-| `background` | `.background(0xffffff)` |
+| `cursor: pointer` | `.cursor(Cursor::Pointer)` |
+| `object-fit: cover` | `.object_fit(Fit::Cover)`, on images only |
+
+`Cursor` is `Default`, `Pointer`, `Text`, `Grab`, `Grabbing`, `NotAllowed`, `Crosshair`, `ResizeX` or `ResizeY`. `Fit` is `Cover`, `Contain`, `Fill` (the default), `ScaleDown` or `None`.
+
+### Shadows
+
+`Shadow::Small`, `Medium` and `Large` are presets. `Shadow::new(x, y, blur, color)` is one you set, and `.spread(n)` and `.inset()` change it. Pass an array or a `Vec` for more than one. The last one is on top. A shadow takes no room, and a box without a `.background()` lets it show through.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn note() -> impl View {
+    column(text("Heads up"))
+        .padding(12)
+        .background(WHITE)
+        .border_left(4, 0xf59e0b)
+        .border_bottom(1, 0xe4e4e7)
+        .radius_right(8)
+        .shadow([
+            Shadow::new(0, 1, 2, rgba(0x00000020)),
+            Shadow::new(0, 8, 24, rgba(0x00000030)).spread(-4),
+        ])
+}
+```
+
+### Colours of the sides
+
+A box can have a colour for each side. Only `column`, `row`, `grid` and `text` show them. On other widgets the first colour you set is used for all sides. `.border(..)` resets the side colours. On a `Look`, `.border_color(color)` changes the colour of every side and keeps the width, which is what a hover look wants.
+
+## Text styles
+
+| CSS | Method |
+|---|---|
 | `color` | `.color(0x333333)` |
 | `font-size: 20px` | `.size(20)` |
 | `font-weight: 600` | `.weight(600)`. `.bold()` is 700 |
 | `font-style: italic` | `.italic()` |
 | `text-decoration: underline`, `line-through` | `.underline()`, `.strikethrough()` |
-| `line-clamp: 2` | `.max_lines(2)`, on text and headings |
 | `text-align: center` | `.text_align(Align::Center)` |
+| `line-height: 1.5` | `.line_height(1.5)`, times the text size |
+| `white-space: nowrap` | `.nowrap()` |
+| `text-overflow: ellipsis` with `nowrap` | `.truncate()` |
+| `line-clamp: 2` | `.max_lines(2)`, on text and headings |
 | `font-family: Menlo` | `.font("Menlo")` |
-| `:hover`, `:active` | `.hover()` and `.pressed()`, on `pressable` only |
-| `clsx({ done: isDone })` | `.style_if(is_done, \|it\| it.strikethrough())` |
 
-## Why there is no margin
-
-The space between children belongs to the parent. You set it once with `.gap()`, and no child carries space around itself. A widget you wrote then fits in any layout without pushing its neighbours away by an amount that only it knows about.
-
-Where CSS uses a margin, do one of these:
-
-- To space siblings, set `.gap()` on their parent.
-- To give one group a different spacing, put the group in its own `column` or `row` with its own `.gap()`.
-- To keep a box away from the edge of its parent, set `.padding()` on the parent.
-- To push siblings to opposite ends, put a `spacer()` between them.
-
-## Text styles
-
-A text style on a layout applies to the text inside it, as inheritance does in CSS. A style on the text itself wins.
+A text style on a layout applies to the text inside it, as inheritance does in CSS. A style on the text itself wins. A cut-off text keeps all of it for screen readers.
 
 ```rust,no_run
 # use rustyui::prelude::*;
@@ -113,9 +174,10 @@ fn release_note(summary: String) -> impl View {
     column((
         heading2("Release notes").weight(600),
         text("Beta").italic().underline(),
-        text(summary).max_lines(2),
+        text(summary).max_lines(2).line_height(1.5),
         text("$120.00").strikethrough(),
         text("cargo run").font("Menlo").text_align(Align::Center),
+        text("A very long file name that does not fit.rs").truncate(),
     ))
     .gap(4)
     .color(0x333333)
@@ -134,35 +196,89 @@ fn task_title(title: String, done: bool) -> impl View {
 }
 ```
 
-## A reusable look
+## Why there is no margin
 
-A look that you use in several places is a plain function. It does the job of a CSS class or a styled component.
+The space between children belongs to the parent. You set it once with `.gap()`, and no child carries space around itself. A widget you wrote then fits in any layout without pushing its neighbours away by an amount that only it knows about.
 
-```rust,no_run
-# use rustyui::prelude::*;
-# fn main() {}
-fn panel<S: Style>(it: S) -> S {
-    let theme = THEME.get();
-    it.padding(16)
-        .radius(theme.radius)
-        .border(1, theme.border)
-        .shadow(Shadow::Small)
-}
+Where CSS uses a margin, do one of these:
 
-fn plan() -> impl View {
-    panel(column((text("Team plan"), button("Change"))))
-        .gap(8)
-        .padding(24) // the later call wins
-}
-```
+- To space siblings, set `.gap()` on their parent.
+- To give one group a different spacing, put the group in its own `column` or `row` with its own `.gap()`.
+- To keep a box away from the edge of its parent, set `.padding()` on the parent.
+- To push siblings to opposite ends, put a `spacer()` between them.
 
-The function takes anything that has style methods, so `panel` also works on a `pressable` or a `text`. `.align()`, `.justify()`, `.wrap()` and `.max_lines()` are not style methods. Set them outside the function.
+## CSS and Tailwind to RustyUI
+
+| CSS | Tailwind | RustyUI |
+|---|---|---|
+| `display: flex; flex-direction: column` | `flex flex-col` | `column(..)` |
+| `display: flex` | `flex` | `row(..)` |
+| `display: grid; grid-template-columns: repeat(3, 1fr)` | `grid grid-cols-3` | `grid(..).columns(3)` |
+| `gap: 8px` | `gap-2` | `.gap(8)` |
+| `padding: 16px` | `p-4` | `.padding(16)` |
+| `padding: 8px 16px` | `py-2 px-4` | `.padding_y(8).padding_x(16)` |
+| `padding-top`, `-right`, `-bottom`, `-left` | `pt-2`, `pr-2`, `pb-2`, `pl-2` | `.padding_top(8)`, `.padding_right(8)`, `.padding_bottom(8)`, `.padding_left(8)` |
+| `width`, `height` | `w-60`, `h-30` | `.width(240)`, `.height(120)`. Also `percent(50)` and `FULL` |
+| `min-width`, `max-width` | `min-w-48`, `max-w-xl` | `.min_width(200)`, `.max_width(600)` |
+| `min-height`, `max-height` | `min-h-24`, `max-h-96` | `.min_height(100)`, `.max_height(400)` |
+| `flex: 1` | `flex-1` | `.grow()` |
+| `flex-grow: 2` | `grow-2` | `.grow_by(2.)` |
+| `flex-shrink` | `shrink`, `shrink-0` | `.shrink(1.)`, `.shrink(0.)` |
+| `flex-basis` | `basis-1/2` | `.basis(percent(50))` |
+| `flex-wrap: wrap` | `flex-wrap` | `.wrap()` |
+| `align-items` | `items-start`, `items-center`, `items-end`, `items-stretch`, `items-baseline` | `.align(Align::Start)`, `Center`, `End`, `Stretch`, `Baseline` (a row only). `.center()` is short for `Center` |
+| `align-self` | `self-center` | `.align_self(Align::Center)` |
+| `justify-content` | `justify-start`, `justify-center`, `justify-end`, `justify-between`, `justify-around`, `justify-evenly` | `.justify(Justify::Start)`, `Center`, `End`, `Between`, `Around`, `Evenly` |
+| `margin` | `m-4` | None. Use `.gap()` on the parent. See above |
+| `margin-left: auto` in a flex row | `ml-auto` | `spacer()` before the child |
+| `aspect-ratio: 16 / 9` | `aspect-video` | `.aspect_ratio(16. / 9.)` |
+| `overflow: hidden` | `overflow-hidden` | `.overflow_hidden()`, `.overflow_x_hidden()`, `.overflow_y_hidden()` |
+| `overflow-y: auto`, `overflow-x: auto` | `overflow-y-auto` | `scroll(..)`, `scroll(..).horizontal()` |
+| `position: absolute; top: 8px; right: 8px` | `absolute top-2 right-2` | `.absolute().top(8).right(8)`. Also `.bottom()`, `.left()` and `.inset()` |
+| `z-index: 10` | `z-10` | `.z_index(10)`, up to 99 |
+| `grid-column: span 2` | `col-span-2` | `.column_span(2)`, `.column_span_full()` |
+| `grid-column-start: 2` | `col-start-2` | `.column_start(2)` |
+| `grid-row: span 2`, `grid-row-start: 2` | `row-span-2`, `row-start-2` | `.row_span(2)`, `.row_start(2)` |
+| `container-type: inline-size` with a `@container` query | `@container`, `@md:` | `container(\|size\| ..)` with `size.width` |
+| `background: linear-gradient(90deg, a, b)` | `bg-gradient-to-r from-a to-b` | `.background(linear_gradient(90, a, b))` |
+| `background` | `bg-white` | `.background(0xffffff)` |
+| `border: 1px solid #e4e4e7` | `border border-zinc-200` | `.border(1, 0xe4e4e7)` |
+| `border-style: dashed` | `border-dashed` | `.border_dashed()` |
+| `border-radius: 8px` | `rounded-lg` | `.radius(8)`, `.radius_full()` |
+| `box-shadow` | `shadow-sm`, `shadow-md`, `shadow-lg` | `.shadow(Shadow::Small)`, `Medium`, `Large` |
+| `opacity: 0.5` | `opacity-50` | `.opacity(0.5)` |
+| `cursor: pointer` | `cursor-pointer` | `.cursor(Cursor::Pointer)` |
+| `object-fit: cover` | `object-cover` | `.object_fit(Fit::Cover)` |
+| `color` | `text-zinc-700` | `.color(0x3f3f46)` |
+| `font-size: 20px` | `text-xl` | `.size(20)` |
+| `font-weight: 600` | `font-semibold` | `.weight(600)`. `.bold()` is 700 |
+| `font-style: italic` | `italic` | `.italic()` |
+| `text-decoration: underline`, `line-through` | `underline`, `line-through` | `.underline()`, `.strikethrough()` |
+| `text-align: center` | `text-center` | `.text_align(Align::Center)` |
+| `line-height: 1.5` | `leading-normal` | `.line_height(1.5)` |
+| `white-space: nowrap` | `whitespace-nowrap` | `.nowrap()` |
+| `text-overflow: ellipsis` | `truncate` | `.truncate()` |
+| `line-clamp: 2` | `line-clamp-2` | `.max_lines(2)` |
+| `font-family: Menlo` | `font-mono` | `.font("Menlo")` |
+| `:hover`, `:active` | `hover:`, `active:` | `.hover(\|it\| ..)`, `.active(\|it\| ..)`. See [States](/docs/styling-states) |
+| `:focus-visible` | `focus-visible:` | `.focus_visible(\|it\| ..)`, on controls |
+| `.group:hover .child` | `group`, `group-hover:` | `.group()`, `.group_hover(\|it\| ..)` |
+| `transition: all 150ms ease-out` | `transition duration-150 ease-out` | `.transition(motion(150).ease(Ease::Out))`. `.transition(150)` for the default ease. See [Motion](/docs/styling-motion) |
+| `transition-delay: 50ms` | `delay-50` | `.transition(motion(150).delay(50))` |
+| `@keyframes` with `animation` | `animate-[..]` | `.animate(keyframes(300).at(0, \|it\| ..).at(100, \|it\| ..))` |
+| `animation: pulse 2s infinite` | `animate-pulse` | `.animate(Keyframes::pulse())` |
+| `@media (prefers-reduced-motion: reduce)` | `motion-reduce:` | `app(..).reduce_motion(true)` |
+| A class or a component with styles | `@apply`, a component | `look()` and `.look(..)` |
+| `clsx({ done: isDone })` | A class that depends on a flag | `.style_if(is_done, \|it\| it.strikethrough())` |
+| `position: sticky`, `transform`, `filter`, `letter-spacing`, `radial-gradient` | `sticky`, `rotate-*`, `scale-*`, `blur-*`, `tracking-*`, `bg-radial` | Left out. GPUI 0.3.0 has no such thing |
 
 ## Limits
 
 - A later call wins. `.padding(16).padding_left(4)` leaves 4 on the left. `.padding_left(4).padding(16)` leaves 16, because `.padding()` sets the left side again.
-- A box has one border colour. The last border call sets it for every side.
-- `.max_height()` does not clip. What does not fit still shows. Use [`scroll`](/docs/widgets/layout) to scroll it.
+- Only `column`, `row`, `grid` and `text` show a different colour on each side of a border.
+- A rounded parent does not round the corners of its children. Give the child its own `.radius()`.
+- `.max_height()` does not clip. What does not fit still shows. Use `.overflow_hidden()` to clip, or [`scroll`](/docs/widgets/layout) to scroll it.
 - `.opacity()` is kept between 0 and 1, and `.weight()` between 100 and 900.
 - There is no justified text. `.text_align(Align::Stretch)` is the same as `Align::Start`.
 - A font that is not installed is replaced by another font.
+- `sticky`, `transform`, `filter`, `letter-spacing` and radial gradients are left out, because GPUI 0.3.0 has none of them.

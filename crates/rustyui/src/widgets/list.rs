@@ -9,7 +9,11 @@ use crate::{
     AnyView, IntoText, Style, View,
     mount::{Key, KeyMap, Spot, mount_fn},
     raw,
-    style::{StyleData, states::Stated},
+    style::{
+        StyleData,
+        motion::{Moves, Moving, Values},
+        states::{More, Stated},
+    },
     view::ItemKeys,
 };
 use gpui::{
@@ -113,7 +117,11 @@ impl View for List {
             let row_focus = keep_rows(&state, &known, &self.keys, cx);
             tab_to_hidden_rows(&state, &row_focus, window, cx);
 
-            let (frame, gap) = sized(self.style.base);
+            let (frame, mut gap) = sized(self.style.base);
+            let transition = states.as_ref().and_then(More::transition);
+            if let Some(moves) = transition.and_then(|it| it.moves) {
+                gap = moved_gap(&use_native(Rc::default), gap, &moves, window, cx);
+            }
 
             let view = window.current_view();
             let scrolled = state.clone();
@@ -196,6 +204,20 @@ fn sized(mut style: StyleRefinement) -> (Div, Option<DefiniteLength>) {
     let mut frame = div();
     *frame.style() = style;
     (frame.flex().flex_col(), gap)
+}
+
+/// The space between the rows now, on its way to `gap`.
+fn moved_gap(
+    moving: &RefCell<Moving>,
+    gap: Option<DefiniteLength>,
+    moves: &Moves,
+    window: &mut Window,
+    cx: &App,
+) -> Option<DefiniteLength> {
+    let mut target = Values::default();
+    target.style.gap.height = gap;
+    let (now, _) = moving.borrow_mut().step(moves, target, window, cx);
+    now.style.gap.height
 }
 
 /// A size that was set, or none.

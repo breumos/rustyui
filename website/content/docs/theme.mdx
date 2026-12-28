@@ -73,7 +73,27 @@ fn saved() -> impl View {
 }
 ```
 
-To reuse a look that reads the theme, write a [style function](/docs/styling).
+To reuse a look that reads the theme, make a [`Look`](/docs/styling#looks) in a function.
+
+## Your own colours
+
+The theme has a fixed list of fields. For a colour of your own, such as a brand colour, use `color_token(light, dark)`. It is like a CSS variable: one name, one value for a light theme and one for a dark theme. Declare it as a `static`.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+static BRAND: ColorToken = color_token(0x2563eb, 0x60a5fa);
+
+fn badge(label: &'static str) -> impl View {
+    text(label)
+        .color(BRAND)
+        .padding_x(8)
+        .radius_full()
+        .background(BRAND.get().alpha(0.12))
+}
+```
+
+Every colour method takes the token itself. `BRAND.get()` gives the `Color` for the theme that is on the screen, for when you need to change it, as `.alpha(0.12)` does here. A widget that reads a token is drawn again when the theme changes. A theme counts as dark when its `text` is lighter than its `background`.
 
 ## Fields
 

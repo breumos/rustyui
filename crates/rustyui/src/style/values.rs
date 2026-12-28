@@ -1,7 +1,7 @@
 //! The values that styling methods take: lengths, colours and backgrounds.
 
 use crate::{Read, THEME};
-use gpui::{DefiniteLength, Hsla, Pixels, Rgba, px, relative};
+use gpui::{DefiniteLength, Hsla, LinearColorStop, Pixels, Rgba, px, relative};
 use std::cell::Cell;
 
 /// A number, whole or not: `i32`, `f32` or `f64`.
@@ -231,17 +231,24 @@ impl From<ColorToken> for Color {
 
 /// What is behind the content of a box: any colour, or a [`linear_gradient`].
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Background(gpui::Background);
+pub struct Background(gpui::Background, Option<Ramp>);
+
+/// The parts of a gradient, which GPUI does not give back: its angle and its two stops.
+pub(crate) type Ramp = (f32, [LinearColorStop; 2]);
 
 impl Background {
     pub(crate) fn fill(self) -> gpui::Background {
         self.0
     }
+
+    pub(crate) fn ramp(self) -> Option<Ramp> {
+        self.1
+    }
 }
 
 impl<C: Into<Color>> From<C> for Background {
     fn from(color: C) -> Self {
-        Self(color.into().hsla().into())
+        Self(color.into().hsla().into(), None)
     }
 }
 
@@ -291,11 +298,11 @@ impl Gradient {
 impl From<Gradient> for Background {
     fn from(it: Gradient) -> Self {
         let stop = |color: Color, at: f32| gpui::linear_color_stop(color.hsla(), at / 100.);
-        Self(gpui::linear_gradient(
-            it.degrees,
-            stop(it.from, it.start),
-            stop(it.to, it.end),
-        ))
+        let stops = [stop(it.from, it.start), stop(it.to, it.end)];
+        Self(
+            gpui::linear_gradient(it.degrees, stops[0], stops[1]),
+            Some((it.degrees, stops)),
+        )
     }
 }
 

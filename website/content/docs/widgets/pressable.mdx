@@ -36,20 +36,13 @@ fn invoice_card(number: u32, due: String, #[prop] on_open: Callback) -> impl Vie
 | `.on_press(f)` | Runs `f` on a click, Enter or Space |
 | `.disabled(bool)` | Disabled, it ignores the mouse and the keyboard, Tab skips it and it fades |
 | `.hover(\|it\| ...)` | The look under the pointer |
-| `.pressed(\|it\| ...)` | The look while the mouse button is held down on it. It goes over the hover look |
+| `.active(\|it\| ...)`, `.pressed(\|it\| ...)` | The look while the mouse button is held down on it. It goes over the hover look. `.pressed()` is another name for `.active()` |
+| `.focus_visible(\|it\| ...)` | The look while the keyboard is on it. It replaces the built-in focus ring |
 | Style methods | The box itself takes the methods of [Styling](/docs/styling) |
 
-Inside `.hover()` and `.pressed()`, `it` is a `PressableStyle`. It has only these methods, so nothing can move under the pointer:
+Inside these closures, `it` is a `PressableStyle`, which is a [`Look`](/docs/styling#looks). It takes every style method, and only what you set changes. See [States](/docs/styling-states).
 
-| Method | What it does |
-|---|---|
-| `.background(color)` | The colour behind the box |
-| `.color(color)` | The colour of the text inside, except text that has its own colour |
-| `.border_color(color)` | The colour of the border, where the box has one |
-| `.shadow(shadow)` | A shadow under the box |
-| `.opacity(amount)` | How solid the box is, from 0 to 1 |
-
-Any other method there does not compile. To reuse a hover look, write it as a function from `PressableStyle` to `PressableStyle`.
+To reuse a hover look, write it as a function from `PressableStyle` to `PressableStyle`.
 
 ## The default look
 

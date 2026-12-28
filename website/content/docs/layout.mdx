@@ -41,6 +41,9 @@ As in CSS, a layout starts its children at the beginning along, and stretches th
 | `End` | Right of a column, bottom of a row | Together at the end |
 | `Stretch` | From side to side. This is the default | Not a `Justify` value |
 | `Between` | Not an `Align` value | First and last at the ends, free space shared between |
+| `Around` | Not an `Align` value | Free space shared between, with half of it at each end |
+| `Evenly` | Not an `Align` value | Free space shared equally, also at the ends |
+| `Baseline` | Along the first line of text. Rows only | Not a `Justify` value |
 
 `.justify()` shows only where the layout is larger than its children.
 
@@ -62,6 +65,8 @@ Without a size, a box is as big as its content needs, plus the stretch across. Y
 - `.width()` and `.height()` fix a size. The parent does not shrink it.
 - `.min_width()`, `.max_width()`, `.min_height()` and `.max_height()` set bounds.
 - `.grow()` takes the free space of the parent, as `flex: 1` does. Boxes that grow side by side share the space.
+
+[Layout styles](/docs/styling-layout) lists the rest: `.grow_by()`, `.shrink()`, `.basis()`, `.align_self()`, `.aspect_ratio()`, `grid`, `.absolute()`, `.z_index()` and `container`.
 
 ```rust,no_run
 # use rustyui::prelude::*;

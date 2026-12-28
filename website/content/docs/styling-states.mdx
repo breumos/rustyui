@@ -1,0 +1,96 @@
+---
+title: States
+description: Change a style while the pointer is over a widget, while it is pressed or while it has the keyboard, and let a parent drive its children.
+---
+
+A state style is a method that takes a closure. The closure gets an empty `Look` and sets what changes. Only what the look sets changes, and the widget keeps its other values.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn tile(title: &'static str) -> impl View {
+    column(text(title).bold())
+        .padding(16)
+        .border(1, 0xe4e4e7)
+        .radius(8)
+        .cursor(Cursor::Pointer)
+        .hover(|it| it.border_color(0x2563eb).shadow(Shadow::Medium))
+        .active(|it| it.opacity(0.8))
+}
+```
+
+Tailwind writes `hover:border-blue-600`. Here the hover is a closure, so it has the same methods as the widget.
+
+## Hover and active
+
+| Method | Applies |
+|---|---|
+| `.hover(\|it\| ..)` | While the pointer is over the widget |
+| `.active(\|it\| ..)` | While the mouse button is down on it |
+
+They work on every widget that has style methods. A layer in front, such as a dialog, keeps the pointer from what is under it, so nothing under a dialog shows a hover.
+
+Inside a look you can use `.border_color(color)`. It sets the colour of every side and keeps the width the widget has. `.border(width, color)` is for a look that changes the width.
+
+## Groups
+
+`.group()` makes a widget a group. A child of the group reacts to the pointer over the group, not over itself. This is Tailwind's `group` and `group-hover:`.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn row_item(name: &'static str) -> impl View {
+    row((
+        text(name).grow(),
+        text("Open").group_hover(|it| it.color(0x2563eb).underline()),
+    ))
+    .padding(12)
+    .cursor(Cursor::Pointer)
+    .hover(|it| it.background(0xf4f4f5))
+    .group()
+}
+```
+
+| Method | Applies |
+|---|---|
+| `.group()` | Marks the widget as a group |
+| `.group_hover(\|it\| ..)` | While the pointer is over the nearest group |
+| `.group_active(\|it\| ..)` | While the mouse button is down on the nearest group |
+
+The nearest group counts. Without a group around it, `.group_hover()` never shows.
+
+## Which one wins
+
+When several apply at once, the later one wins, in this order:
+
+1. `.group_hover()`
+2. `.hover()`
+3. `.group_active()`
+4. `.active()`
+
+So a button that is pressed shows its `.active()` values over its `.hover()` values. Only the values a look sets compete. If `.hover()` sets the background and `.active()` sets the opacity, a pressed widget has both.
+
+## Controls
+
+`button`, `icon_button`, `link` and `pressable` have `.hover()`, `.active()` and `.focus_visible()`. A `pressable` also has `.pressed()`, which is the same as `.active()`. A disabled control takes none of them.
+
+`.focus_visible(|it| ..)` applies while the control has the keyboard focus from Tab or the arrow keys, and not after a click. It replaces the built-in focus ring, so give it something that shows, such as a border.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn save() -> impl View {
+    button("Save")
+        .primary()
+        .hover(|it| it.opacity(0.9))
+        .active(|it| it.opacity(0.7))
+        .focus_visible(|it| it.border(2, 0x1d4ed8))
+}
+```
+
+`pressable` has all the style methods of a box. See [pressable](/docs/widgets/pressable).
+
+## Limits
+
+- `.focus_visible()` is only on controls: `button`, `icon_button`, `link` and `pressable`.
+- The state methods change style values. They do not run code. For that, use [`.on_press()`](/docs/widgets/button) or an [effect](/docs/effects-and-data).

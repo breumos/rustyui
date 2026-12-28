@@ -599,13 +599,7 @@ impl Element for Letters {
         let mut frame = gpui::Style::default();
         let mut looks = Looks::default();
         if let Some(own) = &self.style {
-            looks = Looks::of(
-                &own.base,
-                own.rare().map(|it| &it.states),
-                id,
-                false,
-                window,
-            );
+            looks = Looks::of(&own.base, own.rare(), id, window, cx);
             let own = looks.style(&own.base);
             style.refine(&own.text);
             frame = resolved(own, self.spot);
@@ -678,7 +672,7 @@ impl Element for Letters {
                 looks.follow(pointed, window, cx);
                 let applied = looks.style(&style.base);
                 paint_in(
-                    style,
+                    looks.boxes(style.rare()),
                     applied,
                     bounds,
                     pointed.hitbox(),

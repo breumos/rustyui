@@ -1,0 +1,176 @@
+---
+title: Motion
+description: Move a value to its new place instead of switching at once, run keyframes, and turn motion off.
+---
+
+A change of style is there at once. `.transition(..)` makes the value move to its new place instead. `.animate(..)` runs a set of looks by itself, once or without an end.
+
+## Transition
+
+Put `.transition(milliseconds)` on a widget. From then on, each value of the widget that changes moves to the new one in that time.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn tile(title: &'static str) -> impl View {
+    column(text(title).bold())
+        .padding(16)
+        .border(1, 0xe4e4e7)
+        .radius(8)
+        .hover(|it| it.border_color(0x2563eb).background(0xf4f4f5))
+        .transition(150)
+}
+```
+
+This is CSS `transition: all 150ms`. There is no list of properties: every value that can move does. The change can come from the pointer, a press, the keyboard, a [group](/docs/styling-states#groups), or from your own state:
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn meter(done: i32) -> impl View {
+    column(())
+        .height(8)
+        .width(done * 3)
+        .radius(4)
+        .background(0x2563eb)
+        .transition(motion(300).ease(Ease::Out))
+}
+```
+
+- A change on the way starts from what shows then, not from the old end.
+- A widget that appears is there at once. Use [`.animate()`](#keyframes) to bring it in.
+- `.transition()` is for the widget itself. Inside `.hover(|it| ..)` it does nothing.
+- It works on every widget that has [style methods](/docs/styling#what-you-can-style).
+
+### Ease and delay
+
+`.transition()` returns the widget, so there is no `.ease()` after it. The ease and the delay go inside the value, which is made with `motion(milliseconds)`:
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn save() -> impl View {
+    text("Save")
+        .hover(|it| it.color(0x1d4ed8))
+        .transition(motion(150).ease(Ease::Out).delay(50))
+}
+```
+
+`.transition(150)` is the same as `.transition(motion(150))`.
+
+| `Ease` | How it goes | CSS | Tailwind |
+|---|---|---|---|
+| `Ease::InOut` | Starts and ends slowly. The default | `ease-in-out` | `ease-in-out` |
+| `Ease::In` | Starts slowly | `ease-in` | `ease-in` |
+| `Ease::Out` | Ends slowly | `ease-out` | `ease-out` |
+| `Ease::Linear` | The same speed all the way | `linear` | `ease-linear` |
+| `Ease::Bezier(a, b, c, d)` | The curve of `cubic-bezier(a, b, c, d)`. `a` and `c` are kept between 0 and 1. A `b` or `d` outside of that goes past the end and comes back | `cubic-bezier(..)` | `ease-[cubic-bezier(..)]` |
+
+`.delay(50)` waits 50 milliseconds before it starts.
+
+## What moves
+
+These move:
+
+- Colours: the background, the text, the border and each side of it.
+- One `linear_gradient` to another one.
+- `.opacity()`.
+- Lengths in pixels: `width`, `height`, `min_*`, `max_*`, `basis`, `padding`, `gap`, offsets such as `.top()`, border width, `radius` and the text `.size()`.
+- Shadows, when there are as many before as after.
+
+These switch at once:
+
+- A size that is `AUTO`, a `percent(..)` or a `rem(..)`, before or after the change.
+- A gradient that becomes a colour, or a colour that becomes a gradient.
+- A shadow that becomes a list of another length, or one that is `.inset()` when the other is not.
+- Everything else: `.weight()`, `.text_align()`, `.grow()`, `.z_index()`, `.cursor()`, `.underline()` and the like.
+
+A value that is not set counts as 0 (padding, border width, gap), as 1 (opacity), as no shadow and as see-through (colours). So a hover that adds a background moves from see-through, and a hover that adds a first shadow does not move. To move a shadow in, give the widget one that you cannot see: `Shadow::new(0, 4, 12, rgba(0x00000000))`.
+
+A text with no colour or size of its own goes along when the colour or size around it moves.
+
+## Keyframes
+
+`keyframes(milliseconds)` lists looks to go through. `.at(percent, |it| ..)` says how the widget looks when that part of the time is over. Between two of them each value moves from one to the other. Where no keyframe sets a value at 0 or at 100, it is the value of the widget itself.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn arrive() -> impl View {
+    let arrive = keyframes(300)
+        .ease(Ease::Out)
+        .at(0, |it| it.opacity(0.).padding_top(16))
+        .at(100, |it| it.opacity(1.).padding_top(0));
+    column(text("Saved")).animate(arrive)
+}
+```
+
+It starts when the widget appears. It starts again when the time or the percentages change, and not when only a value in them changes. What the keyframes set goes over all other looks of the widget. At the end the widget stays as the keyframe at 100 leaves it. A value that only an earlier keyframe sets goes back to that of the widget.
+
+| Method | Does |
+|---|---|
+| `.at(percent, \|it\| ..)` | The look at that part of the time, from 0 to 100 |
+| `.ease(Ease)` | How the speed changes between one keyframe and the next. `Ease::InOut` without it |
+| `.delay(ms)` | Waits before it starts, with the look of the start |
+| `.times(n)` | Goes through them `n` times, and at least once. The default is once |
+| `.repeat()` | Starts again each time it ends, without an end |
+| `.alternate()` | Every second time it goes backwards |
+
+The same values move as in a transition.
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn recording() -> impl View {
+    let blink = keyframes(1000)
+        .at(0, |it| it.opacity(0.))
+        .at(100, |it| it.opacity(1.));
+    text("Recording").animate(blink.alternate().repeat())
+}
+```
+
+### Ready ones
+
+| Keyframes | Does | Tailwind |
+|---|---|---|
+| `Keyframes::pulse()` | Fades between solid and half solid, without an end. For what is still loading | `animate-pulse` |
+| `Keyframes::fade_in()` | Fades in from unseen in 200 milliseconds, once | |
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn main() {}
+fn loading() -> impl View {
+    column((
+        row(()).width(120).height(16).radius(4).background(0xe4e4e7).animate(Keyframes::pulse()),
+        text("Saved").animate(Keyframes::fade_in()),
+    ))
+    .gap(8)
+}
+```
+
+## Reduce motion
+
+Some people get ill from motion or are distracted by it. `reduce_motion(true)` stops it:
+
+```rust,no_run
+use rustyui::prelude::*;
+
+fn main() {
+    app("Todos").reduce_motion(true).run(|| text("Hi"));
+}
+```
+
+- A change of a transition is there at once.
+- Keyframes that end are at their end.
+- Keyframes without an end, such as `Keyframes::pulse()`, stand still with the look of the widget itself.
+- A [`spinner`](/docs/widgets/media#spinner) stands still.
+
+RustyUI does not read the setting of the system. Pass it yourself, or offer a switch in your settings.
+
+## What it costs
+
+While something moves, the window is drawn again for each frame, and each drawing builds the widgets on screen again. An app with nothing that moves asks for no frames. Keyframes without an end, such as `pulse`, keep it drawing as long as they are on screen.
+
+## Test it
+
+In a test, `advance(duration)` lets the time pass and draws once where the motion is then. See [Testing](/docs/testing).

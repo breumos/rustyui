@@ -1,8 +1,9 @@
 # RustyUI API
 
-Status: final design, built in `0.1.0-alpha.3`. [Styling](#styling), [control sizes](#control-sizes),
-[`pressable`](#pressable-a-box-you-can-press) and the full [theme](#theme) are new in it. Exact widget signatures:
-`docs/architecture/interface-contract.md`.
+Status: final design, built in `0.1.0-alpha.4`. [Styling](#styling) is new in it: values, looks, grid,
+container, position and states. [Control sizes](#control-sizes),
+[`pressable`](#pressable-a-box-you-can-press) and the full [theme](#theme) came in `0.1.0-alpha.3`. Exact widget
+signatures: `docs/architecture/interface-contract.md`.
 
 For developers who know TypeScript and a component library such as React, and who are new to Rust or GPUI.
 
@@ -234,10 +235,10 @@ Hooks may be called inside an `if`. In a loop, make each item its own widget ins
 
 ## Styling
 
-A style is a method call. It works on `column`, `row`, `stack`, `scroll`, `list`, `text`, headings, images and
-[`pressable`](#pressable-a-box-you-can-press).
-Numbers are pixels and colours are `0xRRGGBB`. A colour method also takes a `Color`, such as one from the theme.
-An `icon` is the exception: it has only `.size()` and `.color()`.
+A style is a method call, and a style is plain data. It works on `column`, `row`, `stack`, `scroll`, `list`, `text`,
+headings, images, [`pressable`](#pressable-a-box-you-can-press), `grid` and `container`. A button, link or
+icon button takes its look from the theme and has only a few methods of its own. An `icon` has `.size()` and `.color()`.
+The names sound like Tailwind, but they are full words, so `.padding(16)` and not `p-4`.
 
 ```rust
 fn invoice(paid: bool) -> impl View {
@@ -257,70 +258,162 @@ fn invoice(paid: bool) -> impl View {
 }
 ```
 
-### CSS to RustyUI
+### Values
 
-| CSS | RustyUI |
+| Value | How you write it |
 |---|---|
-| `display: flex; flex-direction: column` or `row` | `column(...)`, `row(...)` |
-| `gap: 8px` | `.gap(8)` |
-| `padding: 16px` | `.padding(16)` |
-| `padding: 8px 16px` | `.padding_y(8).padding_x(16)` |
-| `padding-top`, `-bottom`, `-left`, `-right` | `.padding_top(8)`, `.padding_bottom(8)`, `.padding_left(8)`, `.padding_right(8)` |
-| `margin` | None. Use `.gap()` on the parent |
-| `width`, `height` | `.width(240)`, `.height(120)`. The parent does not shrink them |
-| `min-width`, `max-width` | `.min_width(200)`, `.max_width(600)` |
-| `min-height`, `max-height` | `.min_height(100)`, `.max_height(400)` |
-| `flex: 1` | `.grow()` |
-| `border: 1px solid #e4e4e7` | `.border(1, 0xe4e4e7)` |
-| `border-top`, `-bottom`, `-left`, `-right` | `.border_top(1, color)`, `.border_bottom(1, color)`, `.border_left(1, color)`, `.border_right(1, color)` |
-| `border-radius: 8px` | `.radius(8)` |
-| `box-shadow` | `.shadow(Shadow::Small)`, `Shadow::Medium` or `Shadow::Large` |
-| `opacity: 0.5` | `.opacity(0.5)` |
-| `background` | `.background(0xffffff)` |
-| `color` | `.color(0x333333)` |
-| `align-items` | `.align(Align::Start)`, `Center`, `End`, `Stretch`. `.center()` is short for `Center` |
-| `justify-content` | `.justify(Justify::Start)`, `Center`, `End`, `Between` |
-| `flex-wrap: wrap` | `.wrap()` |
-| `font-size: 20px` | `.size(20)` |
-| `font-weight: 600` | `.weight(600)`. `.bold()` is 700 |
-| `font-style: italic` | `.italic()` |
-| `text-decoration: underline`, `line-through` | `.underline()`, `.strikethrough()` |
-| `line-clamp: 2` | `.max_lines(2)`, on text and headings |
-| `text-align: center` | `.text_align(Align::Center)` |
-| `font-family: Menlo` | `.font("Menlo")` |
-| `clsx({ done: isDone })` | `.style_if(is_done, \|it\| it.strikethrough())` |
+| A length | A number is pixels: `.padding(16)`. Also `percent(50)`, `FULL` (100%), `rem(1.5)` and `AUTO` |
+| A colour | `0xRRGGBB`, `rgba(0xRRGGBBAA)`, `Color::new(..)`, `color.alpha(0.5)`, `TRANSPARENT`, `BLACK`, `WHITE`, or a field of the theme |
+| A background | Any colour, or `linear_gradient(90, from, to)`, with `.stops(10, 90)` to move the colour stops (percent). The angle is in degrees as in CSS: 0 is up, 90 is right, 180 is down |
+| A colour for each theme | `static BRAND: ColorToken = color_token(0x2563eb, 0x60a5fa);`. `BRAND.get()` is the colour of the current theme, and a colour method takes the token itself |
 
-### Align and justify
-
-`align`, `justify` and `wrap` are on `column` and `row`. `justify` places children along the layout: top to
-bottom in a column, left to right in a row. `align` places them across it.
-
-| Value | `align`, across | `justify`, along |
-|---|---|---|
-| `Start` | Left of a column, top of a row | Together at the start. This is the default |
-| `Center` | In the middle | Together in the middle |
-| `End` | Right of a column, bottom of a row | Together at the end |
-| `Stretch` | From side to side. This is the default | Not a `Justify` value |
-| `Between` | Not an `Align` value | First and last at the ends, free space shared between |
-
-`justify` shows only where the layout is larger than its children.
+`AUTO` works for sizes, offsets and `basis`. Borders, corners and the text size take no percent.
 
 ```rust
-fn toolbar() -> impl View {
-    row((text("Files"), button("New"), button("Delete").danger()))
-        .gap(8)
-        .align(Align::Center)
-        .justify(Justify::End)
-}
+static BRAND: ColorToken = color_token(0x2563eb, 0x60a5fa);
 
-fn tags(names: Vec<String>) -> impl View {
-    row(each(names, |name| name.clone(), |name| text(name).padding_x(8)))
-        .gap(8)
-        .wrap()
+fn banner() -> impl View {
+    column(text("New").bold().color(WHITE))
+        .padding(16)
+        .width(percent(50))
+        .background(linear_gradient(90, 0x2563eb, 0x7c3aed))
+        .border(1, BRAND)
 }
 ```
 
-### Text styles
+### Looks
+
+A `Look` is a style without a widget. `look()` makes an empty one, you set values on it as on a widget, and
+`.look(..)` gives it to any widget. It replaces a CSS class or a styled component. A later call wins, so the look
+comes first and the exceptions after it.
+
+```rust
+fn card() -> Look {
+    let theme = THEME.get();
+    look()
+        .padding(16)
+        .radius(theme.radius)
+        .border(1, theme.border)
+        .shadow(Shadow::Small)
+}
+
+fn plan() -> impl View {
+    column((text("Team plan"), button("Change")))
+        .look(card())
+        .gap(8)
+        .padding(24) // the later call wins
+}
+```
+
+`.style_if(condition, |it| ..)` applies a style only when the condition holds. A function
+`fn panel<S: Style>(it: S) -> S` also works and takes anything with style methods.
+
+### Layout
+
+| Method | Does |
+|---|---|
+| `.gap(n)` | Space between children. There is no margin |
+| `.padding(n)`, `.padding_x`, `.padding_y`, `.padding_top`, `.padding_bottom`, `.padding_left`, `.padding_right` | Space inside |
+| `.width`, `.height`, `.min_width`, `.max_width`, `.min_height`, `.max_height` | Size. `max_*` does not clip |
+| `.grow()`, `.grow_by(n)`, `.shrink(n)`, `.basis(len)` | Share of the free space, as `flex-grow`, `flex-shrink` and `flex-basis` |
+| `.align(Align)`, `.justify(Justify)`, `.wrap()`, `.center()` | On `column` and `row`: place children across and along, and break lines |
+| `.align_self(Align)` | Where this box stands across its parent |
+| `.aspect_ratio(16. / 9.)` | Width over height, where one is known |
+| `.overflow_hidden()`, `.overflow_x_hidden()`, `.overflow_y_hidden()` | Clip what is outside the box |
+| `.absolute()` with `.top`, `.right`, `.bottom`, `.left`, `.inset` | Take the box out of the layout and put it against its parent |
+| `.z_index(n)` | Draw above lower indexes. The most is 99. Dialogs, menus and toasts stay above every index |
+
+`Align` is `Start`, `Center`, `End`, `Stretch` and `Baseline` (in a row only). `Justify` is `Start`, `Center`, `End`,
+`Between`, `Around` and `Evenly`. `justify` shows only where the layout is larger than its children.
+
+```rust
+fn photo() -> impl View {
+    stack((
+        image("photo.png", "A photo").width(240).height(160).object_fit(Fit::Cover),
+        text("New").padding_x(8).background(BLACK.alpha(0.6)).color(WHITE)
+            .absolute().top(8).right(8).z_index(1),
+    ))
+    .overflow_hidden()
+    .radius(8)
+}
+```
+
+### Grid
+
+`grid(children)` has equal columns and fills them from left to right, then the next row. The default is one column.
+`.columns(n)` sets the count, and `.rows(n)` shares the height of the grid, so the grid needs a `height`. A child
+takes more room with `column_span(n)`, `column_span_full()`, `row_span(n)`, and starts at a place with
+`column_start(n)` and `row_start(n)`. These count from 1, and a negative number counts from the end.
+
+```rust
+fn gallery(names: Vec<String>) -> impl View {
+    grid((
+        heading3("Photos").column_span_full(),
+        each(names, |name| name.clone(), |name| text(name).padding(8).border(1, 0xe4e4e7)),
+    ))
+    .columns(3)
+    .gap(8)
+}
+```
+
+### Container
+
+`container(|size| view)` builds its content by the room it gets, so a screen can show another layout when it is
+narrow. `size.width` and `size.height` are in pixels. It fills its parent, and its content cannot make it larger or
+smaller: set a `width` or `height` on it to size it otherwise. State inside it is kept while the room changes. Its
+content is built inside its padding and border. Give a `grid` in it `.width(FULL)`, or its columns follow the widest
+child.
+
+```rust
+fn tiles(names: Vec<String>) -> impl View {
+    container(move |size| {
+        let columns = if size.width < 480. { 1 } else { 3 };
+        grid(each(names.clone(), |name| name.clone(), |name| text(name)))
+            .columns(columns)
+            .width(FULL)
+            .gap(8)
+    })
+}
+```
+
+### Boxes
+
+| Method | Does |
+|---|---|
+| `.background(color or gradient)` | Fills the box |
+| `.border(width, color)`, `.border_top`, `.border_right`, `.border_bottom`, `.border_left` | A line inside the box. `.border_dashed()` makes it dashed |
+| `.radius(n)`, `.radius_top`, `.radius_bottom`, `.radius_left`, `.radius_right`, `.radius_top_left`, `.radius_top_right`, `.radius_bottom_left`, `.radius_bottom_right`, `.radius_full()` | Round the corners |
+| `.shadow(shadow)` | `Shadow::Small`, `Medium`, `Large`, `Shadow::new(x, y, blur, color)` with `.spread(n)` and `.inset()`, or an array of shadows |
+| `.opacity(0.5)` | How solid the box and its content are |
+| `.cursor(Cursor::Pointer)` | The mouse cursor: `Default`, `Pointer`, `Text`, `Grab`, `Grabbing`, `NotAllowed`, `Crosshair`, `ResizeX`, `ResizeY` |
+
+An image also has `.object_fit(Fit::Cover)`. `Fit` is `Cover`, `Contain`, `Fill` (the default), `ScaleDown` or `None`. A side of a box can have its own colour on `column`, `row`, `grid` and
+`text`. On other widgets the first colour set is used for all sides, and a plain `.border()` resets the sides.
+
+```rust
+fn note() -> impl View {
+    column(text("Heads up"))
+        .padding(12)
+        .border_left(4, 0xf59e0b)
+        .border_bottom(1, 0xe4e4e7)
+        .radius_right(8)
+        .shadow([Shadow::new(0, 1, 2, rgba(0x00000020)), Shadow::new(0, 8, 24, rgba(0x00000030))])
+}
+```
+
+### Text
+
+| Method | Does |
+|---|---|
+| `.color(c)`, `.size(n)`, `.font("Menlo")` | Colour, size and family |
+| `.bold()`, `.weight(100..=900)`, `.italic()`, `.underline()`, `.strikethrough()` | Weight and decoration |
+| `.text_align(Align)` | `Start`, `Center` or `End` |
+| `.line_height(1.5)` | Times the text size |
+| `.nowrap()`, `.truncate()` | One line, and one line that ends in an ellipsis |
+| `.max_lines(n)` | On text and headings: break at `n` lines and end in an ellipsis |
+
+A text style on a layout applies to the text inside it. A style on the text itself wins. A cut-off text keeps all of
+it in the accessibility tree.
 
 ```rust
 fn release_note(summary: String) -> impl View {
@@ -328,58 +421,112 @@ fn release_note(summary: String) -> impl View {
         heading2("Release notes").weight(600),
         text("Beta").italic().underline(),
         text(summary).max_lines(2),
-        text("$120.00").strikethrough(),
         text("cargo run").font("Menlo").text_align(Align::Center),
+        text("A very long file name that does not fit.rs").truncate(),
     ))
     .gap(4)
     .color(0x333333)
 }
 ```
 
-A text style on a layout applies to the text inside it. A style on the text itself wins. A text that is longer
-than `max_lines` ends in an ellipsis, and the accessibility tree keeps all of it.
+### States
 
-### A style on a condition
+`.hover(..)` and `.active(..)` take a closure that gets an empty `Look` and sets what changes. Only what the look
+sets changes, and the widget keeps its other values. `.active` is while the mouse button is down.
+`.group()` makes a widget a group, and `.group_hover(..)` and `.group_active(..)` on what is inside it follow the
+pointer over the group. The nearest group counts. Where several apply at once, the later wins: `group_hover`,
+`hover`, `group_active`, `active`.
 
-`style_if` applies a style only when the condition holds.
+`button`, `icon_button`, `link` and `pressable` have `.hover`, `.active` (on `pressable` also `.pressed`) and
+`.focus_visible`, which replaces the built-in focus ring. A disabled control takes none of them.
 
 ```rust
-fn task_title(title: String, done: bool) -> impl View {
-    text(title).style_if(done, |it| it.strikethrough().opacity(0.6))
+fn tile(title: &'static str) -> impl View {
+    column((
+        text(title).bold(),
+        text("Open").group_hover(|it| it.color(0x2563eb).underline()),
+    ))
+    .padding(16)
+    .border(1, 0xe4e4e7)
+    .radius(8)
+    .cursor(Cursor::Pointer)
+    .hover(|it| it.border_color(0x2563eb).shadow(Shadow::Medium))
+    .active(|it| it.opacity(0.8))
+    .group()
 }
 ```
 
-### A reusable look
+### Motion
 
-A look used in several places is a plain function. It replaces a CSS class or a styled component.
+`.transition(150)` moves each value that changes to its new place in 150 milliseconds, instead of switching at once.
+That is also so when the change comes from `hover`, `active`, `focus_visible` or a group. A change on the way
+starts from what shows then. A widget that appears is there at once. `.transition(..)` returns the widget, so the
+ease and the delay go inside the value: `.transition(motion(150).ease(Ease::Out).delay(50))`. It does nothing
+inside a `hover` look.
+
+`Ease` is `In`, `Out`, `InOut` (the default), `Linear` and `Bezier(a, b, c, d)`, the curve of `cubic-bezier`.
+`a` and `c` are kept between 0 and 1. A `b` or `d` outside of that goes past the end and comes back.
+
+`.animate(keyframes(ms))` goes through looks by itself. `.at(percent, |it| ..)` sets the look at that part of the
+time, from 0 to 100. Where no keyframe sets a value at 0 or at 100, it is the value of the widget itself. `.ease()`
+and `.delay()` work as in `motion`. `.times(n)` goes through them `n` times (at least once), `.repeat()` has no end,
+and `.alternate()` goes backwards every second time. They start when the widget appears, and again when their time
+or percentages change. They go over all other looks. At the end the widget keeps what the 100 keyframe sets, and
+the rest goes back to the look of the widget. `Keyframes::pulse()` and `Keyframes::fade_in()` are ready ones.
+
+These move: colours, a gradient to another gradient, opacity, lengths in pixels (sizes, `basis`, padding, gap,
+offsets, border widths, radii, text size) and shadows when there are as many before as after. All the rest
+switches at once, such as `AUTO`, `percent(..)` and `rem(..)`.
+
+`app(..).reduce_motion(true)` stops all of it. Transitions switch at once, keyframes with an end jump to their end,
+and endless ones stand still with the look of the widget. A running animation draws the window again on each frame.
+An app with nothing that moves asks for none. In a test, `advance(duration)` draws once where the motion is then.
 
 ```rust
-fn panel<S: Style>(it: S) -> S {
-    let theme = THEME.get();
-    it.padding(16)
-        .radius(theme.radius)
-        .border(1, theme.border)
-        .shadow(Shadow::Small)
-}
-
-fn plan() -> impl View {
-    panel(column((text("Team plan"), button("Change"))))
-        .gap(8)
-        .padding(24) // the later call wins
+fn tile(title: &'static str) -> impl View {
+    column((
+        row(()).width(120).height(12).radius(4).background(0xe4e4e7).animate(Keyframes::pulse()),
+        text(title).bold(),
+    ))
+    .padding(16)
+    .border(1, 0xe4e4e7)
+    .hover(|it| it.border_color(0x2563eb))
+    .transition(motion(150).ease(Ease::Out))
+    .animate(keyframes(300).at(0, |it| it.opacity(0.)))
 }
 ```
 
-`max_lines`, `align`, `justify` and `wrap` are not `Style` methods, so set them outside such a function.
+### CSS to RustyUI
+
+The docs site has the full table, with the Tailwind names. The short form:
+
+| CSS | RustyUI |
+|---|---|
+| `display: flex`, `flex-direction` | `column(..)`, `row(..)` |
+| `display: grid; grid-template-columns: repeat(3, 1fr)` | `grid(..).columns(3)` |
+| `position: absolute; top: 8px` | `.absolute().top(8)` |
+| `z-index` | `.z_index(n)`, up to 99 |
+| `margin` | None. Use `.gap()` on the parent |
+| `:hover`, `:active`, `group-hover:` | `.hover(..)`, `.active(..)`, `.group()` and `.group_hover(..)` |
+| `transition: all 150ms ease-out` | `.transition(motion(150).ease(Ease::Out))` |
+| `@keyframes`, `animation` | `.animate(keyframes(300).at(0, \|it\| ..))`, `Keyframes::pulse()` |
+| `prefers-reduced-motion` | `app(..).reduce_motion(true)` |
+| `text-overflow: ellipsis` | `.truncate()` |
+| `clsx({ done: isDone })` | `.style_if(is_done, \|it\| it.strikethrough())` |
 
 ### Limits
 
 - A later call wins. `.padding(16).padding_left(4)` leaves 4 on the left. `.padding_left(4).padding(16)` leaves 16,
   because `padding` sets the left side again.
-- A box has one border colour. The last border call sets it for every side.
-- There is no margin. Use `gap`.
-- `align`, `justify`, `wrap`, `center` and `gap` do nothing on `stack`. `scroll` and `list` do not have
-  `align`, `justify` or `wrap`.
-- `max_height` does not clip. What does not fit still shows. Use `scroll` to scroll it.
+- Grid columns are equal. There are no tracks of a fixed width.
+- `z_index` goes up to 99, and a higher number counts as 99.
+- A side colour is kept only on `column`, `row`, `grid` and `text`.
+- The content of a `container` cannot size it.
+- Left out, because GPUI 0.3.0 has no such thing: sticky, transform, filter, letter spacing and radial gradients.
+  A rounded parent does not round the corners of its children, so give the child its own `radius`.
+- `align`, `justify`, `wrap`, `center` and `gap` do nothing on `stack`. `scroll` and `list` do not have `align`,
+  `justify` or `wrap`.
+- `max_height` does not clip. Use `overflow_hidden()` to clip, or `scroll` to scroll.
 - In a row without enough room, a text can break inside a word. Give the row more room, or use `wrap`.
 - Inside `tooltip`, `grow` reaches the row only from a control written directly in it.
 - A box with a `shadow` and no `background` lets the shadow show through it.
@@ -616,10 +763,11 @@ fn main() {
 
 ## How it works underneath
 
-- Values live in RustyUI's own store on the main thread. GPUI is told when to redraw. Today it then draws the whole window again.
+- Values live in RustyUI's own store on the main thread. GPUI is told when to redraw.
   This is why reads and writes need no context argument, and it limits a process to one app per thread.
-- Each widget is one GPUI entity, the boundary GPUI plans to cache automatically.
-- `column`, `row` and `each` give every child an identity, so state follows a list item by its key.
+- A widget written with `#[widget]` is one GPUI entity. A `column`, `row` or `grid` is one element, drawn by `frame.rs`.
+- `column`, `row` and `each` give every child an identity, a number made from its place and key, so state follows
+  a list item by its key.
 - All writes in one event are applied together before the next frame.
 
 When GPUI starts to cache entities or skip parents, RustyUI must mark a widget as changed whenever its
@@ -640,8 +788,8 @@ props change. That stays inside the framework, and app code does not change.
 | Part | State |
 |---|---|
 | Everything on this page not listed below | In the alpha, with tests |
-| Slider, date picker, table, menu, grid, combobox | After the alpha |
-| Navigation, animation, keyboard shortcuts | Not designed |
+| Slider, date picker, table, menu, combobox | After the alpha |
+| Navigation, keyboard shortcuts | Not designed |
 | Images from the web | After the alpha. `image` takes a file path |
 | macOS and Windows | Built and tested by CI. No one has used a window there yet |
 | Web and mobile | Not tested |

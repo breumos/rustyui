@@ -9,7 +9,7 @@ use gpui::{
 use std::borrow::Cow;
 
 /// What the look of a box has besides the values of GPUI.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct More {
     /// The colour of the sides that differ from the border colour: top, right, bottom, left.
     pub(crate) sides: [Option<Hsla>; 4],
@@ -163,7 +163,7 @@ pub trait BoxStyle: Style {
     /// ```
     /// # use rustyui::prelude::*;
     /// column(()).shadow(Shadow::Medium);
-    /// column(()).shadow([Shadow::new(0, 1, 2, 0x00000020), Shadow::new(0, 8, 24, 0x00000030)]);
+    /// column(()).shadow([Shadow::new(0, 1, 2, rgba(0x00000020)), Shadow::new(0, 8, 24, rgba(0x00000030))]);
     /// ```
     fn shadow(self, shadow: impl Into<Shadows>) -> Self {
         let Shadows(shadows) = shadow.into();
@@ -299,8 +299,11 @@ pub trait BoxStyle: Style {
     /// # use rustyui::prelude::*;
     /// column(()).background(0xf4f4f5);
     /// ```
-    fn background(self, background: impl Into<Background>) -> Self {
+    fn background(mut self, background: impl Into<Background>) -> Self {
         let background = background.into();
+        if let Some(ramp) = background.ramp() {
+            self.style_data().more().states.ramp = Some(Box::new(ramp));
+        }
         write(self, |it| it.bg(background.fill()))
     }
 
@@ -372,7 +375,7 @@ fn side<S: Style>(
 /// ```
 /// # use rustyui::prelude::*;
 /// let ring = Shadow::new(0, 0, 0, 0x2563eb).spread(3);
-/// let hollow = Shadow::new(0, 2, 6, 0x00000040).inset();
+/// let hollow = Shadow::new(0, 2, 6, rgba(0x00000040)).inset();
 /// ```
 #[derive(Clone, PartialEq, Debug)]
 pub struct Shadow(Cow<'static, [Layer]>);
@@ -419,7 +422,7 @@ impl Shadow {
     ///
     /// ```
     /// # use rustyui::prelude::*;
-    /// column(()).shadow(Shadow::new(0, 4, 12, 0x00000033));
+    /// column(()).shadow(Shadow::new(0, 4, 12, rgba(0x00000033)));
     /// ```
     pub fn new(x: impl Number, y: impl Number, blur: impl Number, color: impl Into<Color>) -> Self {
         Self(Cow::Owned(vec![Layer {
@@ -453,7 +456,7 @@ impl Shadow {
     ///
     /// ```
     /// # use rustyui::prelude::*;
-    /// Shadow::new(0, 2, 6, 0x00000040).inset();
+    /// Shadow::new(0, 2, 6, rgba(0x00000040)).inset();
     /// ```
     #[must_use]
     pub fn inset(mut self) -> Self {

@@ -23,16 +23,19 @@ it.
 All changes in one event are applied together. A change that nothing on screen read, or a `set` to the same
 value, draws nothing.
 
-<Callout title="A redraw builds the whole screen today">
-The subscriptions decide whether to draw. They do not yet decide what to skip. When GPUI draws again, the widgets
-on screen are built again, not only the ones that read the value. Updates of large screens are slower than in
-plain GPUI.
+<Callout title="A redraw builds the whole screen">
+A change draws the whole window again. Each drawing builds the widgets on screen, not only the ones that read the
+value. A long [`list`](/docs/widgets/lists) builds only its visible rows. An app with nothing that moves asks for no
+frame. A running [animation](/docs/styling-motion) draws the window again on each frame.
+
+The cost of this against plain GPUI is on [Status and limits](/docs/limits#speed).
 </Callout>
 
 ## Each widget has an identity
 
-Each widget is one GPUI entity. RustyUI tells siblings apart by their position in `column` or `row`, and by their
-key in `each`. State follows that identity:
+RustyUI tells siblings apart by their position in `column` or `row`, and by their key in `each`. Each place has a
+number, and the number is the identity. A widget you write with `#[widget]` is one GPUI entity. A `column`, `row` or
+`grid` is one element. State follows the identity:
 
 - A child that `when` leaves out keeps its position, so the children after it keep their state.
 - A list item that moves takes its state with it, because the key moves with it.

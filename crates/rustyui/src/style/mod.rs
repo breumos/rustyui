@@ -3,6 +3,7 @@
 
 pub(crate) mod boxes;
 pub(crate) mod layout;
+pub(crate) mod motion;
 pub(crate) mod states;
 pub(crate) mod values;
 pub(crate) mod words;
@@ -99,8 +100,9 @@ pub(crate) fn write_some<S: Style, V>(
 /// are `0xRRGGBB`.
 ///
 /// The methods stand in [`LayoutStyle`](crate::LayoutStyle), [`BoxStyle`](crate::BoxStyle),
-/// [`WordStyle`](crate::WordStyle) and [`StateStyle`](crate::StateStyle). Whatever has this trait
-/// has those, and the prelude brings them all.
+/// [`WordStyle`](crate::WordStyle), [`StateStyle`](crate::StateStyle) and
+/// [`MotionStyle`](crate::MotionStyle). Whatever has this trait has those, and the prelude brings
+/// them all.
 ///
 /// Where two methods set the same thing, the later call wins: `.padding(16).padding_left(4)` leaves
 /// 4 on the left, and `.padding_left(4).padding(16)` leaves 16. There is no margin; `gap` does that.

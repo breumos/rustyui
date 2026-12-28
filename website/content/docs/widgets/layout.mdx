@@ -1,6 +1,6 @@
 ---
 title: Layout widgets
-description: Reference for column, row, stack, scroll, spacer, divider and raw.
+description: Reference for column, row, stack, scroll, grid, container, spacer, divider and raw.
 ---
 
 These widgets place other widgets. [Layout](/docs/layout) explains how they decide positions and sizes.
@@ -33,6 +33,10 @@ Pass one child as it is, and several in parentheses: `column(text("Hi"))` or `co
 | Style methods | Gap, padding, size, border and the rest of [Styling](/docs/styling) |
 
 In a `stack`, the first child sets the size and the last one is on top. A press on what an upper layer shows does not reach what is under it.
+
+## grid and container
+
+`grid(children)` has equal columns, set with `.columns(n)`. `container(|size| view)` builds its content by the room it gets. [Layout styles](/docs/styling-layout) explains both.
 
 ## scroll
 
