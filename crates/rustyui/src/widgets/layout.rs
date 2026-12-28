@@ -2,13 +2,15 @@
 
 use super::{
     cover::{cover, covered_if, layer},
+    frame::Frame,
     shared::{RING, ROOM, focus_ring, keep_in_view, keep_wheel, native, scroll_bar, use_native},
 };
 use crate::{
-    Align, AnyView, Children, IntoChildren, IntoText, Justify, Read, Style, THEME, View, raw,
+    Align, AnyView, Children, IntoChildren, IntoText, Justify, Read, Style, THEME, View,
+    mount::placed, raw, style::InPlace,
 };
 use gpui::{
-    AnyElement, App, Bounds, DefiniteLength, Div, Element, ElementId, EntityId, FocusHandle,
+    AnyElement, App, Axis, Bounds, DefiniteLength, Div, Element, ElementId, EntityId, FocusHandle,
     GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, KeyDownEvent, Keystroke,
     LayoutId, ParentElement, Pixels, Role, ScrollHandle, Stateful, StatefulInteractiveElement,
     StyleRefinement, Styled, Window, canvas, div, point, px,
@@ -54,20 +56,22 @@ enum Arrangement {
 #[must_use = "a layout is only drawn when it is returned or placed inside another widget"]
 pub struct Layout {
     arrangement: Arrangement,
-    frame: Div,
+    style: Box<StyleRefinement>,
     children: Children,
 }
 
 impl Layout {
     fn new(arrangement: Arrangement, children: impl IntoChildren) -> Self {
-        let frame = match arrangement {
-            Arrangement::Column => div().flex().flex_col(),
-            Arrangement::Row => div().flex().flex_row(),
-            Arrangement::Stack => div(),
+        let mut style = Box::<StyleRefinement>::default();
+        let it = InPlace(&mut style);
+        match arrangement {
+            Arrangement::Column => it.flex().flex_col(),
+            Arrangement::Row => it.flex().flex_row(),
+            Arrangement::Stack => it,
         };
         Self {
             arrangement,
-            frame,
+            style,
             children: children.into_children(),
         }
     }
@@ -76,54 +80,49 @@ impl Layout {
 impl Layout {
     /// Where the children stand across the layout: left to right in a column, top to bottom in a
     /// row. Without this they are stretched. It does nothing on a [`stack`].
-    pub fn align(mut self, align: Align) -> Self {
-        self.frame = match align {
-            Align::Start => self.frame.items_start(),
-            Align::Center => self.frame.items_center(),
-            Align::End => self.frame.items_end(),
-            Align::Stretch => self.frame.items_stretch(),
-        };
-        self
+    pub fn align(self, align: Align) -> Self {
+        self.restyle(|it| match align {
+            Align::Start => it.items_start(),
+            Align::Center => it.items_center(),
+            Align::End => it.items_end(),
+            Align::Stretch => it.items_stretch(),
+        })
     }
 
     /// Where the children stand along the layout: top to bottom in a column, left to right in a
     /// row. It shows only where the layout is larger than its children. It does nothing on a
     /// [`stack`].
-    pub fn justify(mut self, justify: Justify) -> Self {
-        self.frame = match justify {
-            Justify::Start => self.frame.justify_start(),
-            Justify::Center => self.frame.justify_center(),
-            Justify::End => self.frame.justify_end(),
-            Justify::Between => self.frame.justify_between(),
-        };
-        self
+    pub fn justify(self, justify: Justify) -> Self {
+        self.restyle(|it| match justify {
+            Justify::Start => it.justify_start(),
+            Justify::Center => it.justify_center(),
+            Justify::End => it.justify_end(),
+            Justify::Between => it.justify_between(),
+        })
     }
 
     /// Starts a new line, or a new column, with the children that do not fit. It does nothing on a
     /// [`stack`].
-    pub fn wrap(mut self) -> Self {
-        self.frame = self.frame.flex_wrap();
-        self
+    pub fn wrap(self) -> Self {
+        self.restyle(|it| it.flex_wrap())
     }
 }
 
 impl Style for Layout {
-    fn map_frame(mut self, f: impl FnOnce(Div) -> Div) -> Self {
-        self.frame = f(self.frame);
+    fn restyle(mut self, f: impl FnOnce(InPlace<'_>) -> InPlace<'_>) -> Self {
+        f(InPlace(&mut self.style));
         self
     }
 }
 
 impl View for Layout {
-    fn view(mut self) -> AnyView {
-        // A background shows the whole box.
-        let filled = self.frame.style().background.is_some();
-        let children = self.children.into_elements();
-        let in_row = matches!(self.arrangement, Arrangement::Row);
-        let element = match self.arrangement {
-            Arrangement::Column | Arrangement::Row => self.frame.children(children),
+    fn view(self) -> AnyView {
+        let (row, children) = match self.arrangement {
+            Arrangement::Column => (false, self.children),
+            Arrangement::Row => (true, self.children),
             Arrangement::Stack => {
-                let layers = children.enumerate().map(|(index, child)| {
+                let children = self.children.into_elements().enumerate();
+                let layers = children.map(|(index, child)| {
                     if index == 0 {
                         div().child(child)
                     } else {
@@ -132,12 +131,20 @@ impl View for Layout {
                     }
                 });
                 // The inner box keeps every layer inside the padding.
-                self.frame
-                    .child(div().relative().size_full().children(layers))
+                let layers = raw(div().relative().size_full().children(layers));
+                (false, layers.into_children())
             }
         };
-        covered_if(filled, along(in_row, element))
+        placed(Frame::new(self.style, row, children))
     }
+}
+
+/// Runs `f`, which lays out the children of a box, as standing in a row or not.
+pub(super) fn side_by_side<R>(row: bool, f: impl FnOnce() -> R) -> R {
+    let outer = IN_ROW.replace(row);
+    let result = f();
+    IN_ROW.set(outer);
+    result
 }
 
 /// Scrolls its children when they do not fit. Give it a height, or `.grow()` in a bounded parent.
@@ -192,12 +199,11 @@ impl View for Scroll {
             horizontal,
             label,
         } = self;
-        // Without the wrapper the children would shrink instead of overflowing. It stretches its
-        // child across, as the scroll itself would.
-        let items = children.into_elements().map(move |child| {
-            let item = div().flex().flex_none();
-            let item = if horizontal { item } else { item.flex_col() };
-            item.child(child)
+        // As items they overflow. Without that they would shrink.
+        let items = children.into_items(if horizontal {
+            Axis::Horizontal
+        } else {
+            Axis::Vertical
         });
 
         // The space around and between the children scrolls with them.

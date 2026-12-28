@@ -33,3 +33,11 @@ the project uses them), constraint (scope, limits).
 | U-24 | "Merge alpha.3" | working | done 2026-12-27 | main |
 | U-25 | "our docs will be published in nextjs app. build that docs in repo." | business | active | website/ |
 | U-26 | "Merge docs to main" | working | done 2026-12-27 | main |
+| U-27 | "Publish docs on Vercel" | working | active | Vercel, root directory website |
+| U-28 | "connect github repo there" | working | active | Vercel project rustyui, linked to breumos/rustyui |
+| U-29 | "i currently do not care about api changes in alpha." | constraint | active, relaxes U-05 (the API may change freely during alpha, even heavily, for speed and higher abstractions) | docs/session/state.md |
+| U-30 | "no, u do not worry about upstream. just focus here on rusty ui and no layer of workarounds." | constraint | active (work only in RustyUI; no own layout or skipping layer; GPUI work is the owner's) | docs/session/state.md |
+| U-31 | "remember that limit can hit in between. I m to go to sleep and before morning, u keep working even after limit hitting, start automatically and keep working on alpha 4." | working | active (go for alpha.4; an hourly wake-up resumes the work, removed when done) | docs/session/state.md |
+| U-32 | "~1.2x performance target reached." | business | active (RustyUI's cost against plain GPUI for the same screen; replaces the 1.5x step proposed for alpha.4) | rules/alpha.md |
+| U-33 | "all blue and yellow areas of designing covered as compared with css parity with tailwindcss like sounding names of design functions but not exact like we have a difference in our api as .padding(xx)." | business | active (blue = in GPUI but not exposed, yellow = partly there; names sound like Tailwind but are full words, as `.padding(xx)`) | docs/api.md, Styling |
+| U-34 | "achieve goal one by one. first keep agents to work on performance and then designing." | working | active | docs/session/state.md |

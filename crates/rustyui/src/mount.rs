@@ -1,14 +1,24 @@
-//! Placing widgets into GPUI.
+//! Placing widgets into GPUI, and what tells them apart.
+//!
+//! GPUI finds the state of an element by the ids of everything around it, and copies all those ids
+//! for each element that has one. Widgets are found here instead, by a [`Key`] that is a number.
 
 use crate::{
     AnyView,
     runtime::{self, Memory, Place, Scope},
 };
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Context, Element, ElementId, Entity, GlobalElementId,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Render, SharedString, Window,
+    A11ySubtreeBuilder, AnyElement, App, AppContext, Axis, Bounds, Element, ElementId, Empty,
+    Entity, EntityId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, ParentElement,
+    Pixels, Role, Styled, Window, accesskit, div,
 };
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    any::TypeId,
+    cell::{Cell, OnceCell, RefCell},
+    collections::HashMap,
+    hash::{BuildHasherDefault, Hash, Hasher},
+    rc::Rc,
+};
 
 /// The props of a widget, and how to build it from them. `#[widget]` implements this.
 #[doc(hidden)]
@@ -19,7 +29,10 @@ pub trait Widget: Sized + 'static {
 /// Places a widget on the screen. It gets its own state and is drawn again on its own.
 #[doc(hidden)]
 pub fn mount<W: Widget>(widget: W) -> AnyView {
-    AnyView(MountedWidget(Some(widget)).into_any_element())
+    placed(MountedWidget {
+        widget: Some(widget),
+        spot: None,
+    })
 }
 
 /// Like [`mount`], for a closure, which also gets GPUI's window and context.
@@ -36,152 +49,552 @@ pub(crate) fn mount_fn(build: impl FnOnce(&mut Window, &mut App) -> AnyView + 's
     mount(FromFn(build))
 }
 
-/// The GPUI entity behind one widget on the screen.
-struct Host<W> {
-    memory: Rc<RefCell<Memory>>,
-    /// The parent passes new props each time it is drawn.
-    props: Option<W>,
-}
+/// What tells a child from its siblings, or a place on the screen from all others.
+///
+/// It is a hash of 128 bits, as [`TypeId`] is, so two different ones are never equal in practice.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Key(u64, u64);
 
-impl<W: Widget> Render for Host<W> {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let props = self
-            .props
-            .take()
-            .expect("the parent passes props on every build");
-        runtime::build_widget(&self.memory, cx.entity_id(), || props.build(window, cx)).0
+impl Hash for Key {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u64(self.0 ^ self.1);
     }
 }
 
-/// Finds or makes the [`Host`] for its place on the screen, and draws it there.
-struct MountedWidget<W>(Option<W>);
+impl Key {
+    /// Of what is alone where it stands, such as what a widget returns.
+    const ONLY: Self = Self(0, 0);
+
+    /// The key of the child at `position` of a group.
+    pub(crate) const fn position(position: usize) -> Self {
+        Self(1, 1).mixed(position as u64)
+    }
+
+    /// The key of the item of a list with this name.
+    pub(crate) fn named(name: &str) -> Self {
+        let (words, rest) = name.as_bytes().as_chunks::<8>();
+        let mut last = [0; 8];
+        last[..rest.len()].copy_from_slice(rest);
+        words
+            .iter()
+            .chain([&last])
+            .fold(Self(2, 2).mixed(name.len() as u64), |key, &word| {
+                key.mixed(u64::from_le_bytes(word))
+            })
+    }
+
+    /// Of several equal keys, the one that is the `count`th.
+    pub(crate) const fn repeated(self, count: u64) -> Self {
+        self.mixed(count)
+    }
+
+    /// The place of the child with `key` in this place.
+    pub(crate) fn child(self, key: Self) -> Self {
+        if key == Self::ONLY {
+            return self;
+        }
+        Self(mix(self.0, key.0, ODD.0), mix(self.1, key.1, ODD.1))
+    }
+
+    const fn mixed(self, word: u64) -> Self {
+        Self(mix(self.0, word, ODD.0), mix(self.1, word, ODD.1))
+    }
+
+    /// The key of what has this GPUI id.
+    fn hashed(id: &impl Hash) -> Self {
+        let mut hasher = KeyHasher::default();
+        id.hash(&mut hasher);
+        Self(4, 4).mixed(hasher.finish())
+    }
+
+    /// Where a widget starts to place what it returns.
+    fn widget(entity: EntityId) -> Self {
+        Self(3, 3).mixed(entity.as_u64())
+    }
+
+    /// For GPUI elements inside, which find their state by the ids around them.
+    pub(crate) fn id(self) -> ElementId {
+        let mut bytes = [0; 20];
+        bytes[..8].copy_from_slice(&self.0.to_le_bytes());
+        bytes[8..16].copy_from_slice(&self.1.to_le_bytes());
+        ElementId::OpaqueId(bytes)
+    }
+}
+
+/// Digits of the golden ratio and of pi.
+const ODD: (u64, u64) = (0x9e37_79b9_7f4a_7c15, 0x243f_6a88_85a3_08d3);
+
+/// Folds the two halves of a long product, so that every bit of the result depends on all of `word`.
+const fn mix(state: u64, word: u64, odd: u64) -> u64 {
+    let product = (state.rotate_left(26) ^ word) as u128 * odd as u128;
+    // Added, so that zeros do not stay zero.
+    (product as u64 ^ (product >> 64) as u64).wrapping_add(odd)
+}
+
+/// A short hasher, for a [`Key`], which is a hash already.
+#[derive(Default)]
+pub(crate) struct KeyHasher(u64);
+
+impl Hasher for KeyHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.write_u64(u64::from(byte));
+        }
+    }
+
+    fn write_u64(&mut self, word: u64) {
+        self.0 = mix(self.0, word, ODD.0);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+pub(crate) type KeyMap<K, V> = HashMap<K, V, BuildHasherDefault<KeyHasher>>;
+
+/// Where a view stands.
+#[derive(Clone, Copy)]
+pub(crate) struct Spot {
+    pub(crate) key: Key,
+    /// Which way the items of the scroll go that this is an item of. An item keeps its size.
+    pub(crate) item: Option<Axis>,
+}
+
+impl Spot {
+    /// Of what is alone where it stands.
+    pub(crate) const ONLY: Self = Self {
+        key: Key::ONLY,
+        item: None,
+    };
+}
+
+/// An element that is told where it stands before it is laid out, and so needs no box around it.
+pub(crate) trait Placed: Element {
+    fn place(&mut self, spot: Spot);
+}
+
+/// Tells the element in here where it stands.
+pub(crate) type SetSpot = fn(&mut AnyElement, Spot);
+
+/// The view of an element that keeps its size by itself when it is the item of a scroll.
+pub(crate) fn placed<E: Placed>(element: E) -> AnyView {
+    AnyView(element.into_any(), set_spot::<E>)
+}
+
+/// The view of any GPUI element.
+pub(crate) fn wrapped<E: Element>(element: E) -> AnyView {
+    let element = Wrapped {
+        element,
+        spot: None,
+        there: OnceCell::new(),
+    };
+    AnyView(element.into_any(), |element, spot| {
+        set_spot::<Wrapped<E>>(element, spot);
+        let Some(axis) = spot.item else {
+            return;
+        };
+        let inner = std::mem::replace(element, Empty.into_any());
+        // It stretches its child across, as the scroll itself would.
+        let item = div().flex().flex_none().child(inner);
+        *element = match axis {
+            Axis::Horizontal => item,
+            Axis::Vertical => item.flex_col(),
+        }
+        .into_any_element();
+    })
+}
+
+fn set_spot<E: Placed>(element: &mut AnyElement, spot: Spot) {
+    let inner: &mut E = element.downcast_mut().expect("an element keeps its type");
+    inner.place(spot);
+}
+
+impl AnyView {
+    /// Tells the element of this view that it stands at `spot`.
+    pub(crate) fn place(&mut self, spot: Spot) {
+        (self.1)(&mut self.0, spot);
+    }
+
+    /// The element of this view, where it is.
+    pub(crate) fn element(&mut self) -> &mut AnyElement {
+        &mut self.0
+    }
+
+    /// The element of this view, at `spot`.
+    pub(crate) fn at(mut self, spot: Spot) -> AnyElement {
+        self.place(spot);
+        self.0
+    }
+}
+
+/// The GPUI entity behind one widget on the screen. The widget is drawn again when it is notified.
+struct Host {
+    memory: Rc<RefCell<Memory>>,
+    scope: Rc<Scope>,
+}
+
+impl Host {
+    fn new() -> Self {
+        let memory = Memory::new();
+        Self {
+            scope: memory.scope(),
+            memory: Rc::new(RefCell::new(memory)),
+        }
+    }
+}
+
+/// A widget whose place only GPUI knows, and the widgets in it, by their place and type.
+///
+/// GPUI drops the state of an element that was not laid out in a drawing. This does the same.
+#[derive(Default)]
+struct Hosts {
+    kept: RefCell<KeyMap<(Key, TypeId), Kept>>,
+    drawing: Cell<u64>,
+}
+
+struct Kept {
+    host: Entity<Host>,
+    /// The last drawing that it was laid out in.
+    seen: u64,
+}
+
+impl Hosts {
+    /// Finds or makes the host of the widget of type `W` at `place`, and gives `f` what it holds.
+    fn with<W: 'static, R>(
+        &self,
+        place: Key,
+        cx: &mut App,
+        f: impl FnOnce(EntityId, &Host) -> R,
+    ) -> R {
+        let key = (place, TypeId::of::<W>());
+        let seen = self.drawing.get();
+        let mut kept = self.kept.borrow_mut();
+        let kept = kept.entry(key).or_insert_with(|| Kept {
+            host: cx.new(|_| Host::new()),
+            seen,
+        });
+        kept.seen = seen;
+        // Reading it is what makes GPUI draw again when it is notified.
+        f(kept.host.entity_id(), kept.host.read(cx))
+    }
+
+    /// Lets go of the widgets that were not laid out in the drawing that ends.
+    fn end_drawing(&self) {
+        let now = self.drawing.get();
+        let mut kept = self.kept.borrow_mut();
+        // Two widgets without a place of their own can share this, and then it already ended.
+        if !kept.values().any(|kept| kept.seen == now) {
+            return;
+        }
+        kept.retain(|_, kept| kept.seen == now);
+        self.drawing.set(now + 1);
+    }
+}
+
+/// Where the view that is being laid out stands.
+struct Around {
+    /// `None` outside every widget.
+    hosts: Option<Rc<Hosts>>,
+    place: Key,
+}
+
+thread_local! {
+    static AROUND: RefCell<Around> = const {
+        RefCell::new(Around { hosts: None, place: Key::ONLY })
+    };
+}
+
+/// Restores what was around a widget when it is dropped, also after a panic.
+struct Entered(Around);
+
+impl Entered {
+    fn new(hosts: Rc<Hosts>, place: Key) -> Self {
+        let hosts = Some(hosts);
+        Self(AROUND.replace(Around { hosts, place }))
+    }
+}
+
+impl Drop for Entered {
+    fn drop(&mut self) {
+        AROUND.with_borrow_mut(|around| std::mem::swap(around, &mut self.0));
+    }
+}
+
+/// Lays out what stands at `spot`, so that the views in it are found by their place there.
+pub(crate) fn lay_out_at<R>(
+    spot: Option<Spot>,
+    window: &mut Window,
+    lay_out: impl FnOnce(&mut Window) -> R,
+) -> R {
+    let key = match spot {
+        Some(spot) => spot.key,
+        // Inside an element that does not say where. Its ids tell what is in it apart.
+        None => window.with_global_id(ElementId::Integer(0), |id, _| Key::hashed(id)),
+    };
+    let outside = AROUND.with_borrow_mut(|around| {
+        let inside = around.place.child(key);
+        std::mem::replace(&mut around.place, inside)
+    });
+    let result = lay_out(window);
+    AROUND.with_borrow_mut(|around| around.place = outside);
+    result
+}
+
+/// The id of what is at `spot` and is called `name` there, such as the id it would have in GPUI.
+pub(crate) fn id_at(spot: Spot, name: &impl Hash) -> ElementId {
+    let place = AROUND.with_borrow(|around| around.place.child(spot.key));
+    place.child(Key::hashed(name)).id()
+}
+
+/// Finds or makes the [`Host`] for its place on the screen, and draws the widget there.
+///
+/// It is not a GPUI view: those are for drawing a part of the screen again, and a drawing builds
+/// every widget.
+struct MountedWidget<W> {
+    widget: Option<W>,
+    spot: Option<Spot>,
+}
+
+/// A widget that was built.
+struct Built {
+    element: AnyElement,
+    id: EntityId,
+    scope: Rc<Scope>,
+    hosts: Rc<Hosts>,
+    /// Whether `hosts` is of this widget.
+    owner: bool,
+}
+
+/// The hosts around a widget at `spot`, or its own if it does not stand directly in another view
+/// of this crate. They are then a state of GPUI, which finds it by all the ids around.
+fn hosts_at(spot: Option<Spot>, window: &mut Window) -> (Rc<Hosts>, Key, bool) {
+    let id = match spot {
+        Some(spot) => {
+            let place = AROUND.with_borrow(|around| {
+                let hosts = around.hosts.clone();
+                hosts.map(|hosts| (hosts, around.place.child(spot.key), false))
+            });
+            if let Some(place) = place {
+                return place;
+            }
+            spot.key.id()
+        }
+        None => ElementId::Integer(0),
+    };
+    let hosts = window.with_global_id(id, |id, window| {
+        window.with_element_state(id, |hosts: Option<Rc<Hosts>>, _| {
+            let hosts = hosts.unwrap_or_default();
+            (hosts.clone(), hosts)
+        })
+    });
+    (hosts, Key::ONLY, true)
+}
+
+impl<W: Widget> Placed for MountedWidget<W> {
+    fn place(&mut self, spot: Spot) {
+        self.spot = Some(spot);
+    }
+}
 
 impl<W: Widget> Element for MountedWidget<W> {
-    type RequestLayoutState = (AnyElement, Rc<Scope>);
+    type RequestLayoutState = Built;
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
-        let name = SharedString::new_static(std::any::type_name::<W>());
-        Some(ElementId::Name(name))
+        None
     }
 
     fn source_location(&self) -> Option<Place> {
         None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Built) {
+        let widget = self.widget.take().expect("an element is laid out once");
+        // Before anything of the widget is laid out, so its texts know.
+        crate::widgets::text::reader_is_on(window.is_a11y_active());
+        let (hosts, place, owner) = hosts_at(self.spot, window);
+        let (id, memory, scope) = hosts.with::<W, _>(place, cx, |id, host| {
+            (id, host.memory.clone(), host.scope.clone())
+        });
+        let _around = Entered::new(hosts.clone(), Key::widget(id));
+        let _scope = runtime::enter(&scope);
+        // The id is for states of GPUI that the widget itself uses.
+        let view = window.with_id(ElementId::View(id), |window| {
+            runtime::build_widget(&memory, id, || widget.build(window, cx))
+        });
+        let mut element = view.at(Spot {
+            item: self.spot.and_then(|spot| spot.item),
+            ..Spot::ONLY
+        });
+        let layout = element.request_layout(window, cx);
+        let built = Built {
+            element,
+            id,
+            scope,
+            hosts,
+            owner,
+        };
+        (layout, built)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        built: &mut Built,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        // The rows of a list are built in here.
+        let _around = Entered::new(built.hosts.clone(), Key::widget(built.id));
+        let _scope = runtime::enter(&built.scope);
+        built.element.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        built: &mut Built,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        built.element.paint(window, cx);
+        if built.owner {
+            built.hosts.end_drawing();
+        }
+    }
+}
+
+/// Any GPUI element. Its place on the screen is part of its id, so no view around it needs one. If
+/// it has no id, its place is an id around what is in it.
+struct Wrapped<E> {
+    element: E,
+    spot: Option<Spot>,
+    /// Found when it is laid out.
+    there: OnceCell<There>,
+}
+
+/// The id of a place on the screen.
+struct There {
+    id: ElementId,
+    /// Whether it is the id of the element itself, and not one around what is in it.
+    own: bool,
+}
+
+impl<E: Element> Wrapped<E> {
+    /// The id of its place, once it was told where it stands.
+    fn there(&self) -> Option<&There> {
+        let spot = self.spot?;
+        Some(self.there.get_or_init(|| {
+            let place = AROUND.with_borrow(|around| around.place.child(spot.key));
+            let own = self.element.id();
+            There {
+                own: own.is_some(),
+                id: own.map_or(place, |id| place.child(Key::hashed(&id))).id(),
+            }
+        }))
+    }
+
+    /// Runs `f` with an id around what is in the element. Its own is there already.
+    fn with_id<R>(&mut self, window: &mut Window, f: impl FnOnce(&mut E, &mut Window) -> R) -> R {
+        match self.there() {
+            Some(There { id, own: false }) => {
+                window.with_id(id.clone(), |window| f(&mut self.element, window))
+            }
+            _ => f(&mut self.element, window),
+        }
+    }
+}
+
+impl<E: Element> Placed for Wrapped<E> {
+    fn place(&mut self, spot: Spot) {
+        self.spot = Some(spot);
+    }
+}
+
+impl<E: Element> Element for Wrapped<E> {
+    type RequestLayoutState = E::RequestLayoutState;
+    type PrepaintState = E::PrepaintState;
+
+    fn id(&self) -> Option<ElementId> {
+        match self.there() {
+            Some(there) => there.own.then(|| there.id.clone()),
+            None => self.element.id(),
+        }
+    }
+
+    fn source_location(&self) -> Option<Place> {
+        self.element.source_location()
     }
 
     fn request_layout(
         &mut self,
         id: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
+        inspector: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (LayoutId, (AnyElement, Rc<Scope>)) {
-        let id = id.expect("the element has an id");
-        let host = window.with_element_state(id, |host: Option<Entity<Host<W>>>, _| {
-            let host = host.unwrap_or_else(|| {
-                cx.new(|_| Host {
-                    memory: Rc::new(RefCell::new(Memory::new())),
-                    props: None,
-                })
-            });
-            (host.clone(), host)
-        });
-        let scope = host.update(cx, |host, _| {
-            host.props = self.0.take();
-            host.memory.borrow().scope()
-        });
-        let _scope = runtime::enter(&scope);
-        let mut element = host.into_any_element();
-        (element.request_layout(window, cx), (element, scope))
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let spot = self.spot.unwrap_or(Spot::ONLY);
+        self.with_id(window, |element, window| {
+            lay_out_at(Some(spot), window, |window| {
+                element.request_layout(id, inspector, window, cx)
+            })
+        })
     }
 
     fn prepaint(
         &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        (element, scope): &mut (AnyElement, Rc<Scope>),
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
-    ) {
-        // The rows of a list are built in here.
-        let _scope = runtime::enter(scope);
-        element.prepaint(window, cx);
+    ) -> Self::PrepaintState {
+        self.with_id(window, |element, window| {
+            element.prepaint(id, inspector, bounds, layout, window, cx)
+        })
     }
 
     fn paint(
         &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        (element, _): &mut (AnyElement, Rc<Scope>),
-        _: &mut (),
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
-        element.paint(window, cx);
-    }
-}
-
-/// Gives a child its own identity, so state follows it when its siblings change.
-pub(crate) struct Slot {
-    key: ElementId,
-    child: AnyElement,
-}
-
-impl Slot {
-    pub(crate) fn new(key: impl Into<ElementId>, child: AnyElement) -> Self {
-        Self {
-            key: key.into(),
-            child,
-        }
-    }
-}
-
-impl Element for Slot {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        Some(self.key.clone())
+        self.with_id(window, |element, window| {
+            element.paint(id, inspector, bounds, layout, prepaint, window, cx);
+        });
     }
 
-    fn source_location(&self) -> Option<Place> {
-        None
+    fn a11y_role(&self) -> Option<Role> {
+        self.element.a11y_role()
     }
 
-    fn request_layout(
+    fn write_a11y_info(&self, node: &mut accesskit::Node) {
+        self.element.write_a11y_info(node);
+    }
+
+    fn a11y_synthetic_children(
         &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        (self.child.request_layout(window, cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
+        prepaint: &mut Self::PrepaintState,
+        builder: &mut A11ySubtreeBuilder,
     ) {
-        self.child.prepaint(window, cx);
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.child.paint(window, cx);
+        self.element.a11y_synthetic_children(prepaint, builder);
     }
 }

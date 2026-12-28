@@ -1,5 +1,5 @@
 //! `ablate <variant>`: update_one at N=1000 on a ladder from raw GPUI to RustyUI, one thing added per
-//! step. `SAMPLES` sets the number of measured samples. Under callgrind, use
+//! step, and a second screen of cards (`raw_cards`, `rui_cards`). `SAMPLES` sets the number of measured samples. Under callgrind, use
 //! `--toggle-collect=*counted_draw*` to count only the measured drawings.
 
 #[allow(dead_code)]
@@ -25,7 +25,35 @@ pub enum Variant {
     RuiRow,
     /// RustyUI, the whole item.
     RuiFull,
+    /// `Raw` plus what RustyUI's button gives the user: keyboard focus by Tab, Enter and Space, a
+    /// ring on keyboard focus, disabled handling. An extra reference; `Raw` stays the headline.
+    RawEqual,
+    /// The second screen: an item is a card, in plain GPUI.
+    RawCards,
+    /// The second screen: an item is a card, in RustyUI.
+    RuiCards,
 }
+
+impl Variant {
+    pub fn is_rui(self) -> bool {
+        matches!(
+            self,
+            Variant::RuiText | Variant::RuiRow | Variant::RuiFull | Variant::RuiCards
+        )
+    }
+
+    pub fn is_cards(self) -> bool {
+        matches!(self, Variant::RawCards | Variant::RuiCards)
+    }
+
+    /// The height of an item in pixels. Both implementations of a screen must come to it.
+    pub fn item_height(self) -> f32 {
+        if self.is_cards() { CARD_HEIGHT } else { 40. }
+    }
+}
+
+/// The height of a card, found by running `ablate raw_cards`, which asserts it.
+pub const CARD_HEIGHT: f32 = 112.;
 
 thread_local! {
     static VARIANT: std::cell::Cell<Variant> = const { std::cell::Cell::new(Variant::Raw) };
@@ -98,6 +126,9 @@ fn main() {
         "rui_text" => Variant::RuiText,
         "rui_row" => Variant::RuiRow,
         "rui_full" => Variant::RuiFull,
+        "raw_equal" => Variant::RawEqual,
+        "raw_cards" => Variant::RawCards,
+        "rui_cards" => Variant::RuiCards,
         _ => panic!("unknown variant {name}"),
     };
     VARIANT.set(variant);
@@ -107,8 +138,9 @@ fn main() {
         virtual_list: false,
         drive: true,
     });
-    match variant {
-        Variant::RuiText | Variant::RuiRow | Variant::RuiFull => rui::run(),
-        _ => raw::run(),
+    if variant.is_rui() {
+        rui::run();
+    } else {
+        raw::run();
     }
 }

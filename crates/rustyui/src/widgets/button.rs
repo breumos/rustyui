@@ -1,15 +1,16 @@
 //! Buttons and links.
 
 use super::{
+    cover::Fit,
+    face::Face,
     media,
-    shared::{Extent, Tone, control_height, fit, scaled, toned_button, visual_text},
+    shared::{Extent, Look, Ring, Tone, control_height, scaled, visual_text},
 };
-use crate::{AnyView, Callback, IntoText, Length, Read, THEME, View, icons, raw};
+use crate::{AnyView, Callback, IntoText, Length, Read, THEME, View, icons, mount::placed, raw};
 use gpui::{
-    App, InteractiveElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, phi,
-    px, transparent_black,
+    App, ClickEvent, InteractiveElement, Role, SharedString, StatefulInteractiveElement, Styled,
+    Window, phi, px, transparent_black,
 };
-use gpui_base::TestTextExt;
 
 /// A button with a text. Give it an action with `.on_press(f)`.
 pub fn button<Kind>(text: impl IntoText<Kind>) -> Button {
@@ -114,57 +115,62 @@ impl View for Button {
     fn view(self) -> AnyView {
         let (on_press, extent) = (self.on_press, self.extent);
         extent.announce();
-        let (theme, plain) = (THEME.get(), self.tone == Tone::Plain);
-        let button = toned_button(theme, "button", self.tone, self.disabled)
-            // Faded, as `toned_button` leaves it, the label of a coloured button cannot be read.
-            .styles(|styles| {
-                styles.disabled(|style| {
-                    let style = style.opacity(1.).text_color(theme.muted_text.hsla());
-                    if plain {
-                        style
-                    } else {
-                        style
-                            .bg(theme.surface.hsla())
-                            .border_color(theme.border.hsla())
-                    }
-                })
-            })
-            .accessibility_label(self.name.clone())
-            .on_click(move |_, _, _| on_press.call(()));
+        let (theme, disabled) = (&THEME.get(), self.disabled);
         let (height, padding, text_size, icon_size) = match self.size {
-            Size::Small => (scaled(24., theme), 8., Some(theme.text_size - 2.), 14.),
-            Size::Medium => (control_height(theme), 12., None, 16.),
-            Size::Large => (scaled(40., theme), 16., Some(theme.text_size + 2.), 20.),
+            Size::Small => (scaled(24., *theme), 8., Some(theme.text_size - 2.), 14.),
+            Size::Medium => (control_height(*theme), 12., None, 16.),
+            Size::Large => (scaled(40., *theme), 16., Some(theme.text_size + 2.), 20.),
         };
-        let mut button = button.h(px(height)).px(px(padding));
-        if let Some(text_size) = text_size {
-            button = button.text_size(px(text_size));
+        let name = SharedString::from(self.name);
+        let ring = Ring::new(theme);
+        let mut face = Face::new("button", Role::Button, name.clone(), disabled, ring);
+        let look = Look::new(theme, self.tone);
+        look.dress(face.parts(), theme, disabled);
+        face.point(&look);
+        let mut it = face.parts().h(px(height)).px(px(padding));
+        if disabled {
+            // Faded, as `dress` leaves it, the label of a coloured button cannot be read.
+            it = it.opacity(1.).text_color(theme.muted_text.hsla());
+            if self.tone != Tone::Plain {
+                it = it
+                    .bg(theme.surface.hsla())
+                    .border_color(theme.border.hsla());
+            }
         }
-        let mut button = match self.icon {
-            Some(icon) => button
-                .w(px(height))
-                .px_0()
-                .child(media::svg_icon(icon, None, icon_size)),
+        if let Some(text_size) = text_size {
+            it = it.text_size(px(text_size));
+        }
+        let sized = extent.width.is_some() || extent.grow;
+        it = match self.icon {
+            Some(_) => it.w(px(height)).px_0(),
             // A button of a set size can be narrower than its label, which then wraps and makes
             // the button taller.
-            None if extent.width.is_some() || extent.grow => button
+            None if sized => it
                 .h_auto()
                 .min_h(px(height))
                 .py(px(4.))
                 .overflow_hidden()
-                .child(visual_text(&self.name).text_center()),
-            None => {
-                let name = SharedString::from(self.name);
-                button.child(name.clone().test_text(name))
-            }
+                .text_center(),
+            // Any other is as wide as its label, which then never wraps.
+            None => it.whitespace_nowrap(),
         };
         if let Some(width) = extent.width {
-            button = button.w(width.pixels());
+            it = it.w(width.pixels());
         }
         if extent.grow {
-            button = button.flex_grow(1.).flex_shrink(1.).min_w_0();
+            it.flex_grow(1.).flex_shrink(1.).min_w_0();
         }
-        raw(extent.apply(fit(button)))
+        let on_click = move |_: &ClickEvent, _: &mut Window, _: &mut App| on_press.call(());
+        let button = match self.icon {
+            Some(icon) => face.build(on_click, media::svg_icon(icon, None, icon_size)),
+            None => face.with_label(on_click, name),
+        };
+        let button = Fit::new(placed(button));
+        if sized {
+            raw(extent.apply(button))
+        } else {
+            placed(button)
+        }
     }
 }
 
@@ -259,7 +265,7 @@ impl View for Link {
             disabled,
             on_press,
         } = self;
-        let theme = THEME.get();
+        let theme = &THEME.get();
         let color = theme.primary.hsla();
         // A line under the text rather than an underline: GPUI cannot add an underline on hover.
         let mut label = visual_text(&text)
@@ -268,22 +274,25 @@ impl View for Link {
         if !disabled {
             label = label.group_hover("link", move |style| style.border_color(color));
         }
-        raw(fit(toned_button(theme, "link", Tone::Plain, disabled)
-            .role(gpui::Role::Link)
-            .accessibility_label(text)
-            // A link is as big as its text, and has no button look.
-            .group("link")
+        // A link is as big as its text, and has no button look.
+        let (name, ring) = (text.into(), Ring::new(theme));
+        let mut face = Face::new("link", Role::Link, name, disabled, ring);
+        Look::new(theme, Tone::Plain).dress(face.parts(), theme, disabled);
+        let it = face
+            .parts()
             .h_auto()
             .px_0()
             .border_0()
             .line_height(phi())
-            .hover(|style| style)
-            .active(|style| style.opacity(0.7))
             .text_color(color)
-            .on_click(move |_, _, cx| match &on_press {
-                Some(on_press) => on_press.call(()),
-                None => open(&address, cx),
-            })
-            .child(label)))
+            .group("link");
+        if !disabled {
+            it.active(|style| style.opacity(0.7));
+        }
+        let on_click = move |_: &ClickEvent, _: &mut Window, cx: &mut App| match &on_press {
+            Some(on_press) => on_press.call(()),
+            None => open(&address, cx),
+        };
+        placed(Fit::new(placed(face.build(on_click, label))))
     }
 }

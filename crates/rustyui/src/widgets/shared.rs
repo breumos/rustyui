@@ -1,14 +1,17 @@
 //! Parts that several built-in widgets use.
 
-use super::{cover::cover, layout::grown};
-use crate::{AnyView, Color, Length, Read, THEME, Theme, View, runtime};
+use super::{
+    cover::{Fit, cover},
+    layout::grown,
+};
+use crate::{AnyView, Color, Length, Read, THEME, Theme, View, raw, runtime};
 use gpui::{
-    AnyElement, App, AsyncApp, Bounds, BoxShadow, Div, ElementId, FontWeight, Hsla,
-    InteractiveElement, IntoElement, MouseDownEvent, ParentElement, Pixels, Point, SharedString,
-    Size, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, point, px,
+    AnyElement, App, AsyncApp, Bounds, BoxShadow, Div, FontWeight, Hsla, InteractiveElement,
+    IntoElement, MouseDownEvent, ParentElement, Pixels, Point, SharedString, Size,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, point, px, relative,
 };
 use gpui_base::{
-    Button, Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarStyles, TestTextExt,
+    Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarStyles, TestTextExt,
 };
 use std::{cell::Cell, mem, panic::Location, rc::Rc};
 
@@ -125,6 +128,10 @@ pub(super) enum Tone {
     Plain,
 }
 
+impl Tone {
+    const ALL: [Self; 4] = [Self::Secondary, Self::Primary, Self::Danger, Self::Plain];
+}
+
 /// What is behind a button, if anything, and the colour of its text.
 fn colors(theme: Theme, tone: Tone) -> (Option<Color>, Color) {
     match tone {
@@ -143,44 +150,70 @@ fn tinted(theme: Theme, tone: Tone, amount: f32) -> Hsla {
     background.map_or(tint, |color| color.hsla().blend(tint))
 }
 
-/// A themed button without content, ready for `.accessibility_label()`, `.on_click()` and
-/// `.child()`. It handles Enter and Space, shows a ring on keyboard focus, and looks and acts
-/// disabled when asked to.
-pub(super) fn toned_button(
-    theme: Theme,
-    id: impl Into<ElementId>,
-    tone: Tone,
-    disabled: bool,
-) -> Button {
-    let (background, text) = colors(theme, tone);
-    let hovered = hovered(theme, tone);
-    let pressed = tinted(theme, tone, 0.16);
+/// The colours a button of one tone is drawn with.
+#[derive(Clone, Copy)]
+pub(super) struct Look {
+    background: Option<Hsla>,
+    text: Hsla,
+    border: Option<Hsla>,
+    pub(super) hover: Hsla,
+    pub(super) active: Hsla,
+}
 
-    let mut button = Button::new(id)
-        .disabled(disabled)
-        .styles(|styles| styles.disabled(|style| style.opacity(0.5).cursor_not_allowed()))
-        .flex_none()
-        .h(px(control_height(theme)))
-        .gap(px(6.))
-        .px(px(12.))
-        .rounded(px(theme.radius))
-        .border_1()
-        .border_color(gpui::transparent_black())
-        .text_color(text.hsla())
-        .focus_visible(|style| ring(theme, style));
-    if let Some(background) = background {
-        button = button.bg(background.hsla());
+impl Look {
+    fn of(theme: Theme, tone: Tone) -> Self {
+        let (background, text) = colors(theme, tone);
+        Self {
+            background: background.map(Color::hsla),
+            text: text.hsla(),
+            border: (tone == Tone::Secondary).then(|| control_border(theme)),
+            hover: hovered(theme, tone),
+            active: tinted(theme, tone, 0.16),
+        }
     }
-    if tone == Tone::Secondary {
-        button = button.border_color(control_border(theme));
+
+    /// The colours of `tone`, mixed once for a theme, as every button of a screen asks for them.
+    pub(super) fn new(theme: &Theme, tone: Tone) -> Self {
+        /// The looks of one theme, in the order of [`Tone`].
+        type Looks = Cell<Option<(Theme, [Look; 4])>>;
+        thread_local! {
+            static LAST: Looks = const { Cell::new(None) };
+        }
+        let looks = match LAST.get() {
+            Some((of, looks)) if of == *theme => looks,
+            _ => {
+                let looks = Tone::ALL.map(|tone| Self::of(*theme, tone));
+                LAST.set(Some((*theme, looks)));
+                looks
+            }
+        };
+        looks[tone as usize]
     }
-    if !disabled {
-        button = button
-            .cursor_pointer()
-            .hover(|style| style.bg(hovered))
-            .active(|style| style.bg(pressed));
+
+    /// Writes the look and the centring every button has to `it`. Set sizes after it.
+    pub(super) fn dress(&self, it: impl Styled, theme: &Theme, disabled: bool) {
+        let mut it = it
+            .flex()
+            .items_center()
+            .justify_center()
+            .line_height(relative(1.))
+            .flex_none()
+            .h(px(control_height(*theme)))
+            .gap(px(6.))
+            .px(px(12.))
+            .rounded(px(theme.radius))
+            .border_1()
+            .border_color(self.border.unwrap_or_else(gpui::transparent_black))
+            .text_color(self.text);
+        if let Some(background) = self.background {
+            it = it.bg(background);
+        }
+        if disabled {
+            it.opacity(0.5).cursor_not_allowed();
+        } else {
+            it.cursor_pointer();
+        }
     }
-    button
 }
 
 /// The background of a control under the pointer.
@@ -199,21 +232,50 @@ pub(super) fn focus_ring(style: StyleRefinement) -> StyleRefinement {
     ring(THEME.get(), style)
 }
 
-fn ring(theme: Theme, style: StyleRefinement) -> StyleRefinement {
-    // Shadows take no room, so nothing moves when the focus does. The last one is on top.
-    let ring = |color: Color, width: f32| {
-        let mut ring = BoxShadow::new(px(0.), px(0.), color.hsla());
-        ring.spread_radius = px(width);
-        ring
-    };
-    style.shadow(vec![ring(theme.focus, RING), ring(theme.background, 2.)])
+pub(super) fn ring(theme: Theme, style: StyleRefinement) -> StyleRefinement {
+    Ring::new(&theme).style(style)
+}
+
+/// The focus ring of a control. It is only made into shadows when the keyboard is on the control.
+pub(super) struct Ring {
+    focus: Color,
+    /// Between the ring and the control.
+    background: Color,
+    /// Shadows of the control itself, which the ring goes on top of.
+    under: Vec<BoxShadow>,
+}
+
+impl Ring {
+    pub(super) fn new(theme: &Theme) -> Self {
+        Self::over(theme, Vec::new())
+    }
+
+    pub(super) fn over(theme: &Theme, under: Vec<BoxShadow>) -> Self {
+        Self {
+            focus: theme.focus,
+            background: theme.background,
+            under,
+        }
+    }
+
+    pub(super) fn style(mut self, style: StyleRefinement) -> StyleRefinement {
+        // Shadows take no room, so nothing moves when the focus does. The last one is on top.
+        let ring = |color: Color, width: f32| {
+            let mut ring = BoxShadow::new(px(0.), px(0.), color.hsla());
+            ring.spread_radius = px(width);
+            ring
+        };
+        self.under.push(ring(self.focus, RING));
+        self.under.push(ring(self.background, 2.));
+        style.shadow(self.under)
+    }
 }
 
 /// Keeps a control at its own size, where a column would make it as wide as the column. In a row it
 /// stands at the bottom, in line with fields that have their label above. A control with a
 /// label that can wrap gives way when the room is short.
-pub(super) fn fit(control: impl IntoElement) -> Div {
-    div().flex().min_w_0().items_end().child(cover(control))
+pub(super) fn fit(control: impl IntoElement) -> Fit {
+    Fit::new(raw(control))
 }
 
 /// A field with its label above it. The control must carry the label for screen readers itself.
@@ -471,8 +533,8 @@ pub(super) fn click_away(
 
 /// Text that tests can find and screen readers skip, for a control that carries the text itself.
 /// It wraps when its parent is narrower than the text, where the text alone would not give way.
-pub(super) fn visual_text(text: &str) -> Div {
-    let text = SharedString::from(text.to_string());
+pub(super) fn visual_text(text: impl Into<SharedString>) -> Div {
+    let text = text.into();
     div().min_w_0().child(text.clone().test_text(text))
 }
 

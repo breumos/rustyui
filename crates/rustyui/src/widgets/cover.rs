@@ -2,10 +2,15 @@
 //! it, so each built-in widget marks its visible part with [`cover`]. An upper layer of a `stack`
 //! keeps the pointer from what is under it only there, and a tooltip belongs only there.
 
-use crate::{AnyView, raw};
+use super::frame::resolved;
+use crate::{
+    AnyView,
+    mount::{Placed, Spot},
+    raw,
+};
 use gpui::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, HitboxBehavior,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Window,
+    AnyElement, App, Bounds, Display, Element, ElementId, GlobalElementId, HitboxBehavior,
+    InspectorElementId, IntoElement, LayoutId, Pixels, StyleRefinement, Styled, Window,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -59,6 +64,28 @@ pub(super) fn covers(bounds: Bounds<Pixels>, window: &mut Window) {
             ));
         }
     });
+}
+
+/// Starts a cover over `bounds`. Gives what was around, to put back after the child.
+fn enter_cover(bounds: Bounds<Pixels>, window: &mut Window) -> Around {
+    // Before the child's own hitboxes, so it only blocks what is under it.
+    covers(bounds, window);
+    AROUND.take()
+}
+
+/// Runs `f`, the prepaint of what is in an element, inside a cover over `bounds` if there are any.
+pub(super) fn covering<R>(
+    bounds: Option<Bounds<Pixels>>,
+    window: &mut Window,
+    f: impl FnOnce(&mut Window) -> R,
+) -> R {
+    let Some(bounds) = bounds else {
+        return f(window);
+    };
+    let before = enter_cover(bounds, window);
+    let result = f(window);
+    AROUND.set(before);
+    result
 }
 
 /// Writes to `covered` where the covers inside are, each time the screen is drawn.
@@ -118,23 +145,31 @@ impl Element for Region {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let before = AROUND.with_borrow(Clone::clone);
-        let mut inside = before.clone();
-        match &self.kind {
-            Kind::Layer => inside.upper_layer = true,
+        // What was around, put back after the child.
+        let before = match &self.kind {
+            Kind::Layer => AROUND.with_borrow_mut(|around| {
+                let before = Around {
+                    upper_layer: around.upper_layer,
+                    measured: None,
+                };
+                around.upper_layer = true;
+                before
+            }),
             Kind::Measured(covered) => {
                 covered.set(None);
-                inside.measured = Some(covered.clone());
+                AROUND.with_borrow_mut(|around| Around {
+                    upper_layer: false,
+                    measured: around.measured.replace(covered.clone()),
+                })
             }
-            Kind::Cover => {
-                // Before the child's own hitboxes, so it only blocks what is under it.
-                covers(bounds, window);
-                inside = Around::default();
-            }
-        }
-        AROUND.set(inside);
+            Kind::Cover => enter_cover(bounds, window),
+        };
         self.child.prepaint(window, cx);
-        AROUND.set(before);
+        AROUND.with_borrow_mut(|around| match &self.kind {
+            Kind::Layer => around.upper_layer = before.upper_layer,
+            Kind::Measured(_) => around.measured = before.measured,
+            Kind::Cover => *around = before,
+        });
     }
 
     fn paint(
@@ -148,5 +183,96 @@ impl Element for Region {
         cx: &mut App,
     ) {
         self.child.paint(window, cx);
+    }
+}
+
+/// A box of its own around one control, that is also the [`cover`] of it: one layout node and one
+/// element where a `div` with a `Region` in it would be two. The control keeps its own size in a
+/// column, and stands at the bottom in a row.
+pub(super) struct Fit {
+    child: AnyView,
+    style: StyleRefinement,
+    spot: Option<Spot>,
+}
+
+impl Fit {
+    pub(super) fn new(child: AnyView) -> Self {
+        Self {
+            child,
+            style: StyleRefinement::default(),
+            spot: None,
+        }
+        .flex()
+        .min_w_0()
+        .items_end()
+    }
+}
+
+impl Styled for Fit {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
+impl Placed for Fit {
+    fn place(&mut self, spot: Spot) {
+        self.spot = Some(spot);
+        // This box is the item, and the control is alone in it.
+        self.child.place(Spot { item: None, ..spot });
+    }
+}
+
+impl Element for Fit {
+    type RequestLayoutState = LayoutId;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, LayoutId) {
+        let child = self.child.element().request_layout(window, cx);
+        let style = resolved(&self.style, self.spot);
+        debug_assert_eq!(style.display, Display::Flex);
+        (window.request_layout(style, [child], cx), child)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        child: &mut LayoutId,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        // The cover is the control, not the box that stretches around it.
+        let bounds = window.layout_bounds(*child);
+        covering(Some(bounds), window, |window| {
+            self.child.element().prepaint(window, cx);
+        });
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut LayoutId,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.element().paint(window, cx);
     }
 }

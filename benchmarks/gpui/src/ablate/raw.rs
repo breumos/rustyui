@@ -6,10 +6,11 @@ use crate::{
     variant,
 };
 use gpui::{
-    AnyElement, App, AppContext, Bounds, BoxShadow, Context, Element, ElementId, Entity,
-    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement,
-    Pixels, Render, Role, SharedString, StatefulInteractiveElement, StyleRefinement, Styled,
-    Window, WindowBounds, WindowOptions, div, point, px, rgb, size, transparent_black,
+    AnyElement, App, AppContext, Bounds, BoxShadow, ClickEvent, Context, Div, Element, ElementId,
+    Entity, FocusHandle, FontWeight, GlobalElementId, InspectorElementId, InteractiveElement,
+    IntoElement, LayoutId, ParentElement, Pixels, Render, Role, SharedString,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, WindowBounds, WindowOptions, div,
+    point, px, rgb, size, transparent_black,
 };
 use gpui_base::Button;
 use std::{cell::RefCell, panic::Location};
@@ -105,12 +106,87 @@ fn focus_ring(style: StyleRefinement) -> StyleRefinement {
 pub struct Item {
     id: usize,
     count: i64,
+    /// Only for `RawEqual`: the button takes the keyboard focus.
+    focus: Option<FocusHandle>,
+}
+
+/// The button of `Raw`, with a label and a click handler.
+fn plain_button(
+    id: &'static str,
+    label: &'static str,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(32.))
+        .px(px(12.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(rgb(0x71717a))
+        .bg(rgb(0xf4f4f5))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(0xe4e4e7)))
+        .active(|style| style.bg(rgb(0xd4d4d8)))
+        .on_click(on_click)
+        .child(label)
+}
+
+/// A card as an app developer writes it in plain GPUI: a column with padding, radius, border and
+/// background, a bold title, a muted text and a row of a text and two buttons.
+fn card(item: &Item, value: i64, cx: &mut Context<Item>) -> Div {
+    let add = cx.listener(|item: &mut Item, _: &ClickEvent, _, cx| {
+        item.count += 1;
+        cx.notify();
+    });
+    let reset = cx.listener(|item: &mut Item, _: &ClickEvent, _, cx| {
+        item.count = 0;
+        cx.notify();
+    });
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w_full()
+        .gap(px(4.))
+        .p(px(12.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(rgb(0xd4d4d8))
+        .bg(rgb(0xf4f4f5))
+        .child(
+            div()
+                .font_weight(FontWeight::BOLD)
+                .child(format!("Card {}", item.id)),
+        )
+        .child(
+            div()
+                .text_color(rgb(0x5b5b66))
+                .child(format!("Opened {value} times")),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.))
+                .child(format!("Count: {value}"))
+                .child(plain_button("add", "Add", add))
+                .child(plain_button("reset", "Reset", reset)),
+        )
 }
 
 impl Render for Item {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let value = self.count;
         item_rendered(self.id, value);
+        if variant() == Variant::RawCards {
+            return card(self, value, cx);
+        }
         let press = cx.listener(|item: &mut Item, _: &gpui::ClickEvent, _, cx| {
             item.count += 1;
             cx.notify();
@@ -139,6 +215,45 @@ impl Render for Item {
                     .on_click(press)
                     .child("Add"),
             ),
+            Variant::RawEqual => {
+                let focus = self.focus.as_ref().expect("RawEqual items have a focus handle");
+                let disabled = false;
+                let button = div()
+                    .id("add")
+                    .role(Role::Button)
+                    .aria_label("Add")
+                    .track_focus(focus)
+                    .tab_stop(!disabled)
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h(px(32.))
+                    .px(px(12.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(rgb(0x71717a))
+                    .bg(rgb(0xf4f4f5))
+                    .text_color(rgb(0x18181b))
+                    .focus_visible(focus_ring);
+                // Enter and Space on the focused button reach `on_click` in GPUI itself.
+                let button = if disabled {
+                    button
+                        .opacity(0.5)
+                        .cursor_not_allowed()
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                } else {
+                    button
+                        .cursor_pointer()
+                        .hover(|style| style.bg(rgb(0xe4e4e7)))
+                        .active(|style| style.bg(rgb(0xd4d4d8)))
+                        .on_click(press)
+                };
+                row.flex_none()
+                    .w_full()
+                    .child(name)
+                    .child(number)
+                    .child(button.child("Add"))
+            }
             Variant::RawBase => row.flex_none().w_full().child(name).child(number).child(
                 Button::new("add")
                     .flex_none()
@@ -209,7 +324,9 @@ fn item_element(item: &Entity<Item>, index: usize) -> AnyElement {
     let view = item.clone();
     let wrapper = || div().flex().flex_none().flex_col();
     match variant() {
-        Variant::Raw | Variant::RawBase => view.into_any_element(),
+        Variant::Raw | Variant::RawBase | Variant::RawEqual | Variant::RawCards => {
+            view.into_any_element()
+        }
         Variant::RawBoxes => wrapper().child(view).into_any_element(),
         _ => wrapper()
             .child(slot(
@@ -311,7 +428,15 @@ fn open_screen() -> Entity<Screen> {
 
 pub fn set_ids(ids: std::ops::Range<usize>, cx: &mut App) {
     open_screen().update(cx, |screen, cx| {
-        screen.items = ids.map(|id| cx.new(|_| Item { id, count: 0 })).collect();
+        screen.items = ids
+            .map(|id| {
+                cx.new(|cx| Item {
+                    id,
+                    count: 0,
+                    focus: (variant() == Variant::RawEqual).then(|| cx.focus_handle()),
+                })
+            })
+            .collect();
         cx.notify();
     });
 }

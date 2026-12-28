@@ -5,7 +5,12 @@ use super::{
     layout::{LINE, Vertical},
     shared::{RING, ROOM, focus_ring, keep_in_view, keep_wheel, native, scroll_bar, use_native},
 };
-use crate::{AnyView, IntoText, Style, View, mount::mount_fn, raw, view::ItemNames};
+use crate::{
+    AnyView, IntoText, Style, View,
+    mount::{Key, KeyMap, Spot, mount_fn},
+    raw,
+    view::ItemKeys,
+};
 use gpui::{
     AnyElement, App, Bounds, ContentMask, DefiniteLength, Div, Element, ElementId, FocusHandle,
     GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, KeyDownEvent, Keystroke,
@@ -15,7 +20,6 @@ use gpui::{
 use gpui_base::{A11yDisabledExt, ScrollbarAxis, ScrollbarHandle, TestSupportExt};
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
     fmt::Debug,
     rc::Rc,
 };
@@ -63,11 +67,8 @@ where
     V: View + 'static,
 {
     let items: Vec<T> = items.into_iter().collect();
-    let mut names = ItemNames::default();
-    let keys = items
-        .iter()
-        .map(|item| names.next(&key(item)).into())
-        .collect();
+    let mut keys = ItemKeys::default();
+    let keys = items.iter().map(|item| keys.next(&key(item))).collect();
     List {
         frame: div(),
         keys: Rc::new(keys),
@@ -80,7 +81,7 @@ where
 #[must_use = "a list is only drawn when it is returned or placed inside another widget"]
 pub struct List {
     frame: Div,
-    keys: Rc<Vec<ElementId>>,
+    keys: Rc<Vec<Key>>,
     row: Rc<dyn Fn(usize) -> AnyView>,
     label: Option<String>,
 }
@@ -212,22 +213,17 @@ fn sized(mut frame: Div) -> (Div, Option<DefiniteLength>) {
 }
 
 /// The keys of the items at the last drawing, and the handles of their rows.
-type Known = Rc<RefCell<(Rc<Vec<ElementId>>, RowFocus)>>;
+type Known = Rc<RefCell<(Rc<Vec<Key>>, RowFocus)>>;
 
 /// One handle for each row, to know which row has the keyboard.
 type RowFocus = Rc<Vec<FocusHandle>>;
 
 /// Brings the list and the handles of its rows up to date with `keys`.
-fn keep_rows(
-    state: &ListState,
-    known: &Known,
-    keys: &Rc<Vec<ElementId>>,
-    cx: &mut App,
-) -> RowFocus {
+fn keep_rows(state: &ListState, known: &Known, keys: &Rc<Vec<Key>>, cx: &mut App) -> RowFocus {
     let mut known = known.borrow_mut();
     let (old_keys, old_focus) = &*known;
     if old_keys != keys {
-        let mut old: HashMap<_, _> = old_keys.iter().zip(old_focus.iter()).collect();
+        let mut old: KeyMap<_, _> = old_keys.iter().zip(old_focus.iter()).collect();
         let focus = keys.iter().map(|key| {
             let known = old.remove(key).cloned();
             known.unwrap_or_else(|| cx.focus_handle())
@@ -268,7 +264,7 @@ fn tab_to_hidden_rows(state: &ListState, row_focus: &RowFocus, window: &mut Wind
 /// The rows themselves. GPUI builds only those near the visible area.
 fn rows(
     state: ListState,
-    keys: Rc<Vec<ElementId>>,
+    keys: Rc<Vec<Key>>,
     row: Rc<dyn Fn(usize) -> AnyView>,
     gap: Option<DefiniteLength>,
     list: &FocusHandle,
@@ -280,9 +276,11 @@ fn rows(
     gpui::list(state, move |index, _, _| {
         let row = row.clone();
         let list = list.clone();
+        // Its key gives each row its own state.
+        let key = keys[index];
+        let content = mount_fn(move |_, _| row(index)).at(Spot { key, item: None });
         let element = div()
-            // The key gives each row its own state.
-            .id(keys[index].clone())
+            .id(key.id())
             .track_focus(&focus[index])
             // A press on a row gives the keyboard to the list, not to the row.
             .on_any_mouse_down(move |_, window, cx| {
@@ -296,7 +294,7 @@ fn rows(
             .aria_size_of_set(count)
             .w_full()
             .when_some(gap.filter(|_| index + 1 < count), |item, gap| item.pb(gap))
-            .child(Vertical(mount_fn(move |_, _| row(index)).0));
+            .child(Vertical(content));
         Row {
             element: element.into_any_element(),
             focus: focus[index].clone(),
@@ -586,7 +584,7 @@ fn tab_to_hidden_row(
 }
 
 /// Tells GPUI which rows are new or gone, and keeps the row at the top where it is.
-fn update_rows(state: &ListState, old: &[ElementId], new: &[ElementId], focus: &[FocusHandle]) {
+fn update_rows(state: &ListState, old: &[Key], new: &[Key], focus: &[FocusHandle]) {
     let start = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let end = old[start..]
         .iter()

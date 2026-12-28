@@ -1,15 +1,14 @@
 //! Turning values into something on the screen: views, children and text.
 
-use crate::{mount::Slot, widgets::text::text};
-use gpui::{AnyElement, ElementId, IntoElement, SharedString};
-use std::{
-    collections::HashMap,
-    fmt::{Debug, Display, Write},
-    sync::Arc,
+use crate::{
+    mount::{Key, KeyMap, SetSpot, Spot, wrapped},
+    widgets::text::text,
 };
+use gpui::{AnyElement, App, Axis, IntoElement, LayoutId, Window};
+use std::fmt::{Debug, Display, Write};
 
 /// Any view, with its type erased. [`View::view`] makes one.
-pub struct AnyView(pub(crate) AnyElement);
+pub struct AnyView(pub(crate) AnyElement, pub(crate) SetSpot);
 
 /// Something that can be drawn: a widget or a text.
 #[diagnostic::on_unimplemented(
@@ -41,7 +40,7 @@ impl View for String {
 
 /// Wraps a GPUI element as a view, for anything `rustyui` does not cover.
 pub fn raw(element: impl IntoElement) -> AnyView {
-    AnyView(element.into_any_element())
+    wrapped(element.into_element())
 }
 
 /// The content of a widget. Take it as a prop, and pass it on to `column`, `row` or another widget.
@@ -51,40 +50,20 @@ pub struct Children {
     added: usize,
 }
 
-/// A child and what tells it from its siblings: its position, or its key in [`each`].
-///
-/// A position is an [`ElementId::Integer`] and a key of [`each`] an [`ElementId::NamedInteger`], so
-/// they never collide. [`nested`] adds the positions of the groups around them.
+/// A child and what tells it from its siblings: its position, or its key in [`each`], and the
+/// positions of the groups around it.
 struct KeyedChild {
-    key: ElementId,
-    element: AnyElement,
+    key: Key,
+    view: AnyView,
+    /// Set when it is laid out.
+    layout: Option<LayoutId>,
 }
 
-/// Bits for one position in a path: enough for the 20 places of the largest tuple.
-const POSITION_BITS: u32 = 5;
-
-/// Adds `position` to a path of positions that may take `room` bits, if it still fits. No step is
-/// zero, so different paths stay different numbers.
-fn extend(path: u64, position: usize, room: u32) -> Option<u64> {
-    // Only `Children::add` counts positions, and no tuple has more than 20 places.
-    debug_assert!(position + 1 < 1 << POSITION_BITS);
-    let fits = path >> (room - POSITION_BITS) == 0;
-    fits.then(|| (path << POSITION_BITS) | (position as u64 + 1))
-}
-
-/// The key of a child of a group, once the group stands at `position` among other children.
-fn nested(position: usize, key: ElementId) -> ElementId {
-    let packed = match &key {
-        ElementId::Integer(path) => extend(*path, position, u64::BITS).map(ElementId::Integer),
-        // The number holds the path in its upper half, and which of the equal keys in its lower.
-        ElementId::NamedInteger(name, number) => extend(number >> 32, position, 32).map(|path| {
-            let same = number & u64::from(u32::MAX);
-            ElementId::NamedInteger(name.clone(), (path << 32) | same)
-        }),
-        _ => None,
-    };
-    // Groups too deep for a number.
-    packed.unwrap_or_else(|| ElementId::NamedChild(Arc::new(key), position.to_string().into()))
+impl KeyedChild {
+    fn new(key: Key, view: AnyView) -> Self {
+        let layout = None;
+        Self { key, view, layout }
+    }
 }
 
 impl Children {
@@ -97,10 +76,40 @@ impl Children {
 
     /// The children as GPUI elements. Each keeps its state when its siblings change.
     pub(crate) fn into_elements(self) -> impl Iterator<Item = AnyElement> {
-        self.items
-            .into_iter()
-            .map(|child| Slot::new(child.key, child.element))
-            .map(IntoElement::into_any_element)
+        self.place(None)
+    }
+
+    /// The children as the items of a scroll, which goes along `axis`.
+    pub(crate) fn into_items(self, axis: Axis) -> impl Iterator<Item = AnyElement> {
+        self.place(Some(axis))
+    }
+
+    fn place(self, item: Option<Axis>) -> impl Iterator<Item = AnyElement> {
+        let children = self.items.into_iter();
+        children.map(move |KeyedChild { key, view, .. }| view.at(Spot { key, item }))
+    }
+
+    /// Lays out the children where they are.
+    pub(crate) fn request_layout(&mut self, window: &mut Window, cx: &mut App) {
+        for KeyedChild { key, view, layout } in &mut self.items {
+            view.place(Spot {
+                key: *key,
+                item: None,
+            });
+            *layout = Some(view.element().request_layout(window, cx));
+        }
+    }
+
+    /// The layouts of the children, once they are laid out.
+    pub(crate) fn layouts(&self) -> impl Iterator<Item = LayoutId> {
+        self.items.iter().filter_map(|child| child.layout)
+    }
+
+    /// Runs `f` on each child as a GPUI element.
+    pub(crate) fn each(&mut self, mut f: impl FnMut(&mut AnyElement)) {
+        for child in &mut self.items {
+            f(child.view.element());
+        }
     }
 }
 
@@ -116,10 +125,8 @@ pub trait Child {
 
 impl<V: View> Child for V {
     fn add_to(self, position: usize, children: &mut Children) {
-        children.items.push(KeyedChild {
-            key: ElementId::Integer(position as u64 + 1),
-            element: self.view().0,
-        });
+        let child = KeyedChild::new(Key::position(position), self.view());
+        children.items.push(child);
     }
 }
 
@@ -133,11 +140,11 @@ impl<C: Child> Child for Option<C> {
 
 impl Child for Children {
     fn add_to(self, position: usize, children: &mut Children) {
+        let group = Key::position(position);
         let items = self.items.into_iter();
-        children.items.extend(items.map(|child| KeyedChild {
-            key: nested(position, child.key),
-            element: child.element,
-        }));
+        children
+            .items
+            .extend(items.map(|child| KeyedChild::new(group.child(child.key), child.view)));
     }
 }
 
@@ -200,28 +207,23 @@ macro_rules! tuple_into_children {
 }
 for_tuples!(tuple_into_children: A B C D E F G H I J K L M N O P Q R S T);
 
-/// Makes the name of each item of a list from its key. Equal keys are told apart by their order.
+/// Makes the key of each item of a list from what the app calls it. Equal ones are told apart by
+/// their order.
 #[derive(Default)]
-pub(crate) struct ItemNames {
-    counts: HashMap<SharedString, u64>,
-    /// Used again for each key, so writing one allocates nothing.
+pub(crate) struct ItemKeys {
+    counts: KeyMap<Key, u64>,
+    /// Used again for each item, so writing one allocates nothing.
     written: String,
 }
 
-impl ItemNames {
-    pub(crate) fn next(&mut self, key: &impl Debug) -> SharedString {
-        let (key, same) = self.count(key);
-        format!("{same}:{key}").into()
-    }
-
-    /// The key as a text, and which of the equal keys so far this one is.
-    fn count(&mut self, key: &impl Debug) -> (SharedString, u64) {
+impl ItemKeys {
+    pub(crate) fn next(&mut self, name: &impl Debug) -> Key {
         self.written.clear();
-        write!(self.written, "{key:?}").expect("a Debug implementation returned an error");
-        let key = SharedString::new(&self.written);
-        let same = self.counts.entry(key.clone()).or_default();
-        *same += 1;
-        (key, *same)
+        write!(self.written, "{name:?}").expect("a Debug implementation returned an error");
+        let key = Key::named(&self.written);
+        let count = self.counts.entry(key).or_default();
+        *count += 1;
+        key.repeated(*count)
     }
 }
 
@@ -232,16 +234,10 @@ pub fn each<T, K: Debug, V: View>(
     key: impl Fn(&T) -> K,
     view: impl Fn(T) -> V,
 ) -> Children {
-    let mut names = ItemNames::default();
+    let mut keys = ItemKeys::default();
     let items = items
         .into_iter()
-        .map(|item| {
-            let (name, same) = names.count(&key(&item));
-            KeyedChild {
-                key: ElementId::NamedInteger(name, same),
-                element: view(item).view().0,
-            }
-        })
+        .map(|item| KeyedChild::new(keys.next(&key(&item)), view(item).view()))
         .collect();
     Children { items, added: 0 }
 }
