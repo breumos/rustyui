@@ -2,15 +2,16 @@
 
 use super::{
     cover::cover,
-    shared::{Face, Ring, native},
+    face::Face,
+    shared::{Ring, native},
 };
 use crate::{
     AnyView, Callback, Color, IntoText, Read, Shadow, Style, THEME, View, mount::Spot, raw, style,
 };
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Div, Element, ElementId, GlobalElementId,
-    InspectorElementId, LayoutId, Pixels, Refineable, Role, StyleRefinement, Styled, Window,
-    accesskit, div, phi, px,
+    InspectorElementId, InteractiveElement, LayoutId, Pixels, Refineable, Role,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, accesskit, div, phi, px,
 };
 use std::{mem, panic::Location};
 
@@ -147,23 +148,19 @@ impl Pressable {
             style = style.opacity(0.5).cursor_not_allowed();
         }
         // The ring goes on top of the shadow of the box, not in its place.
-        let focus = Ring::over(theme, shadows.unwrap_or_default());
-        let face = Face {
-            id: "pressable".into(),
-            role: Role::Button,
-            label: self.name.into(),
-            disabled,
-            style,
+        let ring = Ring::over(&theme, shadows.unwrap_or_default());
+        let mut face = Face::new("pressable", Role::Button, self.name.into(), disabled, ring);
+        *face.parts().style() = style;
+        if !disabled {
+            let parts = face.parts().active(|_| pressed);
             // While keys are in use GPUI paints no hover but still lays text out with it, so the
             // text would keep the hover colour on the usual background. No hover also leaves the
             // ring alone.
-            hover: (!keyboard).then_some(hover),
-            active: Some(pressed),
-            focus,
-            group: None,
-            tab: None,
-        };
-        let on_click = Some(move |_: &ClickEvent, _: &mut Window, _: &mut App| on_press.call(()));
+            if !keyboard {
+                parts.hover(|_| hover);
+            }
+        }
+        let on_click = move |_: &ClickEvent, _: &mut Window, _: &mut App| on_press.call(());
         raw(cover(
             face.build(on_click, Unheard(self.child.at(Spot::ONLY))),
         ))

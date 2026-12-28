@@ -1,18 +1,16 @@
 //! Buttons and links.
 
 use super::{
+    cover::Fit,
+    face::Face,
     media,
-    shared::{
-        Extent, Face, Ring, Tone, control_height, fit, scaled, tone_pointer, tone_style,
-        visual_text,
-    },
+    shared::{Extent, Look, Ring, Tone, control_height, scaled, visual_text},
 };
-use crate::{AnyView, Callback, IntoText, Length, Read, THEME, View, icons, raw};
+use crate::{AnyView, Callback, IntoText, Length, Read, THEME, View, icons, mount::placed, raw};
 use gpui::{
-    App, ClickEvent, InteractiveElement, Role, SharedString, StyleRefinement, Styled, Window, phi,
-    px, transparent_black,
+    App, ClickEvent, InteractiveElement, Role, SharedString, StatefulInteractiveElement, Styled,
+    Window, phi, px, transparent_black,
 };
-use gpui_base::TestTextExt;
 
 /// A button with a text. Give it an action with `.on_press(f)`.
 pub fn button<Kind>(text: impl IntoText<Kind>) -> Button {
@@ -117,76 +115,63 @@ impl View for Button {
     fn view(self) -> AnyView {
         let (on_press, extent) = (self.on_press, self.extent);
         extent.announce();
-        let (theme, plain, disabled) = (THEME.get(), self.tone == Tone::Plain, self.disabled);
+        let (theme, disabled) = (&THEME.get(), self.disabled);
         let (height, padding, text_size, icon_size) = match self.size {
-            Size::Small => (scaled(24., theme), 8., Some(theme.text_size - 2.), 14.),
-            Size::Medium => (control_height(theme), 12., None, 16.),
-            Size::Large => (scaled(40., theme), 16., Some(theme.text_size + 2.), 20.),
+            Size::Small => (scaled(24., *theme), 8., Some(theme.text_size - 2.), 14.),
+            Size::Medium => (control_height(*theme), 12., None, 16.),
+            Size::Large => (scaled(40., *theme), 16., Some(theme.text_size + 2.), 20.),
         };
-        let mut style = tone_style(theme, self.tone, disabled);
+        let name = SharedString::from(self.name);
+        let ring = Ring::new(theme);
+        let mut face = Face::new("button", Role::Button, name.clone(), disabled, ring);
+        let look = Look::new(theme, self.tone);
+        look.dress(face.parts(), theme, disabled);
+        face.point(&look);
+        let mut it = face.parts().h(px(height)).px(px(padding));
         if disabled {
-            // Faded, as `tone_style` leaves it, the label of a coloured button cannot be read.
-            style = style.opacity(1.).text_color(theme.muted_text.hsla());
-            if !plain {
-                style = style
+            // Faded, as `dress` leaves it, the label of a coloured button cannot be read.
+            it = it.opacity(1.).text_color(theme.muted_text.hsla());
+            if self.tone != Tone::Plain {
+                it = it
                     .bg(theme.surface.hsla())
                     .border_color(theme.border.hsla());
             }
         }
-        style = style.h(px(height)).px(px(padding));
         if let Some(text_size) = text_size {
-            style = style.text_size(px(text_size));
+            it = it.text_size(px(text_size));
         }
-        let name = SharedString::from(self.name);
-        let face = |style| {
-            let (hover, active) = if disabled {
-                (None, None)
-            } else {
-                let (hover, active) = tone_pointer(theme, self.tone);
-                (Some(hover), Some(active))
-            };
-            Face {
-                id: "button".into(),
-                role: Role::Button,
-                label: name.clone(),
-                disabled,
-                style,
-                hover,
-                active,
-                focus: Ring::new(theme),
-                group: None,
-                tab: None,
-            }
-        };
-        let on_click = Some(move |_: &ClickEvent, _: &mut Window, _: &mut App| on_press.call(()));
-        let button = match self.icon {
-            Some(icon) => face(sized(style.w(px(height)).px_0(), extent))
-                .build(on_click, media::svg_icon(icon, None, icon_size)),
+        let sized = extent.width.is_some() || extent.grow;
+        it = match self.icon {
+            Some(_) => it.w(px(height)).px_0(),
             // A button of a set size can be narrower than its label, which then wraps and makes
             // the button taller.
-            None if extent.width.is_some() || extent.grow => {
-                let style = style
-                    .h_auto()
-                    .min_h(px(height))
-                    .py(px(4.))
-                    .overflow_hidden();
-                face(sized(style, extent)).build(on_click, visual_text(name.clone()).text_center())
-            }
-            None => face(sized(style, extent)).build(on_click, name.clone().test_text(name)),
+            None if sized => it
+                .h_auto()
+                .min_h(px(height))
+                .py(px(4.))
+                .overflow_hidden()
+                .text_center(),
+            // Any other is as wide as its label, which then never wraps.
+            None => it.whitespace_nowrap(),
         };
-        raw(extent.apply(fit(button)))
+        if let Some(width) = extent.width {
+            it = it.w(width.pixels());
+        }
+        if extent.grow {
+            it.flex_grow(1.).flex_shrink(1.).min_w_0();
+        }
+        let on_click = move |_: &ClickEvent, _: &mut Window, _: &mut App| on_press.call(());
+        let button = match self.icon {
+            Some(icon) => face.build(on_click, media::svg_icon(icon, None, icon_size)),
+            None => face.with_label(on_click, name),
+        };
+        let button = Fit::new(placed(button));
+        if sized {
+            raw(extent.apply(button))
+        } else {
+            placed(button)
+        }
     }
-}
-
-/// `style` with the width and growth that `extent` asks for.
-fn sized(mut style: StyleRefinement, extent: Extent) -> StyleRefinement {
-    if let Some(width) = extent.width {
-        style = style.w(width.pixels());
-    }
-    if extent.grow {
-        style = style.flex_grow(1.).flex_shrink(1.).min_w_0();
-    }
-    style
 }
 
 /// A link that opens `address` in the browser. Only `http`, `https` and `mailto` addresses open: the
@@ -280,7 +265,7 @@ impl View for Link {
             disabled,
             on_press,
         } = self;
-        let theme = THEME.get();
+        let theme = &THEME.get();
         let color = theme.primary.hsla();
         // A line under the text rather than an underline: GPUI cannot add an underline on hover.
         let mut label = visual_text(&text)
@@ -290,30 +275,24 @@ impl View for Link {
             label = label.group_hover("link", move |style| style.border_color(color));
         }
         // A link is as big as its text, and has no button look.
-        let style = tone_style(theme, Tone::Plain, disabled)
+        let (name, ring) = (text.into(), Ring::new(theme));
+        let mut face = Face::new("link", Role::Link, name, disabled, ring);
+        Look::new(theme, Tone::Plain).dress(face.parts(), theme, disabled);
+        let it = face
+            .parts()
             .h_auto()
             .px_0()
             .border_0()
             .line_height(phi())
-            .text_color(color);
-        let face = Face {
-            id: "link".into(),
-            role: Role::Link,
-            label: text.into(),
-            disabled,
-            style,
-            hover: None,
-            active: Some(StyleRefinement::default().opacity(0.7)),
-            focus: Ring::new(theme),
-            group: Some("link".into()),
-            tab: None,
+            .text_color(color)
+            .group("link");
+        if !disabled {
+            it.active(|style| style.opacity(0.7));
+        }
+        let on_click = move |_: &ClickEvent, _: &mut Window, cx: &mut App| match &on_press {
+            Some(on_press) => on_press.call(()),
+            None => open(&address, cx),
         };
-        let on_click = Some(
-            move |_: &ClickEvent, _: &mut Window, cx: &mut App| match &on_press {
-                Some(on_press) => on_press.call(()),
-                None => open(&address, cx),
-            },
-        );
-        raw(fit(face.build(on_click, label)))
+        placed(Fit::new(placed(face.build(on_click, label))))
     }
 }

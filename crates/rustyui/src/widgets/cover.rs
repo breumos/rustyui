@@ -2,11 +2,15 @@
 //! it, so each built-in widget marks its visible part with [`cover`]. An upper layer of a `stack`
 //! keeps the pointer from what is under it only there, and a tooltip belongs only there.
 
-use crate::{AnyView, raw};
+use super::frame::resolved;
+use crate::{
+    AnyView,
+    mount::{Placed, Spot},
+    raw,
+};
 use gpui::{
     AnyElement, App, Bounds, Display, Element, ElementId, GlobalElementId, HitboxBehavior,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Refineable, Style, StyleRefinement, Styled,
-    Window,
+    InspectorElementId, IntoElement, LayoutId, Pixels, StyleRefinement, Styled, Window,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -67,6 +71,21 @@ fn enter_cover(bounds: Bounds<Pixels>, window: &mut Window) -> Around {
     // Before the child's own hitboxes, so it only blocks what is under it.
     covers(bounds, window);
     AROUND.take()
+}
+
+/// Runs `f`, the prepaint of what is in an element, inside a cover over `bounds` if there are any.
+pub(super) fn covering<R>(
+    bounds: Option<Bounds<Pixels>>,
+    window: &mut Window,
+    f: impl FnOnce(&mut Window) -> R,
+) -> R {
+    let Some(bounds) = bounds else {
+        return f(window);
+    };
+    let before = enter_cover(bounds, window);
+    let result = f(window);
+    AROUND.set(before);
+    result
 }
 
 /// Writes to `covered` where the covers inside are, each time the screen is drawn.
@@ -171,15 +190,17 @@ impl Element for Region {
 /// element where a `div` with a `Region` in it would be two. The control keeps its own size in a
 /// column, and stands at the bottom in a row.
 pub(super) struct Fit {
-    child: AnyElement,
+    child: AnyView,
     style: StyleRefinement,
+    spot: Option<Spot>,
 }
 
 impl Fit {
-    pub(super) fn new(child: impl IntoElement) -> Self {
+    pub(super) fn new(child: AnyView) -> Self {
         Self {
-            child: child.into_any_element(),
+            child,
             style: StyleRefinement::default(),
+            spot: None,
         }
         .flex()
         .min_w_0()
@@ -190,6 +211,14 @@ impl Fit {
 impl Styled for Fit {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
+    }
+}
+
+impl Placed for Fit {
+    fn place(&mut self, spot: Spot) {
+        self.spot = Some(spot);
+        // This box is the item, and the control is alone in it.
+        self.child.place(Spot { item: None, ..spot });
     }
 }
 
@@ -212,9 +241,8 @@ impl Element for Fit {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, LayoutId) {
-        let child = self.child.request_layout(window, cx);
-        let mut style = Style::default();
-        style.refine(&self.style);
+        let child = self.child.element().request_layout(window, cx);
+        let style = resolved(&self.style, self.spot);
         debug_assert_eq!(style.display, Display::Flex);
         (window.request_layout(style, [child], cx), child)
     }
@@ -230,9 +258,9 @@ impl Element for Fit {
     ) {
         // The cover is the control, not the box that stretches around it.
         let bounds = window.layout_bounds(*child);
-        let before = enter_cover(bounds, window);
-        self.child.prepaint(window, cx);
-        AROUND.set(before);
+        covering(Some(bounds), window, |window| {
+            self.child.element().prepaint(window, cx);
+        });
     }
 
     fn paint(
@@ -245,6 +273,6 @@ impl Element for Fit {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.child.paint(window, cx);
+        self.child.element().paint(window, cx);
     }
 }

@@ -336,7 +336,8 @@ impl<T: Clone> From<&'static Atom<T>> for Bind<T> {
 ///
 /// Inside a `#[widget]` it is an ordinary function: `on_change(5)`.
 pub struct Callback<T = ()> {
-    run: Rc<dyn Fn(T)>,
+    /// Nothing for the default, which is made for every button and does nothing.
+    run: Option<Rc<dyn Fn(T)>>,
     /// The widget that made it. A task that `run` starts keeps the state of that widget. Not held
     /// from here, because a widget can keep a callback in its own state.
     scope: Weak<Scope>,
@@ -346,16 +347,18 @@ impl<T> Callback<T> {
     /// Runs `f` with the value on each call.
     pub fn new(f: impl Fn(T) + 'static) -> Self {
         Self {
-            run: Rc::new(f),
+            run: Some(Rc::new(f)),
             scope: runtime::scope().map_or_else(Weak::new, |scope| Rc::downgrade(&scope)),
         }
     }
 
     /// Passes `value` to the function.
     pub fn call(&self, value: T) {
-        let scope = self.scope.upgrade();
-        let _scope = scope.as_ref().map(runtime::enter);
-        (self.run)(value);
+        if let Some(run) = &self.run {
+            let scope = self.scope.upgrade();
+            let _scope = scope.as_ref().map(runtime::enter);
+            run(value);
+        }
     }
 }
 
@@ -371,6 +374,9 @@ impl<T> Clone for Callback<T> {
 /// Does nothing.
 impl<T> Default for Callback<T> {
     fn default() -> Self {
-        Self::new(|_| {})
+        Self {
+            run: None,
+            scope: Weak::new(),
+        }
     }
 }

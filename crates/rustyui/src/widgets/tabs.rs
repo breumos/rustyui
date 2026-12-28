@@ -2,8 +2,9 @@
 
 use super::{
     cover::cover,
+    face::{Face, Seat},
     layout::along,
-    shared::{Face, Ring, Seat, Tone, native, tone_pointer, tone_style, use_native, visual_text},
+    shared::{Look, Ring, Tone, native, use_native, visual_text},
 };
 use crate::{AnyView, Bind, IntoText, Read, THEME, View, mount::mount_fn, raw, view::for_tuples};
 use gpui::{
@@ -131,32 +132,25 @@ fn tab_button(
     } else {
         gpui::transparent_black()
     };
-    let (hover, active) = tone_pointer(theme, Tone::Plain);
-    let style = tone_style(theme, Tone::Plain, disabled)
+    let look = Look::new(&theme, Tone::Plain);
+    let ring = Ring::new(&theme);
+    let mut face = Face::new(index, Role::Tab, text.clone(), disabled, ring);
+    look.dress(face.parts(), &theme, disabled);
+    face.parts()
         .rounded(px(0.))
         // Only a line below, above the line under the whole bar.
         .border_0()
         .border_b_2()
         .border_color(line)
         .text_color(color.hsla());
-    let face = Face {
-        id: index.into(),
-        role: Role::Tab,
-        label: text.clone(),
-        disabled,
-        style,
-        hover: (!disabled).then_some(hover),
-        active: (!disabled).then_some(active),
-        focus: Ring::new(theme),
-        group: None,
-        tab: Some(Seat {
-            handle,
-            index,
-            count,
-            open,
-        }),
-    };
-    let on_click = Some(move |_: &ClickEvent, _: &mut Window, _: &mut App| selected.set(index));
+    face.point(&look);
+    face.sit(Seat {
+        handle,
+        index,
+        count,
+        open,
+    });
+    let on_click = move |_: &ClickEvent, _: &mut Window, _: &mut App| selected.set(index);
     face.build(on_click, visual_text(text.clone()))
 }
 

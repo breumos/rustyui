@@ -1,16 +1,23 @@
 //! Text and headings.
 
-use super::cover::{covered_if, covers};
-use crate::{AnyView, IntoText, Style, View, raw};
+use super::{
+    cover::covers,
+    frame::{paint_in, resolved},
+};
+use crate::{
+    AnyView, IntoText, Style, View,
+    mount::{Placed, Spot, id_at, placed},
+    style::InPlace,
+};
 use gpui::{
-    App, AvailableSpace, Bounds, Div, Element, ElementId, FontId, FontWeight, GlobalElementId,
-    InspectorElementId, InteractiveElement, LayoutId, ParentElement, Pixels, Role, SharedString,
-    StatefulInteractiveElement, Styled, TextAlign, TextRun, TruncateFrom, WhiteSpace, Window,
-    WrappedLine, accesskit, div, point, px, size,
+    AbsoluteLength, App, AvailableSpace, Bounds, DefiniteLength, Edges, Element, ElementId, Empty,
+    FontId, GlobalElementId, InspectorElementId, LayoutId, Length, Pixels, Refineable, Role,
+    SharedString, StyleRefinement, TextAlign, TextRun, TextStyle, TruncateFrom, WhiteSpace, Window,
+    WrappedLine, accesskit, point, px, size,
 };
 use gpui_base::TestTextExt;
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     panic::Location,
     rc::Rc,
 };
@@ -18,7 +25,7 @@ use std::{
 /// A text. Style it with `.size(20)`, `.bold()` and `.color(0x333333)`.
 pub fn text<Kind>(text: impl IntoText<Kind>) -> Text {
     Text {
-        frame: None,
+        style: None,
         text: text.into_text(),
         heading_level: None,
         max_lines: None,
@@ -47,23 +54,19 @@ headings! {
 }
 
 fn heading(level: usize, size: u8, text: String) -> Text {
-    let frame = div()
-        .min_w_0()
-        .text_size(px(size.into()))
-        .font_weight(FontWeight::BOLD);
-    Text {
-        frame: Some(frame),
+    let heading = Text {
+        style: None,
         text,
         heading_level: Some(level),
         max_lines: None,
-    }
+    };
+    heading.size(f32::from(size)).bold()
 }
 
 /// A text or a heading.
 #[must_use = "a text is only drawn when it is returned or placed inside another widget"]
 pub struct Text {
-    /// The box of a styled text. A text without a style is only its letters.
-    frame: Option<Div>,
+    style: Option<Box<StyleRefinement>>,
     text: String,
     heading_level: Option<usize>,
     max_lines: Option<usize>,
@@ -79,47 +82,22 @@ impl Text {
 }
 
 impl Style for Text {
-    fn map_frame(mut self, f: impl FnOnce(Div) -> Div) -> Self {
-        self.frame = Some(f(self.frame.unwrap_or_else(|| div().min_w_0())));
+    fn restyle(mut self, f: impl FnOnce(InPlace<'_>) -> InPlace<'_>) -> Self {
+        f(InPlace(self.style.get_or_insert_default()));
         self
     }
 }
 
 impl View for Text {
     fn view(self) -> AnyView {
-        let Self {
-            mut frame,
-            text,
-            heading_level,
-            max_lines,
-        } = self;
-        let text = SharedString::from(text);
-        // A background shows the whole box. Without one, only the letters show.
-        let filled = frame
-            .as_mut()
-            .is_some_and(|frame| frame.style().background.is_some());
-        let letters = Letters {
-            text: text.clone(),
-            // A heading itself carries the text for screen readers.
-            read_aloud: heading_level.is_none(),
-            max_lines,
-        };
-        let Some(frame) = frame else {
-            return raw(letters.test_text(text));
-        };
-        let frame = frame.child(letters);
-        match heading_level {
-            Some(level) => covered_if(
-                filled,
-                frame
-                    .id("heading")
-                    .role(Role::Heading)
-                    .aria_level(level)
-                    .aria_label(text.clone())
-                    .test_text(text),
-            ),
-            None => covered_if(filled, frame.test_text(text)),
-        }
+        placed(Letters {
+            text: self.text.into(),
+            style: self.style,
+            heading_level: self.heading_level,
+            max_lines: self.max_lines,
+            spot: None,
+            id: OnceCell::new(),
+        })
     }
 }
 
@@ -135,16 +113,21 @@ pub(crate) fn reader_is_on(on: bool) {
     READER.set(on);
 }
 
-/// The letters of a text, as one box that may shrink, where they wrap. A GPUI text alone does not
-/// give way in a row, and would need a box around it for that. Only the letters are drawn and
-/// covered, also where the box is wider. Centered and right aligned text stands in the whole box.
+/// The letters of a text in their box, which may shrink, and then they wrap. A GPUI text alone does
+/// not give way in a row, has no look, and would need a box around it for both. Only the letters are
+/// covered where the box is wider, unless it has a background. Centered and right aligned text
+/// stands in the whole box.
 ///
 /// It does not cut a text short for a `truncate` or `line_clamp` around it, which nothing public can
 /// set around a text. A built-in widget that does must not use it.
 struct Letters {
     text: SharedString,
-    read_aloud: bool,
+    style: Option<Box<StyleRefinement>>,
+    heading_level: Option<usize>,
     max_lines: Option<usize>,
+    spot: Option<Spot>,
+    /// Found when it is laid out.
+    id: OnceCell<ElementId>,
 }
 
 /// What the size of the letters depends on, besides the room for them, and the lines found for it.
@@ -208,6 +191,81 @@ impl PartialEq for Shape {
 }
 
 impl Shape {
+    fn new(
+        text: SharedString,
+        style: &TextStyle,
+        max_lines: Option<usize>,
+        window: &Window,
+    ) -> Rc<Self> {
+        let rem = window.rem_size();
+        let font_size = style.font_size.to_pixels(rem);
+        let line_height = style.line_height.to_pixels(font_size.into(), rem);
+        let run = style.to_run(text.len());
+        Rc::new(Self {
+            font: window.text_system().resolve_font(&run.font),
+            text,
+            run,
+            font_size,
+            line_height: window.pixel_snap(line_height),
+            wraps: style.white_space == WhiteSpace::Normal,
+            max_lines,
+            align: style.text_align,
+            found: RefCell::default(),
+        })
+    }
+
+    /// Lays out a box with this text in it.
+    fn request_layout(self: &Rc<Self>, frame: gpui::Style, window: &mut Window) -> LayoutId {
+        let shape = self.clone();
+        window.request_keyed_measured_layout(
+            frame,
+            self.clone(),
+            // The available room is what is inside the padding, also when the size is known.
+            move |_, available, window, cx| {
+                let wrap = match available.width {
+                    AvailableSpace::Definite(width) if shape.wraps => Some(width.max(px(0.))),
+                    _ => None,
+                };
+                let fitted = shape.within(wrap, window, cx);
+                // Where it wraps, it is as wide as the room, not only as its longest line.
+                let width = wrap.map_or(fitted.longest, |wrap| fitted.longest.min(wrap));
+                size(width, fitted.height)
+            },
+        )
+    }
+
+    /// Places the text at the top of `within`, a box without its padding and border.
+    fn lay(&self, within: Bounds<Pixels>, window: &mut Window, cx: &App) -> Laid {
+        let mut fitted = self.open(window, cx);
+        // Rounding to device pixels can make the box up to one of them narrower than measured.
+        if self.wraps && fitted.longest > within.size.width + px(1. / window.scale_factor()) {
+            fitted = self.closed(within.size.width, window, cx);
+        }
+        let width = fitted.longest.min(within.size.width);
+        let align = self.align;
+        let lined = self.run.underline.is_some() || self.run.strikethrough.is_some();
+        let (longest, height) = (fitted.longest, fitted.height);
+        if lined && align != TextAlign::Left {
+            let lines = self.apart(&fitted.lines, window);
+            fitted = Rc::new(Fitted {
+                lines,
+                longest,
+                height,
+            });
+        }
+        let left = match align {
+            TextAlign::Left => px(0.),
+            TextAlign::Center => (within.size.width - width) / 2.,
+            TextAlign::Right => within.size.width - width,
+        };
+        let letters = Bounds::new(within.origin + point(left, px(0.)), size(width, height));
+        Laid {
+            fitted,
+            letters,
+            within,
+        }
+    }
+
     /// The lines unwrapped, found once.
     fn open(&self, window: &mut Window, cx: &App) -> Rc<Fitted> {
         if let Some(open) = &self.found.borrow().open {
@@ -348,30 +406,149 @@ impl Shape {
     }
 }
 
+/// The text of a control, in the middle of the box of the control itself, so it is not a box of its
+/// own. The control says it to screen readers.
+pub(super) struct Label {
+    text: SharedString,
+    laid: Option<(Rc<Shape>, Option<Laid>)>,
+}
+
+impl Label {
+    pub(super) fn new(text: SharedString) -> Self {
+        Self { text, laid: None }
+    }
+
+    /// Lays out the box of the control, which has the text style of what is around it.
+    pub(super) fn request_layout(&mut self, frame: gpui::Style, window: &mut Window) -> LayoutId {
+        let mut style = window.text_style();
+        style.refine(&frame.text);
+        let shape = Shape::new(self.text.clone(), &style, None, window);
+        let layout = shape.request_layout(frame, window);
+        self.laid = Some((shape, None));
+        layout
+    }
+
+    /// `bounds` is the control, and `style` its look.
+    pub(super) fn prepaint(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        style: &gpui::Style,
+        window: &mut Window,
+        cx: &App,
+    ) {
+        let Some((shape, laid)) = &mut self.laid else {
+            return;
+        };
+        let room = inside(bounds, &style.padding, &style.border_widths, window);
+        let fitted = shape.within(shape.wraps.then_some(room.size.width), window, cx);
+        // Where a box around the letters would be, on whole pixels.
+        let own = size(fitted.longest.min(room.size.width), fitted.height);
+        let left = window.pixel_snap((room.size.width - own.width) / 2.);
+        let top = window.pixel_snap((room.size.height - own.height) / 2.);
+        let within = Bounds::new(room.origin + point(left, top), own);
+        *laid = Some(shape.lay(within, window, cx));
+    }
+
+    pub(super) fn paint(&self, window: &mut Window, cx: &mut App) {
+        if let Some((shape, Some(laid))) = &self.laid {
+            shown(&self.text, laid.within, window, cx);
+            laid.paint(shape, window, cx);
+        }
+    }
+}
+
+/// Lets tests find a text by what it says. It does nothing else.
+fn shown(text: &SharedString, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let mut shown = Empty.test_text(text.clone());
+    shown.paint(None, None, bounds, &mut (), &mut (), window, cx);
+}
+
 /// Where the letters are and their lines, once their box is known.
-struct Placed {
+struct Laid {
     fitted: Rc<Fitted>,
     letters: Bounds<Pixels>,
+    /// The box without its padding and border.
+    within: Bounds<Pixels>,
+}
+
+/// The part of `bounds` inside the padding and the border of `style`.
+fn inside(
+    bounds: Bounds<Pixels>,
+    padding: &Edges<DefiniteLength>,
+    border: &Edges<AbsoluteLength>,
+    window: &Window,
+) -> Bounds<Pixels> {
+    let rem = window.rem_size();
+    // As GPUI lays them out: a thin line does not round to nothing.
+    let least = 1. / window.scale_factor();
+    let edge = |padding: DefiniteLength, border: AbsoluteLength| {
+        let padding = padding.to_pixels(bounds.size.width.into(), rem);
+        let border = border.to_pixels(rem);
+        let line = if border == px(0.) {
+            border
+        } else {
+            window.pixel_snap(border).max(px(least))
+        };
+        window.pixel_snap(padding) + line
+    };
+    let (left, top) = (
+        edge(padding.left, border.left),
+        edge(padding.top, border.top),
+    );
+    let (right, bottom) = (
+        edge(padding.right, border.right),
+        edge(padding.bottom, border.bottom),
+    );
+    let room = size(
+        (bounds.size.width - left - right).max(px(0.)),
+        (bounds.size.height - top - bottom).max(px(0.)),
+    );
+    Bounds::new(bounds.origin + point(left, top), room)
+}
+
+impl Placed for Letters {
+    fn place(&mut self, spot: Spot) {
+        self.spot = Some(spot);
+    }
 }
 
 impl Element for Letters {
     type RequestLayoutState = Rc<Shape>;
-    type PrepaintState = Placed;
+    type PrepaintState = Laid;
 
     fn id(&self) -> Option<ElementId> {
-        (self.read_aloud && READER.get()).then(|| "text".into())
+        let name = match self.heading_level {
+            Some(_) => "heading",
+            None if READER.get() => "text",
+            None => return None,
+        };
+        let id = self.id.get_or_init(|| match self.spot {
+            Some(spot) => id_at(spot, &name),
+            None => name.into(),
+        });
+        Some(id.clone())
     }
 
     fn source_location(&self) -> Option<&'static Location<'static>> {
         None
     }
 
-    fn a11y_role(&self) -> Option<accesskit::Role> {
-        self.read_aloud.then_some(accesskit::Role::Label)
+    fn a11y_role(&self) -> Option<Role> {
+        Some(match self.heading_level {
+            Some(_) => Role::Heading,
+            None => Role::Label,
+        })
     }
 
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
-        node.set_value(self.text.to_string());
+        let text = self.text.to_string();
+        match self.heading_level {
+            Some(level) => {
+                node.set_label(text);
+                node.set_level(level);
+            }
+            None => node.set_value(text),
+        }
     }
 
     fn request_layout(
@@ -381,41 +558,19 @@ impl Element for Letters {
         window: &mut Window,
         _: &mut App,
     ) -> (LayoutId, Rc<Shape>) {
-        let style = window.text_style();
-        let rem = window.rem_size();
-        let font_size = style.font_size.to_pixels(rem);
-        let line_height = style.line_height.to_pixels(font_size.into(), rem);
-        let run = style.to_run(self.text.len());
-        let shape = Rc::new(Shape {
-            font: window.text_system().resolve_font(&run.font),
-            text: self.text.clone(),
-            run,
-            font_size,
-            line_height: window.pixel_snap(line_height),
-            wraps: style.white_space == WhiteSpace::Normal,
-            max_lines: self.max_lines,
-            align: style.text_align,
-            found: RefCell::default(),
-        });
+        let mut style = window.text_style();
         let mut frame = gpui::Style::default();
-        frame.min_size.width = px(0.).into();
-        let measured = shape.clone();
-        let layout = window.request_keyed_measured_layout(
-            frame,
-            shape.clone(),
-            move |known, available, window, cx| {
-                let room = known.width.or(match available.width {
-                    AvailableSpace::Definite(width) => Some(width),
-                    _ => None,
-                });
-                let wrap = room.filter(|_| measured.wraps);
-                let fitted = measured.within(wrap, window, cx);
-                // Where it wraps, it is as wide as the room, not only as its longest line.
-                let width = wrap.map_or(fitted.longest, |wrap| fitted.longest.min(wrap));
-                size(known.width.unwrap_or(width), fitted.height)
-            },
-        );
-        (layout, shape)
+        if let Some(own) = &self.style {
+            style.refine(&own.text);
+            frame = resolved(own, self.spot);
+        } else if self.spot.is_some_and(|spot| spot.item.is_some()) {
+            frame.flex_shrink = 0.;
+        }
+        if frame.min_size.width == Length::Auto {
+            frame.min_size.width = px(0.).into();
+        }
+        let shape = Shape::new(self.text.clone(), &style, self.max_lines, window);
+        (shape.request_layout(frame, window), shape)
     }
 
     fn prepaint(
@@ -426,32 +581,24 @@ impl Element for Letters {
         shape: &mut Rc<Shape>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Placed {
-        let mut fitted = shape.open(window, cx);
-        // Rounding to device pixels can make the box up to one of them narrower than measured.
-        if shape.wraps && fitted.longest > bounds.size.width + px(1. / window.scale_factor()) {
-            fitted = shape.closed(bounds.size.width, window, cx);
-        }
-        let width = fitted.longest.min(bounds.size.width);
-        let align = shape.align;
-        let lined = shape.run.underline.is_some() || shape.run.strikethrough.is_some();
-        let (longest, height) = (fitted.longest, fitted.height);
-        if lined && align != TextAlign::Left {
-            let lines = shape.apart(&fitted.lines, window);
-            fitted = Rc::new(Fitted {
-                lines,
-                longest,
-                height,
-            });
-        }
-        let left = match align {
-            TextAlign::Left => px(0.),
-            TextAlign::Center => (bounds.size.width - width) / 2.,
-            TextAlign::Right => bounds.size.width - width,
+    ) -> Laid {
+        let filled = self
+            .style
+            .as_ref()
+            .is_some_and(|it| it.background.is_some());
+        let within = match &self.style {
+            Some(style) => {
+                let (mut padding, mut border) = (Edges::default(), Edges::default());
+                padding.refine(&style.padding);
+                border.refine(&style.border_widths);
+                inside(bounds, &padding, &border, window)
+            }
+            None => bounds,
         };
-        let letters = Bounds::new(bounds.origin + point(left, px(0.)), size(width, height));
-        covers(letters, window);
-        Placed { fitted, letters }
+        let laid = shape.lay(within, window, cx);
+        // A background shows the whole box. Without one, only the letters show.
+        covers(if filled { bounds } else { laid.letters }, window);
+        laid
     }
 
     fn paint(
@@ -460,18 +607,33 @@ impl Element for Letters {
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         shape: &mut Rc<Shape>,
-        Placed { fitted, letters }: &mut Placed,
+        laid: &mut Laid,
         window: &mut Window,
         cx: &mut App,
     ) {
+        shown(&self.text, bounds, window, cx);
+        match &self.style {
+            Some(style) => paint_in(style, bounds, window, cx, |window, cx| {
+                laid.paint(shape, window, cx);
+            }),
+            None => laid.paint(shape, window, cx),
+        }
+    }
+}
+
+impl Laid {
+    fn paint(&self, shape: &Shape, window: &mut Window, cx: &mut App) {
         let align = shape.align;
         // Each line is placed across what it is painted within.
         let within = match align {
-            TextAlign::Left => *letters,
-            _ => Bounds::new(bounds.origin, size(bounds.size.width, letters.size.height)),
+            TextAlign::Left => self.letters,
+            _ => {
+                let across = size(self.within.size.width, self.letters.size.height);
+                Bounds::new(self.within.origin, across)
+            }
         };
         let (mut origin, height) = (within.origin, shape.line_height);
-        let lines = &fitted.lines;
+        let lines = &self.fitted.lines;
         for line in lines.0.iter().chain(&lines.1) {
             let within = Some(within);
             line.paint_background(origin, height, align, within, window, cx)

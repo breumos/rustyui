@@ -4,7 +4,7 @@ use crate::{
     mount::{Key, KeyMap, SetSpot, Spot, wrapped},
     widgets::text::text,
 };
-use gpui::{AnyElement, Axis, IntoElement};
+use gpui::{AnyElement, App, Axis, IntoElement, LayoutId, Window};
 use std::fmt::{Debug, Display, Write};
 
 /// Any view, with its type erased. [`View::view`] makes one.
@@ -55,6 +55,15 @@ pub struct Children {
 struct KeyedChild {
     key: Key,
     view: AnyView,
+    /// Set when it is laid out.
+    layout: Option<LayoutId>,
+}
+
+impl KeyedChild {
+    fn new(key: Key, view: AnyView) -> Self {
+        let layout = None;
+        Self { key, view, layout }
+    }
 }
 
 impl Children {
@@ -77,7 +86,30 @@ impl Children {
 
     fn place(self, item: Option<Axis>) -> impl Iterator<Item = AnyElement> {
         let children = self.items.into_iter();
-        children.map(move |KeyedChild { key, view }| view.at(Spot { key, item }))
+        children.map(move |KeyedChild { key, view, .. }| view.at(Spot { key, item }))
+    }
+
+    /// Lays out the children where they are.
+    pub(crate) fn request_layout(&mut self, window: &mut Window, cx: &mut App) {
+        for KeyedChild { key, view, layout } in &mut self.items {
+            view.place(Spot {
+                key: *key,
+                item: None,
+            });
+            *layout = Some(view.element().request_layout(window, cx));
+        }
+    }
+
+    /// The layouts of the children, once they are laid out.
+    pub(crate) fn layouts(&self) -> impl Iterator<Item = LayoutId> {
+        self.items.iter().filter_map(|child| child.layout)
+    }
+
+    /// Runs `f` on each child as a GPUI element.
+    pub(crate) fn each(&mut self, mut f: impl FnMut(&mut AnyElement)) {
+        for child in &mut self.items {
+            f(child.view.element());
+        }
     }
 }
 
@@ -93,10 +125,8 @@ pub trait Child {
 
 impl<V: View> Child for V {
     fn add_to(self, position: usize, children: &mut Children) {
-        children.items.push(KeyedChild {
-            key: Key::position(position),
-            view: self.view(),
-        });
+        let child = KeyedChild::new(Key::position(position), self.view());
+        children.items.push(child);
     }
 }
 
@@ -112,10 +142,9 @@ impl Child for Children {
     fn add_to(self, position: usize, children: &mut Children) {
         let group = Key::position(position);
         let items = self.items.into_iter();
-        children.items.extend(items.map(|child| KeyedChild {
-            key: group.child(child.key),
-            view: child.view,
-        }));
+        children
+            .items
+            .extend(items.map(|child| KeyedChild::new(group.child(child.key), child.view)));
     }
 }
 
@@ -208,10 +237,7 @@ pub fn each<T, K: Debug, V: View>(
     let mut keys = ItemKeys::default();
     let items = items
         .into_iter()
-        .map(|item| KeyedChild {
-            key: keys.next(&key(&item)),
-            view: view(item).view(),
-        })
+        .map(|item| KeyedChild::new(keys.next(&key(&item)), view(item).view()))
         .collect();
     Children { items, added: 0 }
 }

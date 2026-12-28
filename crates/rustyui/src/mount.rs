@@ -8,9 +8,9 @@ use crate::{
     runtime::{self, Memory, Place, Scope},
 };
 use gpui::{
-    A11ySubtreeBuilder, AnyElement, App, AppContext, Axis, Bounds, Element, ElementId, Entity,
-    EntityId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, ParentElement, Pixels,
-    Role, Styled, Window, accesskit, div,
+    A11ySubtreeBuilder, AnyElement, App, AppContext, Axis, Bounds, Element, ElementId, Empty,
+    Entity, EntityId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, ParentElement,
+    Pixels, Role, Styled, Window, accesskit, div,
 };
 use std::{
     any::TypeId,
@@ -175,7 +175,7 @@ pub(crate) trait Placed: Element {
 }
 
 /// Tells the element in here where it stands.
-pub(crate) type SetSpot = fn(AnyElement, Spot) -> AnyElement;
+pub(crate) type SetSpot = fn(&mut AnyElement, Spot);
 
 /// The view of an element that keeps its size by itself when it is the item of a scroll.
 pub(crate) fn placed<E: Placed>(element: E) -> AnyView {
@@ -190,31 +190,41 @@ pub(crate) fn wrapped<E: Element>(element: E) -> AnyView {
         there: OnceCell::new(),
     };
     AnyView(element.into_any(), |element, spot| {
-        let element = set_spot::<Wrapped<E>>(element, spot);
+        set_spot::<Wrapped<E>>(element, spot);
         let Some(axis) = spot.item else {
-            return element;
+            return;
         };
+        let inner = std::mem::replace(element, Empty.into_any());
         // It stretches its child across, as the scroll itself would.
-        let item = div().flex().flex_none().child(element);
-        match axis {
+        let item = div().flex().flex_none().child(inner);
+        *element = match axis {
             Axis::Horizontal => item,
             Axis::Vertical => item.flex_col(),
         }
-        .into_any_element()
+        .into_any_element();
     })
 }
 
-fn set_spot<E: Placed>(mut element: AnyElement, spot: Spot) -> AnyElement {
+fn set_spot<E: Placed>(element: &mut AnyElement, spot: Spot) {
     let inner: &mut E = element.downcast_mut().expect("an element keeps its type");
     inner.place(spot);
-    element
 }
 
 impl AnyView {
+    /// Tells the element of this view that it stands at `spot`.
+    pub(crate) fn place(&mut self, spot: Spot) {
+        (self.1)(&mut self.0, spot);
+    }
+
+    /// The element of this view, where it is.
+    pub(crate) fn element(&mut self) -> &mut AnyElement {
+        &mut self.0
+    }
+
     /// The element of this view, at `spot`.
-    pub(crate) fn at(self, spot: Spot) -> AnyElement {
-        let Self(element, set) = self;
-        set(element, spot)
+    pub(crate) fn at(mut self, spot: Spot) -> AnyElement {
+        self.place(spot);
+        self.0
     }
 }
 
@@ -329,6 +339,12 @@ pub(crate) fn lay_out_at<R>(
     let result = lay_out(window);
     AROUND.with_borrow_mut(|around| around.place = outside);
     result
+}
+
+/// The id of what is at `spot` and is called `name` there, such as the id it would have in GPUI.
+pub(crate) fn id_at(spot: Spot, name: &impl Hash) -> ElementId {
+    let place = AROUND.with_borrow(|around| around.place.child(spot.key));
+    place.child(Key::hashed(name)).id()
 }
 
 /// Finds or makes the [`Host`] for its place on the screen, and draws the widget there.
