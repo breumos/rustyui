@@ -7,7 +7,13 @@ use super::{
 };
 use crate::{
     Align, AnyView, Children, IntoChildren, IntoText, Justify, Read, Style, THEME, View,
-    mount::placed, raw, style::InPlace,
+    mount::{Placed, SetSpot, Spot, placed},
+    raw,
+    style::{
+        StyleData,
+        states::{More, Stated},
+        write,
+    },
 };
 use gpui::{
     AnyElement, App, Axis, Bounds, DefiniteLength, Div, Element, ElementId, EntityId, FocusHandle,
@@ -15,9 +21,10 @@ use gpui::{
     LayoutId, ParentElement, Pixels, Role, ScrollHandle, Stateful, StatefulInteractiveElement,
     StyleRefinement, Styled, Window, canvas, div, point, px,
 };
-use gpui_base::{A11yDisabledExt, ScrollbarAxis};
+use gpui_base::{A11yDisabledExt, ScrollbarAxis, layer_priority};
 use std::{
     cell::{Cell, RefCell},
+    panic::Location,
     rc::Rc,
 };
 
@@ -56,14 +63,14 @@ enum Arrangement {
 #[must_use = "a layout is only drawn when it is returned or placed inside another widget"]
 pub struct Layout {
     arrangement: Arrangement,
-    style: Box<StyleRefinement>,
+    style: Box<StyleData>,
     children: Children,
 }
 
 impl Layout {
     fn new(arrangement: Arrangement, children: impl IntoChildren) -> Self {
-        let mut style = Box::<StyleRefinement>::default();
-        let it = InPlace(&mut style);
+        let mut style = Box::<StyleData>::default();
+        let it = style.write();
         match arrangement {
             Arrangement::Column => it.flex().flex_col(),
             Arrangement::Row => it.flex().flex_row(),
@@ -81,11 +88,12 @@ impl Layout {
     /// Where the children stand across the layout: left to right in a column, top to bottom in a
     /// row. Without this they are stretched. It does nothing on a [`stack`].
     pub fn align(self, align: Align) -> Self {
-        self.restyle(|it| match align {
+        write(self, |it| match align {
             Align::Start => it.items_start(),
             Align::Center => it.items_center(),
             Align::End => it.items_end(),
             Align::Stretch => it.items_stretch(),
+            Align::Baseline => it.items_baseline(),
         })
     }
 
@@ -93,25 +101,26 @@ impl Layout {
     /// row. It shows only where the layout is larger than its children. It does nothing on a
     /// [`stack`].
     pub fn justify(self, justify: Justify) -> Self {
-        self.restyle(|it| match justify {
+        write(self, |it| match justify {
             Justify::Start => it.justify_start(),
             Justify::Center => it.justify_center(),
             Justify::End => it.justify_end(),
             Justify::Between => it.justify_between(),
+            Justify::Around => it.justify_around(),
+            Justify::Evenly => it.justify_evenly(),
         })
     }
 
     /// Starts a new line, or a new column, with the children that do not fit. It does nothing on a
     /// [`stack`].
     pub fn wrap(self) -> Self {
-        self.restyle(|it| it.flex_wrap())
+        write(self, |it| it.flex_wrap())
     }
 }
 
 impl Style for Layout {
-    fn restyle(mut self, f: impl FnOnce(InPlace<'_>) -> InPlace<'_>) -> Self {
-        f(InPlace(&mut self.style));
-        self
+    fn style_data(&mut self) -> &mut StyleData {
+        &mut self.style
     }
 }
 
@@ -135,7 +144,111 @@ impl View for Layout {
                 (false, layers.into_children())
             }
         };
-        placed(Frame::new(self.style, row, children))
+        let z = z_index(&self.style);
+        raised(placed(Frame::new(self.style, row, children)), z)
+    }
+}
+
+/// The most a [`z_index`](crate::LayoutStyle::z_index) counts. Popups of the library start above it.
+const MOST_Z: u16 = 99;
+
+/// What `style` has for [`z_index`](crate::LayoutStyle::z_index).
+pub(super) fn z_index(style: &StyleData) -> Option<u16> {
+    style.rare().and_then(|more| more.layout.z)
+}
+
+/// The view in the layer that `z` asks for, or the view itself.
+#[inline]
+pub(super) fn raised(view: AnyView, z: Option<u16>) -> AnyView {
+    match z.filter(|&z| z > 0) {
+        Some(z) => in_layer(view, z),
+        None => view,
+    }
+}
+
+#[inline(never)]
+fn in_layer(view: AnyView, z: u16) -> AnyView {
+    let AnyView(child, set) = view;
+    placed(Raised {
+        child: Some(child),
+        set,
+        z: z.min(MOST_Z),
+        priority: 0,
+    })
+}
+
+/// Lays out in its place as its child does, and draws the child later, above the elements that are
+/// not raised. What is in it keeps the pointer from what is under it, as the upper layer of a
+/// [`stack`] does.
+struct Raised {
+    child: Option<AnyElement>,
+    set: SetSpot,
+    z: u16,
+    priority: usize,
+}
+
+impl Placed for Raised {
+    fn place(&mut self, spot: Spot) {
+        if let Some(child) = &mut self.child {
+            (self.set)(child, spot);
+        }
+    }
+}
+
+impl Element for Raised {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        // Inside a dialog the layer is above the dialog, and below what the dialog opens.
+        self.priority = layer_priority(usize::from(self.z));
+        let child = self
+            .child
+            .take()
+            .expect("a raised element is laid out once");
+        let mut region = layer(child).into_any_element();
+        let layout = region.request_layout(window, cx);
+        self.child = Some(region);
+        (layout, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        _: &mut App,
+    ) {
+        let child = self.child.take().expect("a raised element is drawn once");
+        window.defer_draw(child, window.element_offset(), self.priority, None);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        _: &mut Window,
+        _: &mut App,
+    ) {
     }
 }
 
@@ -153,8 +266,10 @@ pub(super) fn side_by_side<R>(row: bool, f: impl FnOnce() -> R) -> R {
 /// except while a text field in it has the keyboard. Tab stops at it only if nothing inside takes
 /// the keyboard.
 pub fn scroll(children: impl IntoChildren) -> Scroll {
+    let mut style = Box::<StyleData>::default();
+    style.write().flex().flex_col().min_w_0().min_h_0();
     Scroll {
-        frame: div().flex().flex_col().min_w_0().min_h_0(),
+        style,
         children: children.into_children(),
         horizontal: false,
         label: None,
@@ -164,7 +279,7 @@ pub fn scroll(children: impl IntoChildren) -> Scroll {
 /// Made with [`scroll`].
 #[must_use = "a layout is only drawn when it is returned or placed inside another widget"]
 pub struct Scroll {
-    frame: Div,
+    style: Box<StyleData>,
     children: Children,
     horizontal: bool,
     label: Option<String>,
@@ -185,20 +300,22 @@ impl Scroll {
 }
 
 impl Style for Scroll {
-    fn map_frame(mut self, f: impl FnOnce(Div) -> Div) -> Self {
-        self.frame = f(self.frame);
-        self
+    fn style_data(&mut self) -> &mut StyleData {
+        &mut self.style
     }
 }
 
 impl View for Scroll {
     fn view(self) -> AnyView {
         let Self {
-            mut frame,
+            mut style,
             children,
             horizontal,
             label,
         } = self;
+        style.settle();
+        let z = z_index(&style);
+        let states = style.rare().map(|it| it.states.clone());
         // As items they overflow. Without that they would shrink.
         let items = children.into_items(if horizontal {
             Axis::Horizontal
@@ -208,14 +325,21 @@ impl View for Scroll {
 
         // The space around and between the children scrolls with them.
         let mut area = div().id("area").flex().flex_auto().min_w_0().min_h_0();
-        let style = frame.style();
+        let style = &mut style.base;
         area.style().padding = std::mem::take(&mut style.padding);
         area.style().gap = std::mem::take(&mut style.gap);
         area.style().align_items = style.align_items.take();
         reach_out(area.style(), horizontal);
 
         let area = area.children(items);
-        native(move |window, cx| scrolling(frame, area, horizontal, label, window, cx))
+        let mut frame = div();
+        *frame.style() = std::mem::take(style);
+        raised(
+            native(move |window, cx| {
+                scrolling(frame, area, horizontal, label, states.as_ref(), window, cx)
+            }),
+            z,
+        )
     }
 }
 
@@ -225,6 +349,7 @@ fn scrolling(
     area: Stateful<Div>,
     horizontal: bool,
     label: Option<String>,
+    states: Option<&More>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
@@ -265,7 +390,6 @@ fn scrolling(
     );
     let mut frame = frame
         .id("scroll")
-        .relative()
         .child(area)
         .child(watch.absolute())
         .child(scroll_bar(axis, &handle));
@@ -283,6 +407,7 @@ fn scrolling(
     let frame = keep_in_view(frame, handle, axis);
     // Tells a scroll around this one where to look when this one gets the keyboard.
     let frame = frame.a11y_disabled(false);
+    let frame = Stated::of(frame, states);
     let frame = covered_if(filled, frame);
     if horizontal {
         raw(along(true, frame.0))
@@ -300,7 +425,10 @@ fn reach_out(area: &mut StyleRefinement, horizontal: bool) {
         (&mut area.padding.bottom, &mut area.margin.bottom),
         (&mut area.padding.left, &mut area.margin.left),
     ] {
-        let own = pixels(*padding);
+        // A part of the parent is not known here, and is taken to be enough.
+        let Some(own) = pixels(*padding) else {
+            continue;
+        };
         if own < px(RING) {
             *padding = Some(px(RING).into());
             *margin = Some((own - px(RING)).into());
@@ -312,7 +440,7 @@ fn reach_out(area: &mut StyleRefinement, horizontal: bool) {
     } else {
         &mut area.padding.right
     };
-    if pixels(*side) < px(ROOM) {
+    if pixels(*side).is_some_and(|own| own < px(ROOM)) {
         // What the area reaches out by is part of the room.
         let out = if horizontal {
             &mut area.margin.bottom
@@ -572,9 +700,13 @@ impl Element for Along {
     }
 }
 
-/// A length that was set in pixels, or none.
-fn pixels(length: Option<DefiniteLength>) -> Pixels {
-    length.map_or(px(0.), |length| length.to_pixels(px(0.).into(), px(0.)))
+/// A length in pixels, where none is 0. Not known for a part of the parent.
+fn pixels(length: Option<DefiniteLength>) -> Option<Pixels> {
+    match length {
+        Some(DefiniteLength::Absolute(length)) => Some(length.to_pixels(px(0.))),
+        Some(DefiniteLength::Fraction(_)) => None,
+        None => Some(px(0.)),
+    }
 }
 
 /// Takes the free space, and so pushes its siblings apart.

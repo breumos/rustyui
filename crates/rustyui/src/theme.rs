@@ -3,6 +3,7 @@
 use crate::{Atom, Color, atom};
 use gpui::{App, px};
 use gpui_base::ThemeAppearance;
+use std::cell::Cell;
 
 /// The theme of the whole app. Setting it restyles every built-in widget:
 /// `THEME.set(Theme::dark())`.
@@ -104,8 +105,21 @@ impl Theme {
         }
     }
 
-    fn is_dark(&self) -> bool {
-        self.background.luminance() < self.text.luminance()
+    /// Whether the text is lighter than what is behind it.
+    pub(crate) fn is_dark(&self) -> bool {
+        thread_local! {
+            /// The last colours, as every colour token of a screen asks for the same ones.
+            static LAST: Cell<Option<(Color, Color, bool)>> = const { Cell::new(None) };
+        }
+        let (background, text) = (self.background, self.text);
+        match LAST.get() {
+            Some((behind, before, dark)) if (behind, before) == (background, text) => dark,
+            _ => {
+                let dark = background.luminance() < text.luminance();
+                LAST.set(Some((background, text, dark)));
+                dark
+            }
+        }
     }
 
     /// Passes the theme to `gpui-base`, which draws text fields, scrollbars and popups.

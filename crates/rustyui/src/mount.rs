@@ -371,14 +371,12 @@ struct Built {
 fn hosts_at(spot: Option<Spot>, window: &mut Window) -> (Rc<Hosts>, Key, bool) {
     let id = match spot {
         Some(spot) => {
-            let place = AROUND.with_borrow(|around| {
-                let hosts = around.hosts.clone();
-                hosts.map(|hosts| (hosts, around.place.child(spot.key), false))
-            });
-            if let Some(place) = place {
-                return place;
+            let (hosts, place) =
+                AROUND.with_borrow(|around| (around.hosts.clone(), around.place.child(spot.key)));
+            if let Some(hosts) = hosts {
+                return (hosts, place, false);
             }
-            spot.key.id()
+            place.id()
         }
         None => ElementId::Integer(0),
     };

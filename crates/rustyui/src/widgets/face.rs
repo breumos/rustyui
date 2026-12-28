@@ -4,12 +4,15 @@ use super::{
     shared::{Look, Ring},
     text::Label,
 };
-use crate::mount::{Placed, Spot, id_at, lay_out_at};
+use crate::{
+    mount::{Placed, Spot, id_at, lay_out_at},
+    style::states::{Looks, More, Pointed, background, pressed},
+};
 use gpui::{
     A11ySubtreeBuilder, App, Bounds, ClickEvent, Div, DivFrameState, Element, ElementId,
-    FocusHandle, GlobalElementId, Hitbox, InspectorElementId, InteractiveElement, Interactivity,
-    IntoElement, KeyDownEvent, LayoutId, MouseButton, ParentElement, Pixels, Role, SharedString,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, accesskit, div,
+    FocusHandle, GlobalElementId, Hitbox, Hsla, InspectorElementId, InteractiveElement,
+    Interactivity, IntoElement, KeyDownEvent, LayoutId, MouseButton, ParentElement, Pixels, Role,
+    SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, accesskit, div,
 };
 use gpui_base::{A11yDisabledExt, ObservedElement, TestSupportExt};
 use std::{cell::OnceCell, panic::Location};
@@ -26,6 +29,24 @@ pub(super) struct Face {
     ring: Ring,
     /// The handle the button is given instead of making one, and whether Tab stops at it.
     handle: Option<(FocusHandle, bool)>,
+    /// What the pointer and the keyboard change, if the developer gave a look for them.
+    watched: Option<Box<Watched>>,
+}
+
+/// The looks the developer gave under the pointer, pressed and with the keyboard on it, and what
+/// the button has of its own below them.
+struct Watched {
+    states: More,
+    own: Own,
+}
+
+/// What a button looks like of its own under the pointer and while pressed.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Own {
+    pub(super) hover: Option<Hsla>,
+    pub(super) active: Option<Hsla>,
+    /// How solid it is while pressed.
+    pub(super) fade: Option<f32>,
 }
 
 /// What GPUI's methods write to, where it is.
@@ -71,6 +92,7 @@ impl Face {
             disabled,
             ring,
             handle: None,
+            watched: None,
         };
         face.parts().0.element_id = Some(id.into());
         face.parts().role(role).aria_label(name);
@@ -84,10 +106,53 @@ impl Face {
 
     /// The backgrounds of a button of `tone`, also under the pointer and while pressed.
     pub(super) fn point(&mut self, look: &Look) {
-        if !self.disabled {
-            self.parts()
-                .hover(|style| style.bg(look.hover))
-                .active(|style| style.bg(look.active));
+        self.own(Own {
+            hover: Some(look.hover),
+            active: Some(look.active),
+            fade: None,
+        });
+    }
+
+    /// The looks the button has of its own under the pointer and while pressed. Call it after
+    /// [`looks`](Self::looks): the looks the developer gives go over them. Without any, GPUI does
+    /// it all.
+    pub(super) fn own(&mut self, own: Own) {
+        if self.disabled {
+            return;
+        }
+        if let Some(watched) = &mut self.watched {
+            watched.own = own;
+            return;
+        }
+        if let Some(color) = own.hover {
+            self.parts().hover(|style| style.bg(color));
+        }
+        if own.active.is_some() || own.fade.is_some() {
+            self.parts().active(|mut style| {
+                if let Some(color) = own.active {
+                    style = style.bg(color);
+                }
+                if let Some(fade) = own.fade {
+                    style = style.opacity(fade);
+                }
+                style
+            });
+        }
+    }
+
+    /// The looks the developer gave. A disabled button takes none of them.
+    pub(super) fn looks(&mut self, states: Option<Box<More>>) {
+        let Some(states) = states.filter(|it| !self.disabled && !it.is_empty()) else {
+            return;
+        };
+        match &mut self.watched {
+            Some(watched) => watched.states.add(*states),
+            None => {
+                self.watched = Some(Box::new(Watched {
+                    states: *states,
+                    own: Own::default(),
+                }));
+            }
         }
     }
 
@@ -113,6 +178,16 @@ impl Face {
 
     fn finish(mut self, on_click: impl OnClick, label: Option<Label>) -> Control {
         let disabled = self.disabled;
+        let states = self.watched.take().map(|watched| {
+            let Watched { states, own } = *watched;
+            let mut all = More {
+                hover: own.hover.map(background),
+                active: pressed(own.active, own.fade),
+                ..More::default()
+            };
+            all.add(states);
+            Box::new(all)
+        });
         let Parts(interactivity) = self.parts();
         if disabled {
             interactivity.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
@@ -127,6 +202,8 @@ impl Face {
         Control {
             inner: Some(plate.test_support().a11y_disabled(disabled)),
             disabled,
+            states,
+            base: None,
             ring: Some(self.ring),
             handle: self.handle,
             spot: None,
@@ -148,6 +225,10 @@ fn claim_enter(event: &KeyDownEvent, window: &mut Window, _: &mut App) {
 pub(super) struct Control {
     inner: Option<Body>,
     disabled: bool,
+    /// How it looks under the pointer, pressed and with the keyboard on it. None while disabled.
+    states: Option<Box<More>>,
+    /// The style the control was made with, kept because `inner` is given the one that applies.
+    base: Option<Box<StyleRefinement>>,
     ring: Option<Ring>,
     /// The handle the control is given instead of making one, and whether Tab stops at it.
     handle: Option<(FocusHandle, bool)>,
@@ -163,8 +244,8 @@ impl Placed for Control {
 }
 
 impl Element for Control {
-    type RequestLayoutState = <Body as Element>::RequestLayoutState;
-    type PrepaintState = <Body as Element>::PrepaintState;
+    type RequestLayoutState = (<Body as Element>::RequestLayoutState, Looks);
+    type PrepaintState = (<Body as Element>::PrepaintState, Pointed);
 
     fn id(&self) -> Option<ElementId> {
         let id = self.id.get_or_init(|| {
@@ -187,6 +268,7 @@ impl Element for Control {
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         let mut inner = self.inner.take().expect("a control is laid out once");
+        let mut looks = Looks::default();
         if let Some(id) = id {
             let (handle, stop) = match self.handle.take() {
                 Some(given) => given,
@@ -202,19 +284,31 @@ impl Element for Control {
             if !self.disabled || focused {
                 inner = inner.track_focus(&handle.tab_index(0).tab_stop(stop && !self.disabled));
             }
+            let keys = focused && window.last_input_was_keyboard();
+            let own_ring = self
+                .states
+                .as_ref()
+                .is_none_or(|it| it.focus_visible.is_none());
             if let Some(ring) = self.ring.take()
-                && focused
-                && window.last_input_was_keyboard()
+                && keys
+                && own_ring
             {
                 inner = inner.focus_visible(|style| ring.style(style));
             }
+            if let Some(states) = self.states.as_deref() {
+                let base = self
+                    .base
+                    .get_or_insert_with(|| Box::new((*inner.interactivity().base_style).clone()));
+                looks = Looks::of(base, Some(states), Some(id), keys, window);
+                *inner.interactivity().base_style = looks.style(base).clone();
+            }
         }
         let spot = self.spot.unwrap_or(Spot::ONLY);
-        let laid_out = lay_out_at(Some(spot), window, |window| {
+        let (layout, state) = lay_out_at(Some(spot), window, |window| {
             inner.request_layout(id, inspector, window, cx)
         });
         self.inner = Some(inner);
-        laid_out
+        (layout, (state, looks))
     }
 
     fn prepaint(
@@ -222,14 +316,19 @@ impl Element for Control {
         id: Option<&GlobalElementId>,
         inspector: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        layout: &mut Self::RequestLayoutState,
+        (layout, _): &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        self.inner
+        let more = self.states.as_deref();
+        // Under the hitbox of the button itself, which is on top.
+        let pointed = Pointed::insert(more, false, bounds, window);
+        let inner = self
+            .inner
             .as_mut()
-            .expect("a control is laid out before it is painted")
-            .prepaint(id, inspector, bounds, layout, window, cx)
+            .expect("a control is laid out before it is painted");
+        let state = pointed.around(|| inner.prepaint(id, inspector, bounds, layout, window, cx));
+        (state, pointed)
     }
 
     fn paint(
@@ -237,11 +336,12 @@ impl Element for Control {
         id: Option<&GlobalElementId>,
         inspector: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        layout: &mut Self::RequestLayoutState,
-        prepaint: &mut Self::PrepaintState,
+        (layout, looks): &mut Self::RequestLayoutState,
+        (prepaint, pointed): &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
+        looks.follow(pointed, window, cx);
         self.inner
             .as_mut()
             .expect("a control is laid out before it is painted")
@@ -260,7 +360,7 @@ impl Element for Control {
 
     fn a11y_synthetic_children(
         &mut self,
-        prepaint: &mut Self::PrepaintState,
+        (prepaint, _): &mut Self::PrepaintState,
         builder: &mut A11ySubtreeBuilder,
     ) {
         if let Some(inner) = &mut self.inner {

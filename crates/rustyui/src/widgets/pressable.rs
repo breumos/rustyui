@@ -3,17 +3,20 @@
 use super::{
     cover::cover,
     face::Face,
+    layout::{raised, z_index},
     shared::{Ring, native},
 };
 use crate::{
-    AnyView, Callback, Color, IntoText, Read, Shadow, Style, THEME, View, mount::Spot, raw, style,
+    AnyView, Callback, IntoText, Look, Read, StateStyle, Style, THEME, View,
+    mount::Spot,
+    raw,
+    style::{StyleData, states::refine},
 };
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Div, Element, ElementId, GlobalElementId,
-    InspectorElementId, InteractiveElement, LayoutId, Pixels, Refineable, Role,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, accesskit, div, phi, px,
+    AnyElement, App, Bounds, ClickEvent, Element, ElementId, GlobalElementId, InspectorElementId,
+    LayoutId, Pixels, Refineable, Role, StyleRefinement, Styled, Window, accesskit, phi, px,
 };
-use std::{mem, panic::Location};
+use std::panic::Location;
 
 /// Makes any content one button. `name` says what it does: screen readers read it, and nothing of
 /// the content. Do not put a control inside.
@@ -37,9 +40,7 @@ pub fn pressable<Kind>(name: impl IntoText<Kind>, child: impl View) -> Pressable
     Pressable {
         name: name.into_text(),
         child: child.view(),
-        frame: div(),
-        hover: PressableStyle::default(),
-        pressed: PressableStyle::default(),
+        style: Box::default(),
         disabled: false,
         on_press: Callback::default(),
     }
@@ -58,9 +59,7 @@ pub fn pressable<Kind>(name: impl IntoText<Kind>, child: impl View) -> Pressable
 pub struct Pressable {
     name: String,
     child: AnyView,
-    frame: Div,
-    hover: PressableStyle,
-    pressed: PressableStyle,
+    style: Box<StyleData>,
     disabled: bool,
     on_press: Callback,
 }
@@ -88,49 +87,49 @@ impl Pressable {
         self
     }
 
-    /// How it looks under the pointer. This does not show while the keyboard is in use.
-    ///
-    /// ```
-    /// # use rustyui::prelude::*;
-    /// pressable("Save", text("Save")).hover(|it| it.background(0xf4f4f5));
-    /// ```
-    pub fn hover(mut self, style: impl FnOnce(PressableStyle) -> PressableStyle) -> Self {
-        self.hover = style(self.hover);
-        self
-    }
-
-    /// How it looks while the mouse button is held down on it. This goes over the
-    /// [`hover`](Self::hover) look.
+    /// How it looks while the mouse button is held down on it: the same as
+    /// [`active`](StateStyle::active).
     ///
     /// ```
     /// # use rustyui::prelude::*;
     /// pressable("Save", text("Save")).pressed(|it| it.opacity(0.7));
     /// ```
-    pub fn pressed(mut self, style: impl FnOnce(PressableStyle) -> PressableStyle) -> Self {
-        self.pressed = style(self.pressed);
+    pub fn pressed(self, style: impl FnOnce(Look) -> Look) -> Self {
+        self.active(style)
+    }
+
+    /// How it looks while the keyboard is on it. This replaces the ring that shows there.
+    ///
+    /// ```
+    /// # use rustyui::prelude::*;
+    /// pressable("Save", text("Save")).focus_visible(|it| it.border(2, 0x1d4ed8));
+    /// ```
+    pub fn focus_visible(mut self, style: impl FnOnce(Look) -> Look) -> Self {
+        refine(&mut self.style.more().states.focus_visible, style);
         self
     }
 }
 
 impl Style for Pressable {
-    fn map_frame(mut self, f: impl FnOnce(Div) -> Div) -> Self {
-        self.frame = f(self.frame);
-        self
+    fn style_data(&mut self) -> &mut StyleData {
+        &mut self.style
     }
 }
 
 impl View for Pressable {
     fn view(self) -> AnyView {
-        native(move |window, _| self.build(window.last_input_was_keyboard()))
+        native(move |_, _| self.build())
     }
 }
 
 impl Pressable {
-    fn build(mut self, keyboard: bool) -> AnyView {
+    fn build(mut self) -> AnyView {
         let theme = THEME.get();
-        let own = mem::take(self.frame.style());
+        self.style.settle();
+        let z = z_index(&self.style);
+        let own = &self.style.base;
         let shadows = own.box_shadow.clone();
-        let (hover, pressed, on_press) = (self.hover.0, self.pressed.0, self.on_press);
+        let on_press = self.on_press;
         let disabled = self.disabled;
         // The content starts at the top as in a column, and keeps its usual lines.
         let mut style = StyleRefinement::default()
@@ -143,7 +142,7 @@ impl Pressable {
         if !disabled {
             style = style.cursor_pointer();
         }
-        style.refine(&own);
+        style.refine(own);
         if disabled {
             style = style.opacity(0.5).cursor_not_allowed();
         }
@@ -151,29 +150,21 @@ impl Pressable {
         let ring = Ring::over(&theme, shadows.unwrap_or_default());
         let mut face = Face::new("pressable", Role::Button, self.name.into(), disabled, ring);
         *face.parts().style() = style;
-        if !disabled {
-            let parts = face.parts().active(|_| pressed);
-            // While keys are in use GPUI paints no hover but still lays text out with it, so the
-            // text would keep the hover colour on the usual background. No hover also leaves the
-            // ring alone.
-            if !keyboard {
-                parts.hover(|_| hover);
-            }
+        if let Some(more) = self.style.rare() {
+            face.looks((!more.states.is_empty()).then(|| Box::new(more.states.clone())));
         }
         let on_click = move |_: &ClickEvent, _: &mut Window, _: &mut App| on_press.call(());
-        raw(cover(
-            face.build(on_click, Unheard(self.child.at(Spot::ONLY))),
-        ))
+        raised(
+            raw(cover(
+                face.build(on_click, Unheard(self.child.at(Spot::ONLY))),
+            )),
+            z,
+        )
     }
 }
 
-/// What [`Pressable::hover`] and [`Pressable::pressed`] may change: colours, the shadow and how
-/// solid the box is. None of these moves anything, and nothing else can be written there:
-///
-/// ```compile_fail,E0599
-/// # use rustyui::prelude::*;
-/// pressable("Save", text("Save")).hover(|it| it.padding(8));
-/// ```
+/// What the closure of [`hover`](StateStyle::hover), [`active`](StateStyle::active) and
+/// [`focus_visible`](Pressable::focus_visible) gets. It is a [`Look`], with all styles.
 ///
 /// A look used in several places is a plain function:
 ///
@@ -186,67 +177,7 @@ impl Pressable {
 ///
 /// pressable("Save", text("Save")).hover(lifted);
 /// ```
-#[derive(Default)]
-#[must_use = "a style does nothing until it is returned from `hover` or `pressed`"]
-pub struct PressableStyle(StyleRefinement);
-
-impl PressableStyle {
-    /// The colour behind the box.
-    ///
-    /// ```
-    /// # use rustyui::prelude::*;
-    /// pressable("Save", text("Save")).hover(|it| it.background(0xf4f4f5));
-    /// ```
-    pub fn background(mut self, color: impl Into<Color>) -> Self {
-        self.0 = self.0.bg(color.into().hsla());
-        self
-    }
-
-    /// The colour of the text inside, except text that has a colour of its own.
-    ///
-    /// ```
-    /// # use rustyui::prelude::*;
-    /// pressable("Save", text("Save")).hover(|it| it.color(0x1d4ed8));
-    /// ```
-    pub fn color(mut self, color: impl Into<Color>) -> Self {
-        self.0 = self.0.text_color(color.into().hsla());
-        self
-    }
-
-    /// The colour of the border, which shows where the box has one.
-    ///
-    /// ```
-    /// # use rustyui::prelude::*;
-    /// let save = pressable("Save", text("Save")).border(1, 0xd4d4d8);
-    /// save.hover(|it| it.border_color(0x1d4ed8));
-    /// ```
-    pub fn border_color(mut self, color: impl Into<Color>) -> Self {
-        self.0 = self.0.border_color(color.into().hsla());
-        self
-    }
-
-    /// A shadow under the box.
-    ///
-    /// ```
-    /// # use rustyui::prelude::*;
-    /// pressable("Save", text("Save")).hover(|it| it.shadow(Shadow::Medium));
-    /// ```
-    pub fn shadow(mut self, shadow: Shadow) -> Self {
-        self.0 = style::shadowed(self.0, shadow);
-        self
-    }
-
-    /// How solid the box and what is in it are, from 0 for unseen to 1.
-    ///
-    /// ```
-    /// # use rustyui::prelude::*;
-    /// pressable("Save", text("Save")).pressed(|it| it.opacity(0.7));
-    /// ```
-    pub fn opacity(mut self, opacity: f32) -> Self {
-        self.0 = self.0.opacity(opacity.clamp(0., 1.));
-        self
-    }
-}
+pub type PressableStyle = Look;
 
 /// The content of a button, which screen readers skip: the button says its name.
 struct Unheard(AnyElement);

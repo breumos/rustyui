@@ -7,7 +7,7 @@ use super::{
     },
 };
 use crate::{
-    AnyView, Bind, Children, IntoChildren, IntoText, Style, View,
+    AnyView, Bind, Children, IntoChildren, IntoText, View, WordStyle,
     app::{Place, way_back},
     heading2, raw,
 };
