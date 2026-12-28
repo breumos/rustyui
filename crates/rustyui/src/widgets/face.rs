@@ -32,9 +32,6 @@ pub(super) struct Face {
     handle: Option<(FocusHandle, bool)>,
     /// What the pointer and the keyboard change, if the developer gave a look for them.
     watched: Option<Box<Watched>>,
-    /// The background under the pointer, if the developer gave no look.
-    tint: Option<Hsla>,
-    group: Option<&'static str>,
 }
 
 /// The looks the developer gave under the pointer, pressed and with the keyboard on it, and what
@@ -97,8 +94,6 @@ impl Face {
             ring,
             handle: None,
             watched: None,
-            tint: None,
-            group: None,
         };
         face.parts().0.element_id = Some(id.into());
         face.parts().role(role).aria_label(name);
@@ -112,7 +107,9 @@ impl Face {
 
     /// Lets the parts inside change with `group_hover(name, ..)`.
     pub(super) fn group(&mut self, name: &'static str) {
-        self.group = Some(name);
+        if inside() {
+            self.parts().group(name);
+        }
     }
 
     /// The backgrounds of a button of `tone`, also under the pointer and while pressed.
@@ -135,7 +132,11 @@ impl Face {
             watched.own = own;
             return;
         }
-        self.tint = own.hover;
+        if let Some(color) = own.hover
+            && inside()
+        {
+            self.parts().hover(|style| style.bg(color));
+        }
         if own.active.is_some() || own.fade.is_some() {
             self.parts().active(|mut style| {
                 if let Some(color) = own.active {
@@ -218,8 +219,6 @@ impl Face {
             inner: Some(plate.test_support().a11y_disabled(disabled)),
             disabled,
             states,
-            tint: self.tint,
-            group: self.group,
             base: None,
             ring: Some(self.ring),
             handle: self.handle,
@@ -244,10 +243,6 @@ pub(super) struct Control {
     disabled: bool,
     /// How it looks under the pointer, pressed and with the keyboard on it. None while disabled.
     states: Option<Box<More>>,
-    /// The background under the pointer, and the group whose parts change under it. GPUI does
-    /// both, so it only gets them while the pointer is in the window.
-    tint: Option<Hsla>,
-    group: Option<&'static str>,
     /// The style the control was made with, kept because `inner` is given the one that applies.
     base: Option<Box<StyleRefinement>>,
     ring: Option<Ring>,
@@ -290,14 +285,6 @@ impl Element for Control {
     ) -> (LayoutId, Self::RequestLayoutState) {
         let mut inner = self.inner.take().expect("a control is laid out once");
         let mut looks = Looks::default();
-        if inside() {
-            if let Some(color) = self.tint {
-                inner = inner.hover(|style| style.bg(color));
-            }
-            if let Some(group) = self.group {
-                inner = inner.group(group);
-            }
-        }
         if let Some(id) = id {
             let (handle, stop) = match self.handle.take() {
                 Some(given) => given,
