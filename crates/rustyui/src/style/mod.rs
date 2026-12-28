@@ -4,6 +4,8 @@
 pub(crate) mod boxes;
 pub(crate) mod layout;
 pub(crate) mod motion;
+mod place;
+mod shadow;
 pub(crate) mod states;
 pub(crate) mod values;
 pub(crate) mod words;

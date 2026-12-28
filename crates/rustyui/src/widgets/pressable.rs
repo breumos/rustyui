@@ -3,7 +3,7 @@
 use super::{
     cover::cover,
     face::Face,
-    layout::side_by_side,
+    lanes::side_by_side,
     shared::{Ring, native},
 };
 use crate::{

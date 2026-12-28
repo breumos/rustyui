@@ -2,8 +2,8 @@
 
 use super::{
     cover::{cover, covered_in},
-    layout::along_at,
-    shared::visual_text,
+    lanes::along_at,
+    shared::{pixels, visual_text},
 };
 use crate::{
     AnyView, Color, FULL, IntoText, Length, Read, Style, THEME, View, icons,
@@ -214,10 +214,6 @@ impl Image {
 /// `frame` includes them, so the image fills what is left of it, also when a look changes it. The
 /// corners are as round as the inside of the box.
 fn inside_padding(frame: &StyleRefinement) -> StyleRefinement {
-    let pixels = |length: DefiniteLength| match length {
-        DefiniteLength::Absolute(length) => Some(length.to_pixels(px(0.))),
-        DefiniteLength::Fraction(_) => None,
-    };
     let less = |side: Option<gpui::Length>, edges: [Option<DefiniteLength>; 4]| match side {
         Some(gpui::Length::Definite(side)) => {
             let edges = edges.into_iter().flatten().map(pixels);

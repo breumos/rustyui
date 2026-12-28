@@ -61,7 +61,8 @@ pub struct Children {
     reordered: bool,
 }
 
-/// How many children are built before they are laid out. What they hold still fits a cache then.
+/// How many children are built, then laid out. Measured (docs/session/t1-log.md): 16 at a time is
+/// faster than one by one, and 8 or 32 are no better.
 const AT_A_TIME: usize = 16;
 
 /// A child and what tells it from its siblings: its position, or its key in [`each`], and the
@@ -100,10 +101,7 @@ impl Children {
     }
 
     /// Lays out the children where they are, as the items of a scroll that goes along `item` if
-    /// there is one.
-    ///
-    /// They are built some at a time and then laid out, not one by one. The code of both together
-    /// is larger than the fastest cache of a processor, and would be read again for each child.
+    /// there is one. They are built and laid out [`AT_A_TIME`] at a time.
     pub(crate) fn request_layout(&mut self, item: Option<Axis>, window: &mut Window, cx: &mut App) {
         let count = self.items.len();
         // What was laid out elsewhere is not of a child.

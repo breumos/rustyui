@@ -132,12 +132,10 @@ fn evenly_and_around_leave_room_between_and_at_the_edges() {
     let (origin, _, width) = measure(at_start);
     let room = px(300.) - width * 3.;
 
-    // Evenly: the same room before A, between and after.
     let (a, between, _) = measure(evenly);
     assert!((between - room / 4.).abs() < px(1.), "between {between:?}");
     assert!((a - origin - room / 4.).abs() < px(1.), "edge {a:?}");
 
-    // Around: half of that room at each edge.
     let (a, between, _) = measure(around);
     assert!((between - room / 3.).abs() < px(1.), "between {between:?}");
     assert!((a - origin - room / 6.).abs() < px(1.), "edge {a:?}");
@@ -146,14 +144,12 @@ fn evenly_and_around_leave_room_between_and_at_the_edges() {
 #[widget]
 fn by_hand() -> impl View {
     column((
-        // 300 wide: the first takes one share, the second two.
         row((
             text("Share1").grow_by(1).basis(0),
             text("Share2").grow_by(2).basis(0),
         ))
         .width(300),
         row((text("Tall").height(60), text("Self").align_self(Align::End))).height(60),
-        // Placed from the corner of the box that holds it.
         column((text("Placed").absolute().right(5).bottom(7),))
             .width(200)
             .height(100),

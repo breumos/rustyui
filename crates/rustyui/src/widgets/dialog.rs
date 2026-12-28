@@ -1,10 +1,10 @@
 //! Dialogs.
 
 use super::{
-    layout::{Vertical, scroll_with_key},
-    shared::{
-        OnDrop, click_away, keep_in_view, keep_scroll_keys, native, panel, scroll_bar, use_native,
-    },
+    lanes::Vertical,
+    scroll::scroll_with_key,
+    scrollbar::{keep_in_view, keep_scroll_keys, scroll_bar},
+    shared::{OnDrop, click_away, native, panel, use_native},
 };
 use crate::{
     AnyView, Bind, Children, IntoChildren, IntoText, View, WordStyle,

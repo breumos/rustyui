@@ -1,6 +1,6 @@
 //! A box that builds what is in it by the room it gets.
 
-use super::{frame::Frame, layout::remembered, shared::native};
+use super::{frame::Frame, lanes::remembered, shared::native};
 use crate::{
     AnyView, IntoChildren, Style, View,
     mount::{Spot, mount_fn, placed},

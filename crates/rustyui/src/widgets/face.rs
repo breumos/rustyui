@@ -1,13 +1,10 @@
 //! The parts of a button.
 
-use super::{
-    shared::{Look, Ring},
-    text::Label,
-};
+use super::{shared::Ring, text::Label, tone::Palette};
 use crate::{
     input::{inside, shows_focus},
-    mount::{Placed, Spot, id_at, lay_out_at},
-    style::states::{Looks, More, Pointed, background, pressed},
+    mount::{Placed, Spot, lay_out_at},
+    style::states::{Looks, More, Pointed, background, id_of, pressed},
 };
 use gpui::{
     A11ySubtreeBuilder, App, Bounds, ClickEvent, Div, DivFrameState, Element, ElementId,
@@ -113,7 +110,7 @@ impl Face {
     }
 
     /// The backgrounds of a button of `tone`, also under the pointer and while pressed.
-    pub(super) fn point(&mut self, look: &Look) {
+    pub(super) fn point(&mut self, look: &Palette) {
         self.own(Own {
             hover: Some(look.hover),
             active: Some(look.active),
@@ -267,7 +264,7 @@ impl Element for Control {
         let id = self.id.get_or_init(|| {
             let own = self.inner.as_ref().and_then(Element::id);
             let own = own.expect("a control is made with an id");
-            self.spot.map_or(own.clone(), |spot| id_at(spot, &own))
+            id_of(self.spot, own)
         });
         Some(id.clone())
     }

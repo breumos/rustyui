@@ -4,7 +4,8 @@ use super::{
     cover::cover,
     face::{Face, Seat},
     frame::Frame,
-    shared::{Look, Ring, Tone, native, use_native, visual_text},
+    shared::{Ring, native, use_native, visual_text},
+    tone::{Palette, Tone},
 };
 use crate::{
     AnyView, Bind, IntoChildren, IntoText, Read, THEME, View, mount::mount_fn, raw,
@@ -135,7 +136,7 @@ fn tab_button(
     } else {
         gpui::transparent_black()
     };
-    let look = Look::new(&theme, Tone::Plain);
+    let look = Palette::new(&theme, Tone::Plain);
     let ring = Ring::new(&theme);
     let mut face = Face::new(index, Role::Tab, text.clone(), disabled, ring);
     look.dress(face.parts(), &theme, disabled);
