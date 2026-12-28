@@ -3,7 +3,6 @@
 use super::{
     cover::covers,
     frame::{paint_in, prepaint_in, resolved},
-    layout::{raised, z_index},
 };
 use crate::{
     AnyView, IntoText, Style, View, WordStyle,
@@ -93,23 +92,17 @@ impl Style for Text {
 
 impl View for Text {
     fn view(mut self) -> AnyView {
-        let mut z = None;
         if let Some(style) = &mut self.style {
             style.settle();
-            z = z_index(style);
         }
-        let letters = placed(Letters {
+        placed(Letters {
             text: self.text.into(),
             style: self.style,
             heading_level: self.heading_level,
             max_lines: self.max_lines,
             spot: None,
             id: OnceCell::new(),
-        });
-        match z {
-            Some(_) => raised(letters, z),
-            None => letters,
-        }
+        })
     }
 }
 
@@ -215,7 +208,7 @@ impl Shape {
         let font_size = style.font_size.to_pixels(rem);
         let line_height = style.line_height.to_pixels(font_size.into(), rem);
         let run = style.to_run(text.len());
-        // Text that ends with an ellipsis is found like text of one line that is wrapped.
+        // Truncating text is measured like wrapped text of one line.
         let truncates = style.text_overflow.is_some();
         Rc::new(Self {
             font: window.text_system().resolve_font(&run.font),
@@ -260,7 +253,7 @@ impl Shape {
         let measured = self.found.borrow().measured;
         let near = measured.filter(|measured| (*measured - room).abs() <= pixel);
         let open = self.open(window, cx);
-        // GPUI can know the size from an earlier drawing, and then the last question was another.
+        // GPUI may reuse a size from an earlier frame, so the last width asked can differ from `room`.
         if !self.wraps || near.is_none() && open.longest <= room + pixel {
             return open;
         }
@@ -542,8 +535,7 @@ impl Placed for Letters {
 
 impl Element for Letters {
     /// Also the box of the letters, where only the layout knows how big the padding is.
-    // The layout of the letters is boxed: it is only found for padding in percent, and a state of
-    // one word less is moved in the registers instead of by a call.
+    // The Option<Box<LayoutId>> holds the padding box; it is only set for padding in percent.
     type RequestLayoutState = (Rc<Shape>, Option<Box<LayoutId>>, Looks);
     type PrepaintState = (Laid, Pointed);
 
@@ -600,6 +592,7 @@ impl Element for Letters {
         let mut looks = Looks::default();
         if let Some(own) = &self.style {
             looks = Looks::of(&own.base, own.rare(), id, window, cx);
+            looks.raise(own.index());
             let own = looks.style(&own.base);
             style.refine(&own.text);
             frame = resolved(own, self.spot);

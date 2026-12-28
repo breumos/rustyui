@@ -5,6 +5,7 @@ use super::{
     text::Label,
 };
 use crate::{
+    input::{inside, shows_focus},
     mount::{Placed, Spot, id_at, lay_out_at},
     style::states::{Looks, More, Pointed, background, pressed},
 };
@@ -104,6 +105,13 @@ impl Face {
         Parts(self.frame.interactivity())
     }
 
+    /// Lets the parts inside change with `group_hover(name, ..)`.
+    pub(super) fn group(&mut self, name: &'static str) {
+        if inside() {
+            self.parts().group(name);
+        }
+    }
+
     /// The backgrounds of a button of `tone`, also under the pointer and while pressed.
     pub(super) fn point(&mut self, look: &Look) {
         self.own(Own {
@@ -124,7 +132,9 @@ impl Face {
             watched.own = own;
             return;
         }
-        if let Some(color) = own.hover {
+        if let Some(color) = own.hover
+            && inside()
+        {
             self.parts().hover(|style| style.bg(color));
         }
         if own.active.is_some() || own.fade.is_some() {
@@ -290,17 +300,7 @@ impl Element for Control {
             if !self.disabled || focused {
                 inner = inner.track_focus(&handle.tab_index(0).tab_stop(stop && !self.disabled));
             }
-            let keys = focused && window.last_input_was_keyboard();
-            let own_ring = self
-                .states
-                .as_ref()
-                .is_none_or(|it| it.focus_visible.is_none());
-            if let Some(ring) = self.ring.take()
-                && keys
-                && own_ring
-            {
-                inner = inner.focus_visible(|style| ring.style(style));
-            }
+            let keys = focused && shows_focus(window, cx);
             if let Some(states) = self.states.as_deref() {
                 let base = self
                     .base
@@ -308,11 +308,18 @@ impl Element for Control {
                 looks = Looks::of_native(base, states, id, keys, window, cx);
                 *inner.interactivity().base_style = looks.style(base).clone();
             }
+            if let Some(ring) = self.ring.take()
+                && keys
+                && !looks.marks_focus()
+            {
+                inner = inner.focus(|style| ring.style(style));
+            }
         }
         let spot = self.spot.unwrap_or(Spot::ONLY);
         let (layout, state) = lay_out_at(Some(spot), window, |window| {
             looks.around(|| inner.request_layout(id, inspector, window, cx))
         });
+        looks.raise(None);
         self.inner = Some(inner);
         (layout, (state, looks))
     }
@@ -327,14 +334,12 @@ impl Element for Control {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let more = self.states.as_deref();
-        // Under the hitbox of the button itself, which is on top.
-        let pointed = Pointed::insert(more, false, bounds, window);
         let inner = self
             .inner
             .as_mut()
             .expect("a control is laid out before it is painted");
-        let state = looks.around(|| {
-            pointed.around(|| inner.prepaint(id, inspector, bounds, layout, window, cx))
+        let (pointed, state) = Pointed::over(more, false, bounds, window, |window| {
+            looks.around(|| inner.prepaint(id, inspector, bounds, layout, window, cx))
         });
         (state, pointed)
     }
@@ -438,8 +443,11 @@ impl Element for Plate {
         cx: &mut App,
     ) -> Option<Hitbox> {
         if let Some(state) = state {
-            let frame = &mut self.frame;
-            return frame.prepaint(id, inspector, bounds, state, window, cx);
+            let own = self
+                .frame
+                .prepaint(id, inspector, bounds, state, window, cx);
+            // On top of what is in the button, where a layer would keep the pointer from it.
+            return own.map(|own| window.insert_hitbox(own.bounds, own.behavior));
         }
         let (label, size) = (&mut self.label, bounds.size);
         let interactivity = self.frame.interactivity();

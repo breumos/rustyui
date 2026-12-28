@@ -5,11 +5,15 @@
 //! looks starts from what it gives.
 
 use super::{
-    Look, Style, boxes,
+    Look, Style, boxes, layout,
     motion::{Keyframes, Motion, Moves, Moving, Values, while_text_moves},
     values::Ramp,
 };
-use crate::mount::{Spot, id_at};
+use crate::{
+    input::Input,
+    mount::{Spot, id_at},
+    order::set_index,
+};
 use gpui::{
     A11ySubtreeBuilder, App, Bounds, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior,
     HitboxId, InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton,
@@ -71,9 +75,10 @@ impl More {
         Some(only)
     }
 
-    /// Only the motion, for a box that takes none of the looks.
+    /// Only the motion, for a box that takes none of the looks. What is in it still has its group.
     pub(crate) fn motion(self) -> Self {
         Self {
+            group: self.group,
             moves: self.moves,
             ramp: self.ramp,
             ..Self::default()
@@ -98,6 +103,11 @@ impl More {
         let of = |look: &Look| look.data().rare()?.states.ramp.as_deref().copied();
         let own = self.ramp.as_deref().copied();
         self.looks(now).rev().find_map(of).or(own)
+    }
+
+    /// The index in the last look that has one now.
+    fn index(&self, now: Now) -> Option<u16> {
+        self.looks(now).rev().find_map(|look| look.data().index())
     }
 
     /// Whether nothing is set.
@@ -134,21 +144,102 @@ pub(crate) struct Now {
     pub(crate) focus_visible: bool,
 }
 
-/// The style of a widget now: `base` with the looks that count over it, or `None` when none does.
-/// Later ones win: focus, the group under the pointer, the widget under the pointer, the group
-/// pressed, the widget pressed.
-pub(crate) fn applying(more: &More, now: Now, base: &StyleRefinement) -> Option<StyleRefinement> {
-    let mut applied: Option<StyleRefinement> = None;
+/// The style of a widget now and the colours of its sides: `base` and `boxes` with the looks that
+/// count over them, or `None` when none does. Later ones win: focus, the group under the pointer,
+/// the widget under the pointer, the group pressed, the widget pressed.
+fn applying(
+    more: &More,
+    now: Now,
+    base: &StyleRefinement,
+    boxes: Option<&boxes::More>,
+) -> Option<(StyleRefinement, boxes::More)> {
+    let mut applied: Option<(StyleRefinement, boxes::More)> = None;
     for look in more.looks(now) {
-        let style = applied.get_or_insert_with(|| base.clone());
-        gpui::Refineable::refine(style, &look.data().base);
+        let (style, boxes) =
+            applied.get_or_insert_with(|| (base.clone(), boxes.cloned().unwrap_or_default()));
+        let look = look.data();
+        boxes.add(look.rare().map(|more| &more.boxes), &look.base);
+        layout::lay_over(style, &look.base);
+    }
+    if let Some((style, boxes)) = &mut applied {
+        boxes.settle(style);
     }
     applied
 }
 
+/// The same style for all that look the same: what cannot be seen is gone, and what is not set is
+/// as if it was set to what shows without it.
+fn seen(
+    (mut style, mut boxes): (StyleRefinement, boxes::More),
+    window: &Window,
+) -> (StyleRefinement, boxes::More) {
+    let around = window.text_style();
+    style.mouse_cursor = None;
+    style.opacity.get_or_insert(1.);
+    style
+        .background
+        .get_or_insert(gpui::transparent_black().into());
+    style.box_shadow.get_or_insert_default();
+    style.text.color.get_or_insert(around.color);
+    style.text.font_size.get_or_insert(around.font_size);
+    let widths = &mut style.border_widths;
+    let mut line = false;
+    let sides = [
+        &mut widths.top,
+        &mut widths.right,
+        &mut widths.bottom,
+        &mut widths.left,
+    ];
+    for (width, color) in sides.into_iter().zip(&mut boxes.sides) {
+        if width.get_or_insert(gpui::px(0.).into()).is_zero() {
+            *color = None;
+        } else {
+            *color = color.or(style.border_color);
+            line = true;
+        }
+    }
+    style.border_color = style.border_color.filter(|_| line);
+    (style, boxes)
+}
+
+/// Whether the look for the keyboard shows now, and changes something that can be seen in
+/// `applied`, which has all looks.
+fn marks_focus(
+    more: &More,
+    now: Now,
+    (base, boxes): (&StyleRefinement, Option<&boxes::More>),
+    applied: &Option<(StyleRefinement, boxes::More)>,
+    window: &Window,
+) -> bool {
+    now.focus_visible && {
+        let without = Now {
+            focus_visible: false,
+            ..now
+        };
+        let look = |applied: Option<_>| {
+            let own = || (base.clone(), boxes.cloned().unwrap_or_default());
+            seen(applied.unwrap_or_else(own), window)
+        };
+        look(applying(more, without, base, boxes)) != look(applied.clone())
+    }
+}
+
 /// What the pointer did to a widget, kept from one drawing to the next.
 #[derive(Clone, Default)]
-pub(crate) struct Tracker(Rc<Cell<Now>>);
+pub(crate) struct Tracker(Rc<Cell<Pointer>>);
+
+#[derive(Clone, Copy, Default)]
+struct Pointer {
+    now: Now,
+    /// The [`turn`](Input::turn) of the pointer that this counts for.
+    turn: u32,
+    /// How many times the widget, and the group it is in, went from under the pointer since it last
+    /// did something.
+    losses: [u8; 2],
+}
+
+/// The pointer comes back to a widget by itself while it lost it fewer times than this.
+const LOSSES: u8 = 2;
 
 impl Tracker {
     /// The tracker of the element `id`.
@@ -159,10 +250,11 @@ impl Tracker {
         })
     }
 
-    /// What is so now. While keys are in use nothing is under the pointer, as in GPUI.
+    /// What is so now. While keys are in use nothing is under the pointer, as in GPUI, and a
+    /// finger is not over anything.
     pub(crate) fn now(&self, window: &Window) -> Now {
-        let seen = self.0.get();
-        if window.last_input_was_keyboard() {
+        let seen = self.0.get().now;
+        if window.last_input_was_keyboard() || window.last_input_was_touch() {
             return Now {
                 hovered: false,
                 group_hovered: false,
@@ -172,75 +264,86 @@ impl Tracker {
         seen
     }
 
+    /// Changes what is so, and says whether it was not so before.
+    fn change(&self, change: impl FnOnce(&mut Now)) -> bool {
+        let mut pointer = self.0.get();
+        let before = pointer.now;
+        change(&mut pointer.now);
+        self.0.set(pointer);
+        pointer.now != before
+    }
+
+    /// What is under a pointer that did not move changed: a layer came or went, or something moved.
+    /// It can go and come back once, as when a toast passes. After that it does not come back by
+    /// itself, or a look that takes the pointer from its own widget would go on and off without an
+    /// end.
+    fn catch_up(&self, live: [bool; 2], turn: u32) {
+        let mut pointer = self.0.get();
+        if pointer.turn != turn {
+            (pointer.turn, pointer.losses) = (turn, [0; 2]);
+        }
+        let now = &mut pointer.now;
+        let was = [&mut now.hovered, &mut now.group_hovered];
+        for ((was, live), losses) in was.into_iter().zip(live).zip(&mut pointer.losses) {
+            if *was && !live {
+                *losses = losses.saturating_add(1);
+            }
+            *was = live && (*was || *losses < LOSSES);
+        }
+        self.0.set(pointer);
+    }
+
     /// Follows the pointer for the drawing after this, and draws again when it changes what shows.
     /// Call it while painting.
     pub(crate) fn follow(&self, at: &Pointed, window: &mut Window, cx: &App) {
         let (own, group) = (at.hitbox().map(|it| it.id), at.group());
-        let under = move |id: Option<HitboxId>, window: &Window, cx: &App| {
-            !cx.has_active_drag() && id.is_some_and(|id| id.is_hovered(window))
+        let under = move |window: &Window, cx: &App| {
+            let points = !cx.has_active_drag() && Input::of(window, cx).points(window);
+            [own, group].map(|id| points && id.is_some_and(|id| id.is_hovered(window)))
         };
-        // A layer that came or went over a pointer that did not move.
-        let seen = self.0.get();
-        let live = Now {
-            hovered: under(own, window, cx),
-            group_hovered: under(group, window, cx),
-            ..seen
-        };
-        if live != seen && !window.last_input_was_keyboard() {
-            self.0.set(live);
-            window.on_next_frame(|window, _| window.refresh());
+        if !window.last_input_was_keyboard() {
+            let shown = self.now(window);
+            self.catch_up(under(window, cx), Input::of(window, cx).turn);
+            if self.now(window) != shown {
+                window.on_next_frame(|window, _| window.refresh());
+            }
         }
-        let held = self.0.clone();
+        let held = self.clone();
         window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx: &mut App| {
-            let seen = held.get();
-            let now = Now {
-                hovered: under(own, window, cx),
-                group_hovered: under(group, window, cx),
-                ..seen
+            let [hovered, group_hovered] = under(window, cx);
+            let moved = |now: &mut Now| {
+                (now.hovered, now.group_hovered) = (hovered, group_hovered);
             };
-            if phase.bubble() && now != seen {
-                held.set(now);
+            if phase.bubble() && held.change(moved) {
                 window.refresh();
             }
         });
-        let held = self.0.clone();
+        let held = self.clone();
         window.on_mouse_event(move |_: &MouseExitEvent, _, window, _: &mut App| {
-            let seen = held.get();
-            if seen.hovered || seen.group_hovered {
-                held.set(Now {
-                    hovered: false,
-                    group_hovered: false,
-                    ..seen
-                });
+            let left = |now: &mut Now| (now.hovered, now.group_hovered) = (false, false);
+            if held.change(left) {
                 window.refresh();
             }
         });
-        let held = self.0.clone();
+        let held = self.clone();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _: &mut App| {
             // Before what is inside, which may keep the press for itself.
             if !phase.capture() || event.button != MouseButton::Left {
                 return;
             }
-            let seen = held.get();
-            let now = Now {
-                pressed: own.is_some_and(|id| id.is_hovered(window)),
-                group_pressed: group.is_some_and(|id| id.is_hovered(window)),
-                ..seen
+            let [pressed, group_pressed] =
+                [own, group].map(|id| id.is_some_and(|id| id.is_hovered(window)));
+            let down = |now: &mut Now| {
+                (now.pressed, now.group_pressed) = (pressed, group_pressed);
             };
-            if now != seen {
-                held.set(now);
+            if held.change(down) {
                 window.refresh();
             }
         });
-        let held = self.0.clone();
+        let held = self.clone();
         window.on_mouse_event(move |_: &MouseUpEvent, phase, window, _: &mut App| {
-            let seen = held.get();
-            if phase.capture() && (seen.pressed || seen.group_pressed) {
-                held.set(Now {
-                    pressed: false,
-                    group_pressed: false,
-                    ..seen
-                });
+            let up = |now: &mut Now| (now.pressed, now.group_pressed) = (false, false);
+            if phase.capture() && held.change(up) {
                 window.refresh();
             }
         });
@@ -253,9 +356,13 @@ impl Tracker {
 pub(crate) struct Looks(Option<Box<Kept>>);
 
 struct Kept {
-    applied: Option<StyleRefinement>,
-    /// What a box that moves has besides `applied`, and whether the text in it moves.
-    moved: Option<(boxes::More, bool)>,
+    applied: Option<(StyleRefinement, boxes::More)>,
+    /// Whether the text in it moves.
+    text_moves: bool,
+    /// Whether the look for the keyboard is one that can be seen, and shows now.
+    marks_focus: bool,
+    /// Of a look that counts now.
+    index: Option<u16>,
     tracker: Option<Tracker>,
 }
 
@@ -303,33 +410,54 @@ impl Looks {
             .as_ref()
             .map(|it| it.now(window))
             .unwrap_or_default();
-        now.focus_visible = focus_visible;
-        let mut applied = applying(more, now, base);
-        let moved = more.moves.as_deref().map(|moves| {
+        now.focus_visible = focus_visible && more.focus_visible.is_some();
+        let mut applied = applying(more, now, base, boxes);
+        let marks_focus = marks_focus(more, now, (base, boxes), &applied, window);
+        let mut text_moves = false;
+        if let Some(moves) = more.moves.as_deref() {
+            let (style, boxes) = applied
+                .take()
+                .unwrap_or_else(|| (base.clone(), boxes.cloned().unwrap_or_default()));
             let target = Values {
-                style: applied.take().unwrap_or_else(|| base.clone()),
-                boxes: boxes.cloned().unwrap_or_default(),
+                style,
+                boxes,
                 ramp: more.ramp_of(now),
             };
             let moving = Moving::of(id, window);
             let (shown, text) = moving.borrow_mut().step(moves, target, window, cx);
-            applied = Some(shown.style);
-            (shown.boxes, text)
-        });
+            applied = Some((shown.style, shown.boxes));
+            text_moves = text;
+        }
         Self(Some(Box::new(Kept {
             applied,
-            moved,
+            text_moves,
+            marks_focus,
+            index: more.index(now),
             tracker,
         })))
     }
 
-    /// The colours of the sides to draw with, which are those of `more` where nothing moves.
+    /// Tells the parent the index of the box, which is `own` where no look has one. Call it at the
+    /// end of the layout of the box.
+    #[inline]
+    pub(crate) fn raise(&self, own: Option<u16>) {
+        if let Some(index) = self.0.as_ref().and_then(|kept| kept.index).or(own) {
+            set_index(index);
+        }
+    }
+
+    /// Whether the look for the keyboard shows where the keyboard is. A ring does it otherwise.
+    pub(crate) fn marks_focus(&self) -> bool {
+        self.0.as_ref().is_some_and(|kept| kept.marks_focus)
+    }
+
+    /// The colours of the sides to draw with, which are those of `more` where no look counts.
     #[inline]
     pub(crate) fn boxes<'a>(&'a self, more: Option<&'a super::More>) -> Option<&'a boxes::More> {
         self.0
             .as_ref()
-            .and_then(|kept| kept.moved.as_ref())
-            .map(|(boxes, _)| boxes)
+            .and_then(|kept| kept.applied.as_ref())
+            .map(|(_, boxes)| boxes)
             .or(more.map(|more| &more.boxes))
     }
 
@@ -338,7 +466,7 @@ impl Looks {
     #[inline]
     pub(crate) fn around<R>(&self, f: impl FnOnce() -> R) -> R {
         match &self.0 {
-            Some(kept) if kept.moved.as_ref().is_some_and(|(_, text)| *text) => while_text_moves(f),
+            Some(kept) if kept.text_moves => while_text_moves(f),
             _ => f(),
         }
     }
@@ -349,7 +477,7 @@ impl Looks {
         self.0
             .as_ref()
             .and_then(|kept| kept.applied.as_ref())
-            .unwrap_or(base)
+            .map_or(base, |(style, _)| style)
     }
 
     /// Follows the pointer, if there is anything to show. Call it while painting.
@@ -373,8 +501,11 @@ pub(crate) fn id_of(spot: Option<Spot>, name: &'static str) -> gpui::ElementId {
 
 thread_local! {
     /// The groups around what is being prepainted, the nearest last.
-    static GROUPS: RefCell<Vec<HitboxId>> = const { RefCell::new(Vec::new()) };
+    static GROUPS: RefCell<Vec<Group>> = const { RefCell::new(Vec::new()) };
 }
+
+/// Where the pointer is over a group. Known once all that is in the group is prepainted.
+type Group = Rc<Cell<Option<HitboxId>>>;
 
 /// Where the pointer can be over a box, and the group it is in. One word, as the hitbox it was.
 #[derive(Default)]
@@ -382,78 +513,71 @@ pub(crate) struct Pointed(Option<Box<Place>>);
 
 struct Place {
     hitbox: Option<Hitbox>,
-    group: Option<HitboxId>,
-    is_group: bool,
+    group: Option<Group>,
 }
 
 impl Pointed {
-    /// Makes room for the pointer over `bounds`, if the box needs it or `other` says so. Call it
-    /// in prepaint, before what is in the box: that is on top of it.
+    /// Runs `f`, the prepaint of what is in a box, and makes room for the pointer over `bounds` if
+    /// the box needs it or `other` says so. That is on top of what is in the box, so a layer in
+    /// there does not keep the pointer from the box. One that comes later does.
     #[inline]
-    pub(crate) fn insert(
+    pub(crate) fn over<R>(
         more: Option<&More>,
         other: bool,
         bounds: Bounds<Pixels>,
         window: &mut Window,
-    ) -> Self {
-        match more {
-            Some(more) => Self::placed(more, other, bounds, window),
-            None if other => Self(Some(Box::new(Place {
+        f: impl FnOnce(&mut Window) -> R,
+    ) -> (Self, R) {
+        if let Some(more) = more {
+            return Self::watched(more, other, bounds, window, f);
+        }
+        let result = f(window);
+        let place = other.then(|| {
+            Box::new(Place {
                 hitbox: Some(window.insert_hitbox(bounds, HitboxBehavior::Normal)),
                 group: None,
-                is_group: false,
-            }))),
-            None => Self(None),
-        }
+            })
+        });
+        (Self(place), result)
     }
 
-    fn placed(more: &More, other: bool, bounds: Bounds<Pixels>, window: &mut Window) -> Self {
-        let wants = other || more.pointed();
+    fn watched<R>(
+        more: &More,
+        other: bool,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        f: impl FnOnce(&mut Window) -> R,
+    ) -> (Self, R) {
         let in_group = more.group_hover.is_some() || more.group_active.is_some();
-        if !wants && !in_group {
-            return Self(None);
+        let around = || GROUPS.with_borrow(|groups| groups.last().cloned());
+        let group = in_group.then(around).flatten();
+        let own = more.group.then(Group::default);
+        if let Some(own) = &own {
+            GROUPS.with_borrow_mut(|groups| groups.push(own.clone()));
         }
+        let result = f(window);
+        if own.is_some() {
+            GROUPS.with_borrow_mut(|groups| groups.pop());
+        }
+        let wants = other || more.pointed();
         let hitbox = wants.then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal));
-        let is_group = more.group && hitbox.is_some();
-        let group = match &hitbox {
-            Some(own) if is_group => Some(own.id),
-            _ if in_group => GROUPS.with_borrow(|groups| groups.last().copied()),
-            _ => None,
-        };
-        Self(Some(Box::new(Place {
-            hitbox,
-            group,
-            is_group,
-        })))
+        if let Some(own) = own {
+            own.set(hitbox.as_ref().map(|hitbox| hitbox.id));
+        }
+        let needed = hitbox.is_some() || group.is_some();
+        let place = needed.then(|| Box::new(Place { hitbox, group }));
+        (Self(place), result)
     }
 
-    /// The group the box is in or is, if there is one.
+    /// The group around the box, if there is one that it needs.
     fn group(&self) -> Option<HitboxId> {
-        self.0.as_ref().and_then(|place| place.group)
+        self.0.as_ref()?.group.as_ref()?.get()
     }
 
     /// The place of the pointer, if the box has one.
     #[inline]
     pub(crate) fn hitbox(&self) -> Option<&Hitbox> {
         self.0.as_ref().and_then(|place| place.hitbox.as_ref())
-    }
-
-    /// Runs `f`, the prepaint of what is in the box, which is in this group if the box is one.
-    #[inline]
-    pub(crate) fn around<R>(&self, f: impl FnOnce() -> R) -> R {
-        let Some(id) = self
-            .0
-            .as_ref()
-            .filter(|place| place.is_group)
-            .and_then(|place| place.hitbox.as_ref())
-            .map(|hitbox| hitbox.id)
-        else {
-            return f();
-        };
-        GROUPS.with_borrow_mut(|groups| groups.push(id));
-        let result = f();
-        GROUPS.with_borrow_mut(|groups| groups.pop());
-        result
     }
 }
 
@@ -516,7 +640,8 @@ pub trait StateStyle: Style {
     }
 
     /// How it looks while the pointer is over the nearest group around it, which is set with
-    /// [`group`](Self::group). Without a group around, it never shows.
+    /// [`group`](Self::group). Without a group around, it never shows. A group that has this look
+    /// itself follows the group around it.
     ///
     /// ```
     /// # use rustyui::prelude::*;
@@ -576,7 +701,8 @@ macro_rules! control_states {
                 self
             }
 
-            /// How it looks while the keyboard is on it. This replaces the ring that shows there.
+            /// How it looks while the keyboard is on it, until a press. This replaces the ring that
+            /// shows there, unless it changes nothing that can be seen.
             ///
             /// ```
             /// # use rustyui::prelude::*;
@@ -652,6 +778,22 @@ pub(crate) struct Stated<E> {
     /// Is the one of `inner`, or this one, which is made only for an `inner` that has none.
     id: ElementId,
     own_id: bool,
+    /// Where the padding goes, when it is not for `inner` itself.
+    room: Option<Room>,
+}
+
+/// The padding, the gap and the alignment of a box, for a box in it to use instead. Written while
+/// the outer box is laid out, before the inner one.
+pub(crate) type Room = Rc<Cell<StyleRefinement>>;
+
+/// Moves what is for a [`Room`] out of `style`.
+fn make_room(style: &mut StyleRefinement, room: &Room) {
+    room.set(StyleRefinement {
+        padding: std::mem::take(&mut style.padding),
+        gap: std::mem::take(&mut style.gap),
+        align_items: style.align_items.take(),
+        ..StyleRefinement::default()
+    });
 }
 
 impl<E: Element + InteractiveElement> Stated<E> {
@@ -670,7 +812,20 @@ impl<E: Element + InteractiveElement> Stated<E> {
             base: None,
             id,
             own_id,
+            room: None,
         }))
+    }
+
+    /// The same for a box that gives its padding, as it is now, to one in it.
+    pub(crate) fn around(mut inner: E, states: Option<&More>, room: Room) -> AnyElementOr<E> {
+        if states.is_none_or(|it| !it.keeps()) {
+            make_room(&mut inner.interactivity().base_style, &room);
+        }
+        let mut element = Self::of(inner, states);
+        if let AnyElementOr::Stated(stated) = &mut element {
+            stated.room = Some(room);
+        }
+        element
     }
 }
 
@@ -716,12 +871,17 @@ impl<E: Element + InteractiveElement> Element for Stated<E> {
                 .base
                 .get_or_insert_with(|| (*self.inner.interactivity().base_style).clone());
             looks = Looks::of_native(base, &self.states, id, false, window, cx);
-            *self.inner.interactivity().base_style = looks.style(base).clone();
+            let mut style = looks.style(base).clone();
+            if let Some(room) = &self.room {
+                make_room(&mut style, room);
+            }
+            *self.inner.interactivity().base_style = style;
         }
         // An element without an id of its own stays without one.
         let given = if self.own_id { None } else { id };
         let inner = &mut self.inner;
         let (layout, state) = looks.around(|| inner.request_layout(given, inspector, window, cx));
+        looks.raise(None);
         (layout, (state, looks))
     }
 
@@ -734,13 +894,11 @@ impl<E: Element + InteractiveElement> Element for Stated<E> {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        // Before the hitboxes of the element, so that what it holds is on top.
-        let pointed = Pointed::insert(Some(&self.states), false, bounds, window);
         let inner = &mut self.inner;
         let given = if self.own_id { None } else { id };
         // A list lays out its rows only now.
-        let state = looks.around(|| {
-            pointed.around(|| inner.prepaint(given, inspector, bounds, layout, window, cx))
+        let (pointed, state) = Pointed::over(Some(&self.states), false, bounds, window, |window| {
+            looks.around(|| inner.prepaint(given, inspector, bounds, layout, window, cx))
         });
         (state, pointed)
     }
@@ -775,5 +933,41 @@ impl<E: Element + InteractiveElement> Element for Stated<E> {
         builder: &mut A11ySubtreeBuilder,
     ) {
         self.inner.a11y_synthetic_children(prepaint, builder);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{BLACK, BoxStyle, Cursor, LayoutStyle, TRANSPARENT, WordStyle, testing};
+
+    /// Bug (M7): a look for the keyboard that changes nothing that can be seen takes the ring away,
+    /// and nothing shows where the keyboard is.
+    #[test]
+    fn only_a_look_that_can_be_seen_replaces_the_ring() {
+        let mut app = testing::open(|| crate::text("Any"));
+        let mut marks = |look: fn(Look) -> Look| {
+            let more = More {
+                focus_visible: Some(look(Look::default())),
+                ..More::default()
+            };
+            let now = Now {
+                focus_visible: true,
+                ..Now::default()
+            };
+            let base = StyleRefinement::default();
+            let applied = applying(&more, now, &base, None);
+            app.context()
+                .update(|window, _| marks_focus(&more, now, (&base, None), &applied, window))
+        };
+        assert!(!marks(|it| it));
+        assert!(!marks(|it| it.cursor(Cursor::Pointer)));
+        assert!(!marks(|it| it.border_color(BLACK)));
+        assert!(!marks(|it| it.border_top(0, BLACK)));
+        assert!(!marks(|it| it.background(TRANSPARENT).opacity(1)));
+        assert!(marks(|it| it.border_top(2, BLACK)));
+        assert!(marks(|it| it.background(BLACK)));
+        assert!(marks(|it| it.color(0xff0000)));
+        assert!(marks(|it| it.width(10)));
     }
 }

@@ -9,12 +9,14 @@ use super::{
 use crate::{
     AnyView, Bind, Children, IntoChildren, IntoText, View, WordStyle,
     app::{Place, way_back},
-    heading2, raw,
+    column, heading2,
+    mount::Spot,
+    raw,
+    style::write,
 };
 use gpui::{
-    AnyWindowHandle, App, FocusHandle, Global, InteractiveElement, IntoElement, KeyBinding,
-    MouseButton, NoAction, ParentElement, ScrollHandle, StatefulInteractiveElement, Styled, Window,
-    div, px,
+    AnyWindowHandle, App, FocusHandle, Global, InteractiveElement, KeyBinding, MouseButton,
+    NoAction, ParentElement, ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_base::ScrollbarAxis;
 use std::{cell::RefCell, rc::Rc};
@@ -86,14 +88,11 @@ impl View for Dialog {
             let closed = self.open;
             let viewport = window.viewport_size();
             let edge = px(32.);
-            let body = div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .p(px(20.))
-                .gap(px(12.))
-                .child(heading2(self.title.clone()).size(20).view().0)
-                .children(self.children.into_elements());
+            let title = heading2(self.title.clone()).size(20);
+            let body = write(column((title, self.children)), |it| {
+                it.flex_none().p(px(20.)).gap(px(12.))
+            });
+            let body = body.view().at(Spot::ONLY);
             let area = div()
                 .id("dialog-area")
                 .flex_auto()
@@ -101,7 +100,7 @@ impl View for Dialog {
                 .overflow_y_scroll()
                 .restrict_scroll_to_axis()
                 .track_scroll(&scroll)
-                .child(Vertical(body.into_any_element()));
+                .child(Vertical::of_dialog(body, layer));
             let area = keep_in_view(area, scroll.clone(), ScrollbarAxis::Vertical);
             let content = panel()
                 .id("dialog-panel")

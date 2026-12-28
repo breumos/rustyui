@@ -28,6 +28,11 @@ pub(crate) struct More {
 }
 
 impl StyleData {
+    /// Whether the box stands out of the flow, where it was put with `absolute`.
+    pub(crate) fn in_flow(&self) -> bool {
+        self.base.position != Some(gpui::Position::Absolute)
+    }
+
     /// What GPUI's style methods write to.
     pub(crate) fn write(&mut self) -> InPlace<'_> {
         InPlace(&mut self.base)
@@ -49,13 +54,21 @@ impl StyleData {
 
     /// Adds the values of `later`, which win over the ones that are here.
     pub(crate) fn add(&mut self, later: Self) {
-        gpui::Refineable::refine(&mut self.base, &later.base);
+        layout::refine(&mut self.base, &later.base);
+        let sides = later.more.as_ref().map(|more| &more.boxes);
+        if sides.is_some() || self.more.is_some() {
+            self.more().boxes.add(sides, &later.base);
+        }
         if let Some(later) = later.more {
             let more = self.more();
             more.layout.add(later.layout);
-            more.boxes.add(later.boxes);
             more.states.add(later.states);
         }
+    }
+
+    /// The [`z_index`](crate::LayoutStyle::z_index) it was given.
+    pub(crate) fn index(&self) -> Option<u16> {
+        self.rare().and_then(|more| more.layout.z)
     }
 
     /// Call it when all methods have run, before the widget is laid out: a box that takes the free
@@ -65,6 +78,15 @@ impl StyleData {
             let least = &mut self.base.min_size;
             least.width.get_or_insert(gpui::px(0.).into());
             least.height.get_or_insert(gpui::px(0.).into());
+        }
+        layout::settle(&mut self.base);
+        self.settle_border();
+    }
+
+    /// The part of [`settle`](Self::settle) for a widget that finds its own sizes.
+    pub(crate) fn settle_border(&mut self) {
+        if let Some(more) = &mut self.more {
+            more.boxes.settle(&mut self.base);
         }
     }
 }

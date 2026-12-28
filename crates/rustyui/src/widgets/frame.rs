@@ -7,6 +7,7 @@ use crate::{
     style::{
         StyleData,
         boxes::{self, paint_sides},
+        layout::held,
         states::{Looks, Pointed},
     },
 };
@@ -55,6 +56,9 @@ fn with_text<R>(
 pub(super) fn resolved(style: &StyleRefinement, spot: Option<Spot>) -> Style {
     let mut resolved = Style::default();
     resolved.refine(style);
+    if let Some(shrink) = held(style) {
+        resolved.flex_shrink = shrink;
+    }
     if spot.is_some_and(|spot| spot.item.is_some()) {
         (resolved.flex_grow, resolved.flex_shrink) = (0., 0.);
         resolved.flex_basis = gpui::Length::Auto;
@@ -87,24 +91,28 @@ pub(super) fn prepaint_in<R>(
     f: impl FnOnce(&mut Window, &mut App) -> R,
 ) -> (Pointed, R) {
     window.with_content_mask(clip(style, bounds, window), |window| {
-        // Before those of what is in the box, which are on top of it.
         let more = data.rare().map(|more| &more.states);
-        let pointed = Pointed::insert(more, style.mouse_cursor.is_some(), bounds, window);
-        let Some(opacity) = style.opacity else {
-            let result = pointed.around(|| f(window, cx));
-            return (pointed, result);
-        };
-        // Only a `div` can set the opacity of what is in it.
-        let result = div().opacity(opacity).interactivity().prepaint(
-            None,
-            None,
+        Pointed::over(
+            more,
+            style.mouse_cursor.is_some(),
             bounds,
-            bounds.size,
             window,
-            cx,
-            |_, _, _, window, cx| pointed.around(|| f(window, cx)),
-        );
-        (pointed, result)
+            |window| {
+                let Some(opacity) = style.opacity else {
+                    return f(window, cx);
+                };
+                // Only a `div` can set the opacity of what is in it.
+                div().opacity(opacity).interactivity().prepaint(
+                    None,
+                    None,
+                    bounds,
+                    bounds.size,
+                    window,
+                    cx,
+                    |_, _, _, window, cx| f(window, cx),
+                )
+            },
+        )
     })
 }
 
@@ -197,6 +205,7 @@ impl Element for Frame {
             });
         });
         let style = resolved(style, self.spot);
+        looks.raise(self.style.index());
         (
             window.request_layout(style, self.children.layouts(), cx),
             looks,
@@ -218,9 +227,7 @@ impl Element for Frame {
         covering(shown, window, |window| {
             with_text(style, window, |window| {
                 let inside = |window: &mut Window, cx: &mut App| {
-                    self.children.each(|child| {
-                        child.prepaint(window, cx);
-                    });
+                    self.children.prepaint(window, cx);
                 };
                 looks.around(|| prepaint_in(&self.style, style, bounds, window, cx, inside).0)
             })
@@ -247,9 +254,7 @@ impl Element for Frame {
             window,
             cx,
             |window, cx| {
-                with_text(style, window, |window| {
-                    self.children.each(|child| child.paint(window, cx));
-                });
+                with_text(style, window, |window| self.children.paint(window, cx));
             },
         );
     }

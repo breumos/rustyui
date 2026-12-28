@@ -1,8 +1,9 @@
 //! Turning values into something on the screen: views, children and text.
 
 use crate::{
-    mount::{Key, KeyMap, Spot, Steps, wrapped},
-    widgets::text::text,
+    mount::{Key, KeyMap, Spot, Steps, wrapped, wrapped_in},
+    order::{change, changes, take_index, written_at},
+    widgets::{cover::in_upper_layer, text::text},
 };
 use gpui::{AnyElement, App, Axis, IntoElement, LayoutId, Window};
 use std::fmt::{Debug, Display, Write};
@@ -43,11 +44,21 @@ pub fn raw(element: impl IntoElement) -> AnyView {
     wrapped(element.into_element())
 }
 
+/// Like [`raw`], for a widget that may be `absolute`: then it takes no room in a scroll.
+pub(crate) fn raw_in(element: impl IntoElement, in_flow: bool) -> AnyView {
+    wrapped_in(element.into_element(), in_flow)
+}
+
 /// The content of a widget. Take it as a prop, and pass it on to `column`, `row` or another widget.
 #[derive(Default)]
 pub struct Children {
     items: Vec<KeyedChild>,
     added: usize,
+    /// The index and the position of each child, in the order they are drawn. Empty when none has
+    /// an index, and they are drawn as written. Found when they are laid out.
+    drawn: Vec<(u16, usize)>,
+    /// Whether something here or in the children is not drawn in the written order.
+    reordered: bool,
 }
 
 /// How many children are built before they are laid out. What they hold still fits a cache then.
@@ -77,10 +88,15 @@ impl Children {
         self
     }
 
-    /// The children as GPUI elements. Each keeps its state when its siblings change.
-    pub(crate) fn into_elements(self) -> impl Iterator<Item = AnyElement> {
-        let children = self.items.into_iter();
-        children.map(|KeyedChild { key, view, .. }| view.at(Spot { key, item: None }))
+    /// Puts each child in what `wrap` makes of its position and its element. It keeps its state when
+    /// its siblings change.
+    pub(crate) fn wrapped(mut self, wrap: impl Fn(usize, AnyElement) -> AnyView) -> Self {
+        let children = self.items.into_iter().enumerate();
+        let wrapped = children.map(|(position, KeyedChild { key, view, .. })| {
+            KeyedChild::new(key, wrap(position, view.at(Spot::ONLY)))
+        });
+        self.items = wrapped.collect();
+        self
     }
 
     /// Lays out the children where they are, as the items of a scroll that goes along `item` if
@@ -89,15 +105,27 @@ impl Children {
     /// They are built some at a time and then laid out, not one by one. The code of both together
     /// is larger than the fastest cache of a processor, and would be read again for each child.
     pub(crate) fn request_layout(&mut self, item: Option<Axis>, window: &mut Window, cx: &mut App) {
-        for some in self.items.chunks_mut(AT_A_TIME) {
+        let count = self.items.len();
+        // What was laid out elsewhere is not of a child.
+        take_index();
+        for (part, some) in self.items.chunks_mut(AT_A_TIME).enumerate() {
             for KeyedChild { key, view, .. } in &mut *some {
                 view.place(Spot { key: *key, item });
                 view.build(window, cx);
             }
-            for child in some {
+            for (position, child) in some.iter_mut().enumerate() {
                 child.layout = Some(child.view.element().request_layout(window, cx));
+                let index = take_index();
+                if index > 0 {
+                    if self.drawn.is_empty() {
+                        self.drawn = (0..count).map(|position| (0, position)).collect();
+                    }
+                    self.drawn[part * AT_A_TIME + position].0 = index;
+                }
             }
         }
+        // Those with the same index stay as they are written.
+        self.drawn.sort_unstable();
     }
 
     /// The layouts of the children, once they are laid out.
@@ -105,10 +133,48 @@ impl Children {
         self.items.iter().filter_map(|child| child.layout)
     }
 
-    /// Runs `f` on each child as a GPUI element.
-    pub(crate) fn each(&mut self, mut f: impl FnMut(&mut AnyElement)) {
-        for child in &mut self.items {
-            f(child.view.element());
+    /// Prepaints the children in the order of their index. One with an index keeps the pointer from
+    /// what is under it.
+    pub(crate) fn prepaint(&mut self, window: &mut Window, cx: &mut App) {
+        let (reordered, ()) = changes(|| {
+            if self.drawn.is_empty() {
+                for child in &mut self.items {
+                    child.view.element().prepaint(window, cx);
+                }
+                return;
+            }
+            if !self.drawn.is_sorted_by_key(|&(_, position)| position) {
+                change();
+            }
+            for &(index, position) in &self.drawn {
+                let child = self.items[position].view.element();
+                if index > 0 {
+                    in_upper_layer(|| {
+                        child.prepaint(window, cx);
+                    });
+                } else {
+                    child.prepaint(window, cx);
+                }
+            }
+        });
+        self.reordered = reordered;
+    }
+
+    /// Paints the children in the order they were prepainted in. Tab finds them as written.
+    pub(crate) fn paint(&mut self, window: &mut Window, cx: &mut App) {
+        if !self.reordered {
+            for child in &mut self.items {
+                child.view.element().paint(window, cx);
+            }
+            return;
+        }
+        for place in 0..self.items.len() {
+            let position = self
+                .drawn
+                .get(place)
+                .map_or(place, |&(_, position)| position);
+            let child = self.items[position].view.element();
+            written_at(position, window, |window| child.paint(window, cx));
         }
     }
 }
@@ -239,7 +305,10 @@ pub fn each<T, K: Debug, V: View>(
         .into_iter()
         .map(|item| KeyedChild::new(keys.next(&key(&item)), view(item).view()))
         .collect();
-    Children { items, added: 0 }
+    Children {
+        items,
+        ..Children::default()
+    }
 }
 
 /// Draws something only while `condition` is true: a view, or several from [`each`].

@@ -3,10 +3,13 @@
 use super::{
     cover::cover,
     face::{Face, Seat},
-    layout::along,
+    frame::Frame,
     shared::{Look, Ring, Tone, native, use_native, visual_text},
 };
-use crate::{AnyView, Bind, IntoText, Read, THEME, View, mount::mount_fn, raw, view::for_tuples};
+use crate::{
+    AnyView, Bind, IntoChildren, IntoText, Read, THEME, View, mount::mount_fn, raw,
+    view::for_tuples,
+};
 use gpui::{
     App, ClickEvent, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
     Role, SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
@@ -226,13 +229,16 @@ impl View for Tabs {
                 })
                 .children(buttons);
 
-            // The id gives each panel its own state.
+            // The id gives each panel its own state. The box in it keeps the index of the panel.
             let panel = open_tab.map(|(text, panel)| {
                 div()
                     .id(("panel", open))
                     .role(Role::TabPanel)
                     .aria_label(text)
-                    .child(along(false, mount_fn(move |_, _| panel()).0))
+                    .child({
+                        let panel = mount_fn(move |_, _| panel()).into_children();
+                        Frame::new(Box::default(), false, panel)
+                    })
             });
             raw(div()
                 .flex()

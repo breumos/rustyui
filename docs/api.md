@@ -321,7 +321,7 @@ fn plan() -> impl View {
 | `.aspect_ratio(16. / 9.)` | Width over height, where one is known |
 | `.overflow_hidden()`, `.overflow_x_hidden()`, `.overflow_y_hidden()` | Clip what is outside the box |
 | `.absolute()` with `.top`, `.right`, `.bottom`, `.left`, `.inset` | Take the box out of the layout and put it against its parent |
-| `.z_index(n)` | Draw above lower indexes. The most is 99. Dialogs, menus and toasts stay above every index |
+| `.z_index(n)` | Draw above the children of the same parent with a lower index. Tab keeps the written order. Dialogs, menus, tooltips and toasts stay above every index. Works in a look such as `hover` too |
 
 `Align` is `Start`, `Center`, `End`, `Stretch` and `Baseline` (in a row only). `Justify` is `Start`, `Center`, `End`,
 `Between`, `Around` and `Evenly`. `justify` shows only where the layout is larger than its children.
@@ -387,7 +387,7 @@ fn tiles(names: Vec<String>) -> impl View {
 | `.opacity(0.5)` | How solid the box and its content are |
 | `.cursor(Cursor::Pointer)` | The mouse cursor: `Default`, `Pointer`, `Text`, `Grab`, `Grabbing`, `NotAllowed`, `Crosshair`, `ResizeX`, `ResizeY` |
 
-An image also has `.object_fit(Fit::Cover)`. `Fit` is `Cover`, `Contain`, `Fill` (the default), `ScaleDown` or `None`. A side of a box can have its own colour on `column`, `row`, `grid` and
+An image also has `.object_fit(Fit::Cover)`. `Fit` is `Cover`, `Contain` (the default), `Fill`, `ScaleDown` or `None`. A side of a box can have its own colour on `column`, `row`, `grid` and
 `text`. On other widgets the first colour set is used for all sides, and a plain `.border()` resets the sides.
 
 ```rust
@@ -437,8 +437,9 @@ sets changes, and the widget keeps its other values. `.active` is while the mous
 pointer over the group. The nearest group counts. Where several apply at once, the later wins: `group_hover`,
 `hover`, `group_active`, `active`.
 
-`button`, `icon_button`, `link` and `pressable` have `.hover`, `.active` (on `pressable` also `.pressed`) and
-`.focus_visible`, which replaces the built-in focus ring. A disabled control takes none of them.
+`button`, `icon_button`, `link` and `pressable` have `.hover`, `.active` and `.focus_visible`, which replaces the
+built-in focus ring. It shows from a key until a press. A disabled control takes none of them, but what is inside a
+disabled group still follows it.
 
 ```rust
 fn tile(title: &'static str) -> impl View {
@@ -505,7 +506,7 @@ The docs site has the full table, with the Tailwind names. The short form:
 | `display: flex`, `flex-direction` | `column(..)`, `row(..)` |
 | `display: grid; grid-template-columns: repeat(3, 1fr)` | `grid(..).columns(3)` |
 | `position: absolute; top: 8px` | `.absolute().top(8)` |
-| `z-index` | `.z_index(n)`, up to 99 |
+| `z-index` | `.z_index(n)`, among the children of one parent |
 | `margin` | None. Use `.gap()` on the parent |
 | `:hover`, `:active`, `group-hover:` | `.hover(..)`, `.active(..)`, `.group()` and `.group_hover(..)` |
 | `transition: all 150ms ease-out` | `.transition(motion(150).ease(Ease::Out))` |
@@ -519,7 +520,7 @@ The docs site has the full table, with the Tailwind names. The short form:
 - A later call wins. `.padding(16).padding_left(4)` leaves 4 on the left. `.padding_left(4).padding(16)` leaves 16,
   because `padding` sets the left side again.
 - Grid columns are equal. There are no tracks of a fixed width.
-- `z_index` goes up to 99, and a higher number counts as 99.
+- `z_index` compares the children of one parent. A high index inside a low box does not come out of it, as if every box had `isolation: isolate` in CSS. On the root of a row of a `list` it does nothing: each row stands alone in its box.
 - A side colour is kept only on `column`, `row`, `grid` and `text`.
 - The content of a `container` cannot size it.
 - Left out, because GPUI 0.3.0 has no such thing: sticky, transform, filter, letter spacing and radial gradients.
@@ -621,7 +622,7 @@ Controls have no `Style` methods. For padding or a background around one, put it
 | `.on_press(f)` | Runs `f` on a click, Enter or Space |
 | `.disabled(bool)` | Disabled, it ignores mouse and keyboard, is skipped by Tab and fades |
 | `.hover(\|it\| ...)` | The look under the pointer |
-| `.pressed(\|it\| ...)` | The look while the mouse button is held down on it. It goes over the hover look |
+| `.active(\|it\| ...)` | The look while the mouse button is held down on it. It goes over the hover look |
 
 ```rust
 #[widget]
@@ -639,15 +640,14 @@ fn invoice_card(number: u32, due: String, #[prop] on_open: Callback) -> impl Vie
         .width(320)
         .border(1, theme.border)
         .hover(|it| it.background(theme.surface).shadow(Shadow::Medium))
-        .pressed(|it| it.opacity(0.8))
+        .active(|it| it.opacity(0.8))
 }
 ```
 
 - Tab reaches it. Enter or Space presses it.
 - It has the role button and the name you gave. The content is marked as hidden, so put what matters in the name.
 - Do not put a control inside, such as a button or a field.
-- `hover` and `pressed` change only `background`, `color`, `border_color`, `shadow` and `opacity`, so nothing moves.
-  Any other method there does not compile.
+- `hover` and `active` change only what you set in them. Use colours, `shadow` and `opacity` there, so nothing moves.
 - There is no hover look until you give one. By itself it has the pointer cursor, rounded corners, the focus ring
   and fading while disabled.
 - While the keyboard is in use, the hover look does not show.

@@ -31,7 +31,7 @@ fn actions() -> impl View {
 | `.danger()` | Marks an action that destroys something |
 | `.small()` | 24 pixels high, with less room and smaller text |
 | `.large()` | 40 pixels high, with more room, larger text and a larger icon |
-| `.width(n)` | Sets the width, which a parent then does not shrink |
+| `.width(n)` | Sets the width. A parent does not shrink it, unless it is a part of the parent, as in `.width(percent(50))` |
 | `.grow()` | Takes the free room of a row, or the width of a column. The height stays |
 | `.disabled(bool)` | Ignores the mouse and the keyboard, and Tab skips it |
 

@@ -5,13 +5,13 @@ use super::{
     media::svg_icon,
     shared::Extent,
     shared::{
-        click_away, control_height, field, field_box, fit, focus_ring, keep_scroll_keys, mark,
-        marked, native, panel, ring_if, scroll_bar, tints, use_native, visual_text,
+        click_away, control_height, field, field_box, fit, keep_scroll_keys, keys_ring, mark,
+        marked, native, panel, ring_if, scroll_bar, tinted_by_pointer, use_native, visual_text,
     },
 };
 use crate::{
-    AnyView, Bind, IntoText, Length, Read, State, THEME, View, Write, icons, raw, runtime,
-    use_state,
+    AnyView, Bind, IntoText, Length, Read, State, THEME, View, Write, icons, input::shows_focus,
+    raw, runtime, use_state,
 };
 use gpui::{
     Anchor, App, Bounds, Div, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
@@ -75,7 +75,8 @@ impl<T> Select<T> {
         self
     }
 
-    /// Sets the width, which a parent then does not shrink.
+    /// Sets the width. A parent does not shrink it, unless it is a part of the parent, as in
+    /// `.width(percent(50))`.
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.extent.width = Some(width.into());
         self
@@ -254,7 +255,7 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
 
         let bounds = place.get();
         let button = closed_box(&shown, chosen.is_some(), disabled, place);
-        let button = opening(button, disabled, &opener, show.clone(), window);
+        let button = opening(button, disabled, &opener, show.clone(), (window, cx));
 
         // The list goes below the button, or above it where only that side has room for it.
         let wanted =
@@ -343,23 +344,18 @@ fn opening(
     disabled: bool,
     opener: &Opener,
     show: Rc<dyn Fn()>,
-    window: &Window,
+    (window, cx): (&Window, &App),
 ) -> Stateful<Div> {
-    let ring = opener.button.is_focused(window) && window.last_input_was_keyboard();
+    let ring = opener.button.is_focused(window) && shows_focus(window, cx);
     let button = ring_if(button, ring);
     if disabled {
         return button;
     }
     let list = opener.list.clone();
-    let (hovered, pressed) = tints();
-    button
-        .cursor_pointer()
-        .hover(|style| style.bg(hovered))
-        .active(|style| style.bg(pressed))
-        .on_click(move |_, window, cx| {
-            show();
-            window.focus(&list, cx);
-        })
+    tinted_by_pointer(button).on_click(move |_, window, cx| {
+        show();
+        window.focus(&list, cx);
+    })
 }
 
 fn option_rows<T>(
@@ -528,7 +524,7 @@ impl<T> RadioGroup<T> {
 impl<T: Clone + PartialEq + 'static> View for RadioGroup<T> {
     fn view(self) -> AnyView {
         // The bind is read when drawn: a group may be made inside `with` of its own value.
-        native(move |_, cx| self.0.view(cx))
+        native(move |window, cx| self.0.view(window, cx))
     }
 }
 
@@ -560,7 +556,7 @@ impl<T: Clone + PartialEq + 'static> Choice<T> {
     }
 
     /// The options as a plain list of radio buttons.
-    fn view(self, cx: &mut App) -> AnyView {
+    fn view(self, window: &Window, cx: &mut App) -> AnyView {
         let waiting = use_native(Waiting::<T>::default);
         let current = take_pick(&self.value, &waiting, &self.options, cx);
         let (disabled, count) = (self.disabled, self.options.len());
@@ -577,9 +573,8 @@ impl<T: Clone + PartialEq + 'static> Choice<T> {
                 .disabled(disabled)
                 .set_position(index + 1, count)
                 .accessibility_label(text.clone())
-                .on_change(move |_, _, window, _| pick(&option, &value, &waiting, window))
-                .focus_visible(focus_ring);
-            fit(marked(radio, disabled)
+                .on_change(move |_, _, window, _| pick(&option, &value, &waiting, window));
+            fit(marked(keys_ring(radio, window, cx), disabled)
                 .child(mark(chosen).justify_center().rounded_full().children(dot))
                 .child(visual_text(&text)))
         });

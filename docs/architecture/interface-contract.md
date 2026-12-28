@@ -38,7 +38,7 @@ picks a crate name (`rustyui` is taken on crates.io). Licence: the one in `LICEN
 
 The type that each function returns, such as `Button` or `Select`, is exported from the crate root, so that rustdoc
 lists its methods. Apps do not need to name it, so it is not in the prelude,
-except `Text` and `PressableStyle`, which a helper function of an app names.
+except `Text` and `Look`, which a helper function of an app names.
 
 | File | Signature | Optional methods and behaviour |
 |---|---|---|
@@ -56,7 +56,7 @@ except `Text` and `PressableStyle`, which a helper function of an app names.
 | `button.rs` | `button(text)` | `.on_press(f)`, `.primary()`, `.danger()`, `.small()`, `.large()`, `.width(Length)`, `.grow()`. Secondary by default. Heights 24, 32 (default) and 40 pixels, see Control sizes |
 | | `icon_button(icon name, name text)` | `.on_press(f)`, `.primary()`, `.danger()`, `.small()`, `.large()`, `.width(Length)`, `.grow()` |
 | | `link(text, address)` | Opens the address if it is `http`, `https` or `mailto` (case and surrounding spaces ignored). A `mailto` address whose query has an `attach` or `attachment` key (any case, percent-encoded names too) is refused. A refused address is logged with `{:?}` and does nothing. `.on_press(f)` replaces opening |
-| `pressable.rs` | `pressable(name text, child)` | Any content as one button. `.on_press(f)`, `.disabled(bool)`, `.hover(\|it\| ...)`, `.pressed(\|it\| ...)`, and the `Style` methods. See Pressable |
+| `pressable.rs` | `pressable(name text, child)` | Any content as one button. `.on_press(f)`, `.disabled(bool)`, `.hover(\|it\| ...)`, `.active(\|it\| ...)`, and the `Style` methods. See Pressable |
 | `text_field.rs` | `text_field(label text, bind String)` | `.placeholder(text)`, `.password()`, `.hide_label()`, `.on_submit(f)`, `.width(Length)`, `.grow()`. The arrow keys, Page Up, Page Down, Home and End never scroll what is around a field |
 | | `text_area(label text, bind String)` | `.placeholder(text)`, `.rows(n)`, `.hide_label()`, `.width(Length)`, `.grow()` |
 | `toggle.rs` | `checkbox(label text, bind bool)`, `switch(label text, bind bool)` | `.hide_label()` |
@@ -89,19 +89,16 @@ pub fn pressable<Kind>(name: impl IntoText<Kind>, child: impl View) -> Pressable
 impl Pressable {
     pub fn on_press(self, f: impl Fn() + 'static) -> Self;
     pub fn disabled(self, disabled: bool) -> Self;
-    pub fn hover(self, style: impl FnOnce(PressableStyle) -> PressableStyle) -> Self;
-    pub fn active(self, style: impl FnOnce(PressableStyle) -> PressableStyle) -> Self;
-    pub fn pressed(self, style: impl FnOnce(PressableStyle) -> PressableStyle) -> Self; // same as active
-    pub fn focus_visible(self, style: impl FnOnce(PressableStyle) -> PressableStyle) -> Self;
+    pub fn hover(self, style: impl FnOnce(Look) -> Look) -> Self;
+    pub fn active(self, style: impl FnOnce(Look) -> Look) -> Self;
+    pub fn focus_visible(self, style: impl FnOnce(Look) -> Look) -> Self;
 }
-
-pub type PressableStyle = Look;
 ```
 
 - A click, Enter or Space presses it. Tab reaches it. Disabled, it ignores both and is skipped by Tab.
-- `PressableStyle` is a `Look`, so it takes every style method. `hover`, `active` and `pressed` change only what the look sets.
-  `pressed` goes over `hover`. Look values that change the size move the layout, so use colours, shadow and opacity for a
-  press. `focus_visible` replaces the built-in focus ring.
+- A `Look` takes every style method. `hover` and `active` change only what the look sets.
+  `active` goes over `hover`. Look values that change the size move the layout, so use colours, shadow and opacity for a
+  press. `focus_visible` replaces the built-in focus ring, unless it changes nothing that can be seen.
 - There is no default hover look. The only looks of its own are the pointer cursor, rounded corners (`radius`), the
   focus ring and fading while disabled. The hover look does not show while the keyboard is in use.
 - Screen readers say `name`. The content is not announced separately.
@@ -150,7 +147,9 @@ list is an array or `Vec`, and the last shadow is on top. `Cursor` is `Default`,
   every side and keeps the width.
 - There is no margin. `gap` does that.
 - `max_height` does not clip. `opacity` is kept between 0 and 1.
-- `z_index` goes up to 99 and is on every widget. Dialogs, menus and toasts stay above it.
+- `z_index` is on every widget and orders the children of one parent, which prepaints and paints them in that order (`order.rs`). Nothing is deferred, so clipping, opacity, groups and clicks work as without it. Tab keeps the written order. Screen readers get the drawn order. Dialogs, menus, tooltips and toasts stay above it. A look can set it, keyframes cannot. The root of a list row has no siblings, so it does nothing there.
+- With a pointer that stands still, a widget or a group that layout takes from under it gets its `hover` back at most once, until the pointer does something (`Tracker::catch_up`). So no look can make the window draw without an end.
+- `width` and `height` in pixels do not shrink, a part of the parent does. With one of each, the side along the parent decides (`style/layout.rs`, `held`).
 - A grid's columns are equal. A container's content cannot size the container.
 - State order: `group_hover`, `hover`, `group_active`, `active`. The later wins, and only what a look sets changes.
   `button`, `icon_button` and `link` have `.hover`, `.active` and `.focus_visible`, and no other style method but

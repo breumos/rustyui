@@ -4,7 +4,11 @@ use super::{
     cover::{Fit, cover},
     layout::grown,
 };
-use crate::{AnyView, Color, Length, Read, THEME, Theme, View, raw, runtime};
+use crate::{
+    AnyView, Color, Length, Read, THEME, Theme, View,
+    input::{inside, shows_focus},
+    raw, runtime,
+};
 use gpui::{
     AnyElement, App, AsyncApp, Bounds, BoxShadow, Div, FontWeight, Hsla, InteractiveElement,
     IntoElement, MouseDownEvent, ParentElement, Pixels, Point, SharedString, Size,
@@ -48,9 +52,14 @@ impl Extent {
     /// Puts the size on the outer box of a control.
     pub(super) fn apply(self, mut control: impl Styled + IntoElement + 'static) -> AnyElement {
         if let Some(width) = self.width {
-            let width = width.any();
-            // Wins over the least width a field has by itself.
-            control = control.w(width).min_w(width).flex_shrink_0();
+            // Wins over the least width a field has by itself. A part of the parent may shrink, so
+            // that two halves with a gap between fit.
+            control = control.w(width.any());
+            if width.fixed().is_some() {
+                control = control.min_w(width.any()).flex_shrink_0();
+            } else if width.definite().is_some() {
+                control = control.min_w_0();
+            }
         }
         self.pass_to(control)
     }
@@ -227,10 +236,19 @@ fn hovered(theme: Theme, tone: Tone) -> Hsla {
     }
 }
 
-/// The look of the control that has the keyboard. Use it as `.focus_visible(focus_ring)`, or as
-/// `.focus(focus_ring)` for a control that takes typing.
+/// The look of the control that has the keyboard. Use it as `.focus(focus_ring)` for a control that
+/// takes typing, and else with [`keys_ring`].
 pub(super) fn focus_ring(style: StyleRefinement) -> StyleRefinement {
     ring(THEME.get(), style)
+}
+
+/// Shows the focus ring while the element has the focus and keys are in use.
+pub(super) fn keys_ring<E: InteractiveElement>(element: E, window: &Window, cx: &App) -> E {
+    if shows_focus(window, cx) {
+        element.focus(focus_ring)
+    } else {
+        element
+    }
 }
 
 pub(super) fn ring(theme: Theme, style: StyleRefinement) -> StyleRefinement {
@@ -301,7 +319,7 @@ fn control_border(theme: Theme) -> Hsla {
 }
 
 /// The backgrounds of a control without its own colour: under the pointer, and while pressed.
-pub(super) fn tints() -> (Hsla, Hsla) {
+fn tints() -> (Hsla, Hsla) {
     let theme = THEME.get();
     let surface = theme.surface.hsla();
     (surface, surface.blend(theme.text.hsla().opacity(0.08)))
@@ -455,11 +473,22 @@ where
     if disabled {
         control.opacity(0.5).cursor_not_allowed()
     } else {
-        let (hovered, pressed) = tints();
+        tinted_by_pointer(control)
+    }
+}
+
+/// Tints a control under the pointer and while pressed. GPUI does it, also after the pointer left
+/// the window, so then it gets nothing to do.
+pub(super) fn tinted_by_pointer<Control>(control: Control) -> Control
+where
+    Control: Styled + StatefulInteractiveElement,
+{
+    let (hovered, pressed) = tints();
+    let control = control.cursor_pointer().active(|style| style.bg(pressed));
+    if inside() {
+        control.hover(|style| style.bg(hovered))
+    } else {
         control
-            .cursor_pointer()
-            .hover(|style| style.bg(hovered))
-            .active(|style| style.bg(pressed))
     }
 }
 

@@ -1,9 +1,6 @@
 //! Children in rows and columns of equal size.
 
-use super::{
-    frame::Frame,
-    layout::{raised, z_index},
-};
+use super::frame::Frame;
 use crate::{
     AnyView, Children, IntoChildren, Style, View,
     mount::placed,
@@ -69,7 +66,6 @@ impl Style for Grid {
 
 impl View for Grid {
     fn view(self) -> AnyView {
-        let z = z_index(&self.style);
-        raised(placed(Frame::new(self.style, false, self.children)), z)
+        placed(Frame::new(self.style, false, self.children))
     }
 }

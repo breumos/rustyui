@@ -7,13 +7,13 @@
 use super::{
     Look, Style,
     boxes::{self, BoxStyle},
-    states,
+    layout, states,
     values::Ramp,
 };
 use crate::Number;
 use gpui::{
-    AbsoluteLength, App, BoxShadow, DefiniteLength, GlobalElementId, Hsla, Refineable, Rgba,
-    StyleRefinement, Task, Window, linear_color_stop, linear_gradient, point, px,
+    AbsoluteLength, App, BoxShadow, DefiniteLength, GlobalElementId, Hsla, Rgba, StyleRefinement,
+    Task, Window, linear_color_stop, linear_gradient, point, px,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -284,11 +284,10 @@ impl Keyframes {
             if before.is_none() && after.is_none() {
                 continue;
             }
-            let by_itself = |at| Some((at, slot.of(&own)?));
-            let ends = before
-                .or_else(|| by_itself(0.))
-                .zip(after.or_else(|| by_itself(1.)));
-            if let Some(((start, from), (end, to))) = ends
+            // Where one of the two cannot move, it stays with the one that is passed.
+            let (start, from) = before.unwrap_or_else(|| (0., slot.of(&own)));
+            let (end, to) = after.unwrap_or_else(|| (1., slot.of(&own)));
+            if let (Some(from), Some(to)) = (from, to)
                 && let Some(now) =
                     from.toward(&to, self.motion.ease.at((place - start) / (end - start)))
             {
@@ -353,8 +352,8 @@ pub(crate) struct Values {
 
 impl Values {
     fn add(&mut self, later: &Self) {
-        self.style.refine(&later.style);
-        self.boxes.add(later.boxes.clone());
+        self.boxes.add(Some(&later.boxes), &later.style);
+        layout::lay_over(&mut self.style, &later.style);
         self.ramp = later.ramp.or(self.ramp);
     }
 
@@ -540,16 +539,16 @@ impl Moveable for Hsla {
     }
 }
 
-fn background(values: &Values) -> Option<Value> {
+fn background(values: &Values) -> Option<Option<Value>> {
     let gpui::Fill::Color(shown) = values.style.background.as_ref()?;
     let of_ramp = |(degrees, [from, to]): Ramp| linear_gradient(degrees, from, to);
-    match shown.as_solid() {
+    Some(match shown.as_solid() {
         Some(color) => Some(Value::Color(color)),
         None => values
             .ramp
             .filter(|ramp| of_ramp(*ramp) == *shown)
             .map(Value::Gradient),
-    }
+    })
 }
 
 fn set_background(values: &mut Values, value: Value) {
@@ -578,15 +577,16 @@ impl Moveable for Vec<BoxShadow> {
 
 /// One value of a style that can move.
 struct Slot {
-    get: fn(&Values) -> Option<Value>,
+    /// What it is where it is set, which is nothing for one that cannot move.
+    get: fn(&Values) -> Option<Option<Value>>,
     set: fn(&mut Values, Value),
     unset: Option<Value>,
 }
 
 impl Slot {
-    /// What the value is in `values`, also where it is not set.
+    /// What the value is in `values`, also where it is not set. Nothing where it cannot move.
     fn of(&self, values: &Values) -> Option<Value> {
-        (self.get)(values).or_else(|| self.unset.clone())
+        (self.get)(values).unwrap_or_else(|| self.unset.clone())
     }
 }
 
@@ -601,7 +601,7 @@ macro_rules! slots {
             set: set_background,
             unset: Some(Value::Color(UNSEEN)),
         }, $(Slot {
-            get: |it| it.$part$(.$field)*$([$side])?.as_ref().and_then(Moveable::value),
+            get: |it| it.$part$(.$field)*$([$side])?.as_ref().map(Moveable::value),
             set: |it, value| it.$part$(.$field)*$([$side])? = Moveable::made(value),
             unset: unset(|it| &it.$part$(.$field)*$([$side])?),
         }),*];
@@ -632,11 +632,6 @@ slots! {
     style.padding.right,
     style.padding.bottom,
     style.padding.left,
-    // Of the area of a scroll, which reaches out of its box.
-    style.margin.top,
-    style.margin.right,
-    style.margin.bottom,
-    style.margin.left,
     style.gap.width,
     style.gap.height,
     style.inset.top,
@@ -803,6 +798,7 @@ impl Moving {
                     .map_or(now, |(_, since)| since);
                 self.began = Some((keyframes.clone(), began));
                 let step = match keyframes.times {
+                    _ if keyframes.frames.is_empty() => None,
                     // One without an end stands still with the look of the widget itself.
                     None if still => None,
                     Some(_) if still => Some(Step::Ended),
@@ -824,6 +820,7 @@ impl Moving {
         let text = (target.style.text.color, target.style.text.font_size);
         let text_moves = self.text.replace(text).is_some_and(|before| before != text);
         self.ask(&due, window, cx);
+        target.boxes.settle(&mut target.style);
         (target, text_moves)
     }
 

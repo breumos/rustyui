@@ -64,7 +64,7 @@ fn profile_form() -> impl View {
 | `.password()` | Hides what is typed |
 | `.on_submit(f)` | Runs `f` on Enter |
 | `.hide_label()` | Hides the label. It stays the name of the control |
-| `.width(n)` | Sets the width, which a parent then does not shrink |
+| `.width(n)` | Sets the width. A parent does not shrink it, unless it is a part of the parent, as in `.width(percent(50))` |
 | `.grow()` | Takes the free room of a row, or the width of a column. The height stays |
 | `.disabled(bool)` | Ignores the mouse and the keyboard, and Tab skips it |
 
@@ -75,7 +75,7 @@ fn profile_form() -> impl View {
 | `.placeholder(text)` | An example, shown while the field is empty |
 | `.rows(n)` | The height in lines of text. The default is 3 |
 | `.hide_label()` | Hides the label. It stays the name of the control |
-| `.width(n)` | Sets the width, which a parent then does not shrink |
+| `.width(n)` | Sets the width. A parent does not shrink it, unless it is a part of the parent, as in `.width(percent(50))` |
 | `.grow()` | Takes the free room of a row, or the width of a column. The height stays |
 | `.disabled(bool)` | Ignores the mouse and the keyboard, and Tab skips it |
 

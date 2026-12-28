@@ -105,7 +105,8 @@ impl Button {
         self
     }
 
-    /// Sets the width, which a parent then does not shrink.
+    /// Sets the width. A parent does not shrink it, unless it is a part of the parent, as in
+    /// `.width(percent(50))`.
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.extent.width = Some(width.into());
         self
@@ -297,8 +298,8 @@ impl View for Link {
             .px_0()
             .border_0()
             .line_height(phi())
-            .text_color(color)
-            .group("link");
+            .text_color(color);
+        face.group("link");
         face.looks(states);
         face.own(Own {
             fade: Some(0.7),

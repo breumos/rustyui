@@ -272,3 +272,26 @@ fn a_button_grows_to_show_all_of_a_wrapped_label() {
         (px(24.), px(32.), px(40.))
     );
 }
+
+fn half_fields() -> impl View {
+    let half = |name| text_field(name, &TYPED).width(percent(50));
+    let fixed = |name| text_field(name, &TYPED).width(156);
+    column((
+        row((half("First"), half("Last"))).gap(8),
+        row((fixed("Fixed first"), fixed("Fixed last"))).gap(8),
+        select("Tenth", &PICKED, [(0, "Red")]).width(percent(10)),
+    ))
+    .align(Align::Stretch)
+    .width(320)
+}
+
+// Bug (V2): a field with a width in percent was never narrower than 200.
+#[test]
+fn two_half_fields_with_a_gap_fit_their_row() {
+    let mut app = testing::open(half_fields);
+    for (name, fixed) in [("First", "Fixed first"), ("Last", "Fixed last")] {
+        let (half, fixed) = (app.bounds(name), app.bounds(fixed));
+        assert_eq!((half.left(), half.right()), (fixed.left(), fixed.right()));
+    }
+    assert_eq!(app.bounds("Tenth").size.width, px(32.));
+}

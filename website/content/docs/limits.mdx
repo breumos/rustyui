@@ -38,7 +38,7 @@ A change draws the whole window again, and each drawing builds the widgets on sc
 
 - A later call wins. `.padding(16).padding_left(4)` leaves 4 on the left. The other order leaves 16.
 - A `grid` has equal columns. There are no tracks of a fixed width.
-- `.z_index()` goes up to 99. A higher number counts as 99.
+- `.z_index()` compares the children of one parent only. To draw a box above its uncle, give the index to its parent. Tab keeps the written order, but a screen reader goes from the lowest index to the highest.
 - Different colours on the sides of a border show only on `column`, `row`, `grid` and `text`. On other widgets the
   first colour set is used for all sides.
 - The content of a `container` cannot size it. Set a `width` or `height` on the container.

@@ -3,7 +3,7 @@
 use super::{Style, write, write_some};
 use crate::{Background, Color, Length, Number};
 use gpui::{
-    Bounds, BoxShadow, CursorStyle, Edges, Hsla, Pixels, Styled, Window, px, quad,
+    Bounds, BoxShadow, CursorStyle, Edges, Hsla, Pixels, StyleRefinement, Styled, Window, px, quad,
     transparent_black,
 };
 use std::borrow::Cow;
@@ -11,14 +11,39 @@ use std::borrow::Cow;
 /// What the look of a box has besides the values of GPUI.
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct More {
-    /// The colour of the sides that differ from the border colour: top, right, bottom, left.
+    /// The colour of each side that was given one: top, right, bottom, left. The others have the
+    /// border colour, which is only set together with all sides.
     pub(crate) sides: [Option<Hsla>; 4],
 }
 
 impl More {
-    pub(super) fn add(&mut self, later: Self) {
-        for (side, later) in self.sides.iter_mut().zip(later.sides) {
+    /// Adds the sides of a later look with the style `style`. A border colour in it is for all
+    /// sides, and those that it names itself go over that.
+    pub(super) fn add(&mut self, later: Option<&Self>, style: &StyleRefinement) {
+        if style.border_color.is_some() {
+            self.sides = [None; 4];
+        }
+        for (side, later) in self
+            .sides
+            .iter_mut()
+            .zip(later.map_or([None; 4], |it| it.sides))
+        {
             *side = later.or(*side);
+        }
+    }
+
+    /// Gives `style` the colour of the first side that shows, for what has one border colour, and
+    /// the other sides the one it had. Call it when all looks are added.
+    pub(super) fn settle(&mut self, style: &mut StyleRefinement) {
+        let widths = &style.border_widths;
+        let widths = [&widths.top, &widths.right, &widths.bottom, &widths.left];
+        let shows = |width: &Option<gpui::AbsoluteLength>| width.is_some_and(|it| !it.is_zero());
+        let mut shown = widths.into_iter().zip(self.sides);
+        if let Some((_, Some(color))) = shown.find(|(width, _)| shows(width)) {
+            for side in &mut self.sides {
+                *side = side.or(style.border_color);
+            }
+            style.border_color = Some(color);
         }
     }
 
@@ -89,17 +114,11 @@ pub trait BoxStyle: Style {
     /// # use rustyui::prelude::*;
     /// column(()).border(1, 0xe4e4e7);
     /// ```
-    fn border(mut self, width: impl Into<Length>, color: impl Into<Color>) -> Self {
-        let Some((width, color)) = line(width, color) else {
-            return self;
-        };
-        let style = self.style_data();
-        // A new colour for every side, which also takes the place of the sides that had their own.
-        if let Some(more) = style.rare_mut() {
-            more.boxes.sides = [None; 4];
+    fn border(self, width: impl Into<Length>, color: impl Into<Color>) -> Self {
+        match width.into().fixed() {
+            Some(width) => write(self, |it| it.border(width)).border_color(color),
+            None => self,
         }
-        style.write().border(width).border_color(color);
-        self
     }
 
     /// A line along the top. A side may have a colour of its own; see
@@ -137,7 +156,8 @@ pub trait BoxStyle: Style {
 
     /// A line along the left. A side may have a colour of its own: `.border_top(1, red)` and
     /// `.border_bottom(1, blue)` are two colours. That works on `column`, `row`, `grid` and `text`;
-    /// where else a box has the border colour of the side that was set first for all its sides.
+    /// where else a box has one colour for all its sides, that of the first of top, right, bottom and
+    /// left.
     ///
     /// ```
     /// # use rustyui::prelude::*;
@@ -145,6 +165,23 @@ pub trait BoxStyle: Style {
     /// ```
     fn border_left(self, width: impl Into<Length>, color: impl Into<Color>) -> Self {
         side(self, 3, width, color, |it, width| it.border_l(width))
+    }
+
+    /// Only the colour of the line around, of every side. It is for a look that keeps the width the
+    /// box has.
+    ///
+    /// ```
+    /// # use rustyui::prelude::*;
+    /// column(()).border(1, 0xe4e4e7).hover(|it| it.border_color(0x1d4ed8));
+    /// ```
+    fn border_color(mut self, color: impl Into<Color>) -> Self {
+        let style = self.style_data();
+        // It also takes the place of the sides that had their own.
+        if let Some(more) = style.rare_mut() {
+            more.boxes.sides = [None; 4];
+        }
+        style.write().border_color(color.into().hsla());
+        self
     }
 
     /// Draws the border as dashes, on every side. A box has one border style.
@@ -179,8 +216,8 @@ pub trait BoxStyle: Style {
     /// # use rustyui::prelude::*;
     /// column(()).opacity(0.5);
     /// ```
-    fn opacity(self, opacity: f32) -> Self {
-        write(self, |it| it.opacity(opacity.clamp(0., 1.)))
+    fn opacity(self, opacity: impl Number) -> Self {
+        write(self, |it| it.opacity(opacity.number().clamp(0., 1.)))
     }
 
     /// Rounds the corners.
@@ -321,30 +358,7 @@ pub trait BoxStyle: Style {
 
 impl<S: Style> BoxStyle for S {}
 
-impl super::Look {
-    /// Only the colour of the line around, for a look that keeps the width the box has. Every
-    /// side takes it.
-    ///
-    /// ```
-    /// # use rustyui::prelude::*;
-    /// column(()).border(1, 0xe4e4e7).hover(|it| it.border_color(0x1d4ed8));
-    /// ```
-    pub fn border_color(mut self, color: impl Into<Color>) -> Self {
-        let style = self.style_data();
-        if let Some(more) = style.rare_mut() {
-            more.boxes.sides = [None; 4];
-        }
-        style.write().border_color(color.into().hsla());
-        self
-    }
-}
-
-fn line(width: impl Into<Length>, color: impl Into<Color>) -> Option<(Pixels, Hsla)> {
-    Some((width.into().fixed()?, color.into().hsla()))
-}
-
-/// Sets the width of one side and its colour. The first colour set is the one of the box, and a
-/// side that has another one keeps it on its own.
+/// Sets the width of one side and its colour.
 fn side<S: Style>(
     mut it: S,
     which: usize,
@@ -352,19 +366,10 @@ fn side<S: Style>(
     color: impl Into<Color>,
     set: impl FnOnce(super::InPlace<'_>, Pixels) -> super::InPlace<'_>,
 ) -> S {
-    let Some((width, color)) = line(width, color) else {
-        return it;
-    };
-    let style = it.style_data();
-    set(style.write(), width);
-    match style.base.border_color {
-        Some(border) if border != color => style.more().boxes.sides[which] = Some(color),
-        _ => {
-            style.base.border_color = Some(color);
-            if let Some(more) = style.rare_mut() {
-                more.boxes.sides[which] = None;
-            }
-        }
+    if let Some(width) = width.into().fixed() {
+        let style = it.style_data();
+        set(style.write(), width);
+        style.more().boxes.sides[which] = Some(color.into().hsla());
     }
     it
 }
