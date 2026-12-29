@@ -1,0 +1,84 @@
+{"impl":"rustyui","platform":"desktop","case":"todo","action":"open","median_ms":1.47,"p95_ms":1.52,"samples":15,"items_rendered":40,"lowest_round_ms":1.42,"highest_round_ms":1.49,"rounds":5}
+{"impl":"rustyui","platform":"desktop","case":"todo","action":"toggle one","median_ms":0.69,"p95_ms":0.74,"samples":50,"items_rendered":40,"lowest_round_ms":0.67,"highest_round_ms":0.81,"rounds":5}
+{"impl":"rustyui","platform":"desktop","case":"todo","action":"add or delete one","median_ms":0.91,"p95_ms":0.97,"samples":50,"items_rendered":40,"lowest_round_ms":0.89,"highest_round_ms":1.09,"rounds":5}
+{"impl":"rustyui","platform":"desktop","case":"todo","action":"switch filter","median_ms":0.92,"p95_ms":1.12,"samples":50,"items_rendered":40,"lowest_round_ms":0.89,"highest_round_ms":1.04,"rounds":5}
+{"impl":"gpui","platform":"desktop","case":"todo","action":"open","median_ms":1.56,"p95_ms":1.63,"samples":15,"items_rendered":40,"lowest_round_ms":1.52,"highest_round_ms":1.59,"rounds":5}
+{"impl":"gpui","platform":"desktop","case":"todo","action":"toggle one","median_ms":0.62,"p95_ms":0.67,"samples":50,"items_rendered":40,"lowest_round_ms":0.61,"highest_round_ms":0.63,"rounds":5}
+{"impl":"gpui","platform":"desktop","case":"todo","action":"add or delete one","median_ms":0.66,"p95_ms":0.73,"samples":50,"items_rendered":40,"lowest_round_ms":0.63,"highest_round_ms":0.67,"rounds":5}
+{"impl":"gpui","platform":"desktop","case":"todo","action":"switch filter","median_ms":0.72,"p95_ms":0.96,"samples":50,"items_rendered":40,"lowest_round_ms":0.7,"highest_round_ms":0.73,"rounds":5}
+{"impl":"gpui_cached","platform":"desktop","case":"todo","action":"open","median_ms":1.57,"p95_ms":1.66,"samples":15,"items_rendered":40,"lowest_round_ms":1.56,"highest_round_ms":1.61,"rounds":5}
+{"impl":"gpui_cached","platform":"desktop","case":"todo","action":"toggle one","median_ms":0.21,"p95_ms":0.28,"samples":50,"items_rendered":1,"lowest_round_ms":0.21,"highest_round_ms":0.22,"rounds":5}
+{"impl":"gpui_cached","platform":"desktop","case":"todo","action":"add or delete one","median_ms":0.7,"p95_ms":0.76,"samples":50,"items_rendered":40,"lowest_round_ms":0.69,"highest_round_ms":0.7,"rounds":5}
+{"impl":"gpui_cached","platform":"desktop","case":"todo","action":"switch filter","median_ms":0.76,"p95_ms":1.01,"samples":50,"items_rendered":40,"lowest_round_ms":0.73,"highest_round_ms":0.81,"rounds":5}
+{"impl":"rustyui","platform":"web","case":"todo","action":"open","median_ms":4.56,"p95_ms":6.77,"samples":15,"items_rendered":40,"lowest_round_ms":3.96,"highest_round_ms":4.69,"rounds":5}
+{"impl":"rustyui","platform":"web","case":"todo","action":"toggle one","median_ms":1.52,"p95_ms":3.42,"samples":50,"items_rendered":40,"lowest_round_ms":1.4,"highest_round_ms":1.63,"rounds":5}
+{"impl":"rustyui","platform":"web","case":"todo","action":"add or delete one","median_ms":1.33,"p95_ms":1.64,"samples":50,"items_rendered":40,"lowest_round_ms":1.32,"highest_round_ms":1.35,"rounds":5}
+{"impl":"rustyui","platform":"web","case":"todo","action":"switch filter","median_ms":1.23,"p95_ms":1.52,"samples":50,"items_rendered":40,"lowest_round_ms":1.22,"highest_round_ms":1.25,"rounds":5}
+{"impl":"gpui","platform":"web","case":"todo","action":"open","median_ms":4.75,"p95_ms":6.83,"samples":15,"items_rendered":40,"lowest_round_ms":4.53,"highest_round_ms":4.97,"rounds":5}
+{"impl":"gpui","platform":"web","case":"todo","action":"toggle one","median_ms":1.58,"p95_ms":3.56,"samples":50,"items_rendered":40,"lowest_round_ms":1.3,"highest_round_ms":1.69,"rounds":5}
+{"impl":"gpui","platform":"web","case":"todo","action":"add or delete one","median_ms":0.91,"p95_ms":1.56,"samples":50,"items_rendered":40,"lowest_round_ms":0.89,"highest_round_ms":0.91,"rounds":5}
+{"impl":"gpui","platform":"web","case":"todo","action":"switch filter","median_ms":0.94,"p95_ms":1.26,"samples":50,"items_rendered":40,"lowest_round_ms":0.93,"highest_round_ms":0.96,"rounds":5}
+{"impl":"gpui_cached","platform":"web","case":"todo","action":"open","median_ms":4.84,"p95_ms":7.94,"samples":15,"items_rendered":40,"lowest_round_ms":4.39,"highest_round_ms":5.3,"rounds":5}
+{"impl":"gpui_cached","platform":"web","case":"todo","action":"toggle one","median_ms":0.68,"p95_ms":1.27,"samples":50,"items_rendered":1,"lowest_round_ms":0.64,"highest_round_ms":0.71,"rounds":5}
+{"impl":"gpui_cached","platform":"web","case":"todo","action":"add or delete one","median_ms":1.04,"p95_ms":2.48,"samples":50,"items_rendered":40,"lowest_round_ms":0.99,"highest_round_ms":1.21,"rounds":5}
+{"impl":"gpui_cached","platform":"web","case":"todo","action":"switch filter","median_ms":1.04,"p95_ms":1.41,"samples":50,"items_rendered":40,"lowest_round_ms":0.98,"highest_round_ms":1.06,"rounds":5}
+{"impl":"react","platform":"web","case":"todo","action":"open","median_ms":2.78,"p95_ms":2.99,"samples":15,"items_rendered":40,"lowest_round_ms":2.57,"highest_round_ms":2.87,"rounds":5}
+{"impl":"react","platform":"web","case":"todo","action":"toggle one","median_ms":1.18,"p95_ms":1.29,"samples":50,"items_rendered":40,"lowest_round_ms":0.96,"highest_round_ms":1.33,"rounds":5}
+{"impl":"react","platform":"web","case":"todo","action":"add or delete one","median_ms":1.89,"p95_ms":2.18,"samples":50,"items_rendered":40,"lowest_round_ms":1.57,"highest_round_ms":1.92,"rounds":5}
+{"impl":"react","platform":"web","case":"todo","action":"switch filter","median_ms":1.95,"p95_ms":2.48,"samples":50,"items_rendered":40,"lowest_round_ms":1.9,"highest_round_ms":1.97,"rounds":5}
+{"impl":"rustyui","platform":"desktop","case":"board","action":"open","median_ms":33.2,"p95_ms":35.66,"samples":15,"items_rendered":480,"lowest_round_ms":29.82,"highest_round_ms":36.13,"rounds":5}
+{"impl":"rustyui","platform":"desktop","case":"board","action":"edit one card","median_ms":12.2,"p95_ms":13.08,"samples":50,"items_rendered":480,"lowest_round_ms":11.39,"highest_round_ms":15.47,"rounds":5}
+{"impl":"rustyui","platform":"desktop","case":"board","action":"move one card","median_ms":15.35,"p95_ms":17.36,"samples":50,"items_rendered":480,"lowest_round_ms":14.65,"highest_round_ms":15.66,"rounds":5}
+{"impl":"rustyui","platform":"desktop","case":"board","action":"filter cards","median_ms":18.28,"p95_ms":31.47,"samples":50,"items_rendered":480,"lowest_round_ms":18.04,"highest_round_ms":18.7,"rounds":5}
+{"impl":"gpui","platform":"desktop","case":"board","action":"open","median_ms":42.95,"p95_ms":47.19,"samples":15,"items_rendered":480,"lowest_round_ms":41.69,"highest_round_ms":46.62,"rounds":5}
+{"impl":"gpui","platform":"desktop","case":"board","action":"edit one card","median_ms":15.33,"p95_ms":16.98,"samples":50,"items_rendered":480,"lowest_round_ms":14.06,"highest_round_ms":17,"rounds":5}
+{"impl":"gpui","platform":"desktop","case":"board","action":"move one card","median_ms":16.47,"p95_ms":18.87,"samples":50,"items_rendered":480,"lowest_round_ms":13.59,"highest_round_ms":16.53,"rounds":5}
+{"impl":"gpui","platform":"desktop","case":"board","action":"filter cards","median_ms":22.34,"p95_ms":40.72,"samples":50,"items_rendered":480,"lowest_round_ms":20.72,"highest_round_ms":23.81,"rounds":5}
+{"impl":"gpui_cached","platform":"desktop","case":"board","action":"open","median_ms":45.85,"p95_ms":47.68,"samples":15,"items_rendered":480,"lowest_round_ms":36.5,"highest_round_ms":47.57,"rounds":5}
+{"impl":"gpui_cached","platform":"desktop","case":"board","action":"edit one card","median_ms":2.19,"p95_ms":2.27,"samples":50,"items_rendered":1,"lowest_round_ms":2.13,"highest_round_ms":2.23,"rounds":5}
+{"impl":"gpui_cached","platform":"desktop","case":"board","action":"move one card","median_ms":6.41,"p95_ms":6.67,"samples":50,"items_rendered":160,"lowest_round_ms":6.2,"highest_round_ms":6.73,"rounds":5}
+{"impl":"gpui_cached","platform":"desktop","case":"board","action":"filter cards","median_ms":24.3,"p95_ms":41.45,"samples":50,"items_rendered":479,"lowest_round_ms":20.96,"highest_round_ms":25.26,"rounds":5}
+{"impl":"rustyui","platform":"web","case":"board","action":"open","median_ms":37.56,"p95_ms":40.35,"samples":15,"items_rendered":480,"lowest_round_ms":35.99,"highest_round_ms":39.16,"rounds":5}
+{"impl":"rustyui","platform":"web","case":"board","action":"edit one card","median_ms":13.74,"p95_ms":14.91,"samples":50,"items_rendered":480,"lowest_round_ms":12.61,"highest_round_ms":15.34,"rounds":5}
+{"impl":"rustyui","platform":"web","case":"board","action":"move one card","median_ms":17.92,"p95_ms":20.02,"samples":50,"items_rendered":480,"lowest_round_ms":15.11,"highest_round_ms":18.93,"rounds":5}
+{"impl":"rustyui","platform":"web","case":"board","action":"filter cards","median_ms":22.67,"p95_ms":38.31,"samples":50,"items_rendered":480,"lowest_round_ms":20.52,"highest_round_ms":23.55,"rounds":5}
+{"impl":"gpui","platform":"web","case":"board","action":"open","median_ms":48.03,"p95_ms":52.43,"samples":15,"items_rendered":480,"lowest_round_ms":42.73,"highest_round_ms":49.95,"rounds":5}
+{"impl":"gpui","platform":"web","case":"board","action":"edit one card","median_ms":15.08,"p95_ms":16.05,"samples":50,"items_rendered":480,"lowest_round_ms":13.58,"highest_round_ms":16.84,"rounds":5}
+{"impl":"gpui","platform":"web","case":"board","action":"move one card","median_ms":14.95,"p95_ms":15.93,"samples":50,"items_rendered":480,"lowest_round_ms":13.44,"highest_round_ms":16.65,"rounds":5}
+{"impl":"gpui","platform":"web","case":"board","action":"filter cards","median_ms":22.7,"p95_ms":41.77,"samples":50,"items_rendered":480,"lowest_round_ms":20.46,"highest_round_ms":24.85,"rounds":5}
+{"impl":"gpui_cached","platform":"web","case":"board","action":"open","median_ms":49.31,"p95_ms":50.12,"samples":15,"items_rendered":480,"lowest_round_ms":48.64,"highest_round_ms":50.59,"rounds":5}
+{"impl":"gpui_cached","platform":"web","case":"board","action":"edit one card","median_ms":2.36,"p95_ms":2.46,"samples":50,"items_rendered":1,"lowest_round_ms":2.31,"highest_round_ms":2.41,"rounds":5}
+{"impl":"gpui_cached","platform":"web","case":"board","action":"move one card","median_ms":6.65,"p95_ms":6.88,"samples":50,"items_rendered":160,"lowest_round_ms":6.51,"highest_round_ms":6.95,"rounds":5}
+{"impl":"gpui_cached","platform":"web","case":"board","action":"filter cards","median_ms":25.19,"p95_ms":45.58,"samples":50,"items_rendered":479,"lowest_round_ms":24.1,"highest_round_ms":26.89,"rounds":5}
+{"impl":"react","platform":"web","case":"board","action":"open","median_ms":46.87,"p95_ms":67.89,"samples":15,"items_rendered":480,"lowest_round_ms":46.53,"highest_round_ms":47.22,"rounds":5}
+{"impl":"react","platform":"web","case":"board","action":"edit one card","median_ms":7.71,"p95_ms":8.21,"samples":50,"items_rendered":480,"lowest_round_ms":7.64,"highest_round_ms":7.93,"rounds":5}
+{"impl":"react","platform":"web","case":"board","action":"move one card","median_ms":11.85,"p95_ms":12.56,"samples":50,"items_rendered":480,"lowest_round_ms":11.65,"highest_round_ms":12.18,"rounds":5}
+{"impl":"react","platform":"web","case":"board","action":"filter cards","median_ms":26.41,"p95_ms":41.94,"samples":50,"items_rendered":480,"lowest_round_ms":25.11,"highest_round_ms":27.03,"rounds":5}
+{"impl":"rustyui","platform":"desktop","case":"trading","action":"open","median_ms":7.36,"p95_ms":7.46,"samples":15,"items_rendered":33,"lowest_round_ms":7.33,"highest_round_ms":7.46,"rounds":5}
+{"impl":"rustyui","platform":"desktop","case":"trading","action":"live price tick","median_ms":3.81,"p95_ms":3.87,"samples":50,"items_rendered":26,"lowest_round_ms":3.78,"highest_round_ms":3.95,"rounds":5}
+{"impl":"rustyui","platform":"desktop","case":"trading","action":"sort 10,000 rows","median_ms":6.49,"p95_ms":6.95,"samples":50,"items_rendered":33,"lowest_round_ms":6.43,"highest_round_ms":6.72,"rounds":5}
+{"impl":"rustyui","platform":"desktop","case":"trading","action":"scroll table","median_ms":2.67,"p95_ms":2.75,"samples":50,"items_rendered":33,"lowest_round_ms":2.65,"highest_round_ms":2.74,"rounds":5}
+{"impl":"gpui","platform":"desktop","case":"trading","action":"open","median_ms":5.99,"p95_ms":6.07,"samples":15,"items_rendered":28,"lowest_round_ms":5.84,"highest_round_ms":6,"rounds":5}
+{"impl":"gpui","platform":"desktop","case":"trading","action":"live price tick","median_ms":4.26,"p95_ms":4.36,"samples":50,"items_rendered":28,"lowest_round_ms":4.19,"highest_round_ms":4.26,"rounds":5}
+{"impl":"gpui","platform":"desktop","case":"trading","action":"sort 10,000 rows","median_ms":3.8,"p95_ms":4.18,"samples":50,"items_rendered":28,"lowest_round_ms":3.79,"highest_round_ms":3.82,"rounds":5}
+{"impl":"gpui","platform":"desktop","case":"trading","action":"scroll table","median_ms":2.49,"p95_ms":2.55,"samples":50,"items_rendered":28,"lowest_round_ms":2.45,"highest_round_ms":2.53,"rounds":5}
+{"impl":"gpui_cached","platform":"desktop","case":"trading","action":"open","median_ms":5.62,"p95_ms":5.7,"samples":15,"items_rendered":28,"lowest_round_ms":5.49,"highest_round_ms":5.63,"rounds":5}
+{"impl":"gpui_cached","platform":"desktop","case":"trading","action":"live price tick","median_ms":3.95,"p95_ms":4.02,"samples":50,"items_rendered":28,"lowest_round_ms":3.82,"highest_round_ms":4,"rounds":5}
+{"impl":"gpui_cached","platform":"desktop","case":"trading","action":"sort 10,000 rows","median_ms":3.2,"p95_ms":3.58,"samples":50,"items_rendered":28,"lowest_round_ms":3.14,"highest_round_ms":3.24,"rounds":5}
+{"impl":"gpui_cached","platform":"desktop","case":"trading","action":"scroll table","median_ms":1.91,"p95_ms":1.95,"samples":50,"items_rendered":28,"lowest_round_ms":1.88,"highest_round_ms":1.94,"rounds":5}
+{"impl":"rustyui","platform":"web","case":"trading","action":"open","median_ms":9.38,"p95_ms":22.35,"samples":15,"items_rendered":33,"lowest_round_ms":9.14,"highest_round_ms":10.53,"rounds":5}
+{"impl":"rustyui","platform":"web","case":"trading","action":"live price tick","median_ms":4.97,"p95_ms":5.68,"samples":50,"items_rendered":26,"lowest_round_ms":4.94,"highest_round_ms":5.03,"rounds":5}
+{"impl":"rustyui","platform":"web","case":"trading","action":"sort 10,000 rows","median_ms":6.46,"p95_ms":6.82,"samples":50,"items_rendered":33,"lowest_round_ms":6.43,"highest_round_ms":6.56,"rounds":5}
+{"impl":"rustyui","platform":"web","case":"trading","action":"scroll table","median_ms":3.62,"p95_ms":3.77,"samples":50,"items_rendered":33,"lowest_round_ms":3.56,"highest_round_ms":4.21,"rounds":5}
+{"impl":"gpui","platform":"web","case":"trading","action":"open","median_ms":10.74,"p95_ms":17.52,"samples":15,"items_rendered":28,"lowest_round_ms":9.47,"highest_round_ms":10.94,"rounds":5}
+{"impl":"gpui","platform":"web","case":"trading","action":"live price tick","median_ms":5.19,"p95_ms":5.4,"samples":50,"items_rendered":28,"lowest_round_ms":5.16,"highest_round_ms":5.26,"rounds":5}
+{"impl":"gpui","platform":"web","case":"trading","action":"sort 10,000 rows","median_ms":4.28,"p95_ms":4.5,"samples":50,"items_rendered":28,"lowest_round_ms":4.25,"highest_round_ms":4.35,"rounds":5}
+{"impl":"gpui","platform":"web","case":"trading","action":"scroll table","median_ms":2.96,"p95_ms":3.01,"samples":50,"items_rendered":28,"lowest_round_ms":2.92,"highest_round_ms":2.97,"rounds":5}
+{"impl":"gpui_cached","platform":"web","case":"trading","action":"open","median_ms":11.02,"p95_ms":17.45,"samples":15,"items_rendered":28,"lowest_round_ms":9.74,"highest_round_ms":11.18,"rounds":5}
+{"impl":"gpui_cached","platform":"web","case":"trading","action":"live price tick","median_ms":4.74,"p95_ms":4.9,"samples":50,"items_rendered":28,"lowest_round_ms":4.69,"highest_round_ms":4.84,"rounds":5}
+{"impl":"gpui_cached","platform":"web","case":"trading","action":"sort 10,000 rows","median_ms":3.55,"p95_ms":3.7,"samples":50,"items_rendered":28,"lowest_round_ms":3.37,"highest_round_ms":3.56,"rounds":5}
+{"impl":"gpui_cached","platform":"web","case":"trading","action":"scroll table","median_ms":2.3,"p95_ms":2.36,"samples":50,"items_rendered":28,"lowest_round_ms":2.18,"highest_round_ms":2.31,"rounds":5}
+{"impl":"react","platform":"web","case":"trading","action":"open","median_ms":9.1,"p95_ms":10.58,"samples":15,"items_rendered":31,"lowest_round_ms":8.79,"highest_round_ms":9.3,"rounds":5}
+{"impl":"react","platform":"web","case":"trading","action":"live price tick","median_ms":6.75,"p95_ms":7.67,"samples":50,"items_rendered":31,"lowest_round_ms":6.27,"highest_round_ms":6.78,"rounds":5}
+{"impl":"react","platform":"web","case":"trading","action":"sort 10,000 rows","median_ms":7.54,"p95_ms":8.44,"samples":50,"items_rendered":31,"lowest_round_ms":7.25,"highest_round_ms":7.59,"rounds":5}
+{"impl":"react","platform":"web","case":"trading","action":"scroll table","median_ms":2.97,"p95_ms":3.2,"samples":50,"items_rendered":36,"lowest_round_ms":2.54,"highest_round_ms":3.02,"rounds":5}

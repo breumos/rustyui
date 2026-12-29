@@ -212,7 +212,8 @@ async function browserProcess(url) {
   await browser.close();
   child.kill();
   await new Promise((resolve) => { if (child.exitCode !== null || child.signalCode) resolve(); else child.once('exit', resolve); });
-  fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  // The helper processes of the browser may still write for a moment.
+  await fs.promises.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   return mb;
 }
 
