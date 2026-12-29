@@ -1,0 +1,22 @@
+# The apps of ../app, built for the desktop. Its own workspace.
+[package]
+name = "bench-desktop"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+gpui = "=0.3.0"
+web-time = "1.1"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11"] }
+rustyui = { path = "../../crates/rustyui" }
+
+[[bin]]
+name = "bench_gpui"
+path = "../app/src/gpui_main.rs"
+
+[[bin]]
+name = "bench_rustyui"
+path = "../app/src/rustyui_main.rs"

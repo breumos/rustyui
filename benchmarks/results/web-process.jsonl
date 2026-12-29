@@ -1,6 +1,0 @@
-{"impl":"rustyui_web","metric":"wasm_size","raw_bytes":17063711,"gzip_bytes":5250058,"note":"wasm-bindgen output; counter app; the wasm holds Liberation Sans regular and bold"}
-{"impl":"rustyui_web","metric":"js_size","raw_bytes":157648,"gzip_bytes":23052,"note":"wasm-bindgen glue, unminified"}
-{"impl":"rustyui_web","metric":"wasm_js_bundle_size","raw_bytes":17221359,"gzip_bytes":5273110,"note":"counter app; the wasm holds Liberation Sans regular and bold; gzip level 9 per file"}
-{"impl":"rustyui_web","metric":"wasm_oz_js_bundle_size","raw_bytes":12035910,"gzip_bytes":4763870,"note":"after wasm-opt -Oz; counter app; the wasm holds Liberation Sans regular and bold"}
-{"impl":"rustyui_web","metric":"first_frame_counter_page","median_ms":1160.295,"values_ms":[1120.07,1281.195,1196.305,1160.295,1019.545],"runs":5,"note":"navigation start to the browser frame after RustyUI drew, localhost, 5 fresh contexts in one browser; WebGL2 on SwiftShader"}
-{"impl":"rustyui_web","metric":"browser","note":"Chromium 159.0.8154.112"}

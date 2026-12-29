@@ -2,15 +2,38 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Benchmark: React</title>
 <style>
-  html, body { margin: 0; padding: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 14px; }
-  .app { width: 1200px; height: 800px; display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden; }
-  .header { height: 40px; line-height: 40px; padding: 0 8px; box-sizing: border-box; }
-  .scroll { flex: 1 1 auto; min-height: 0; overflow: auto; position: relative; }
-  .row { height: 40px; box-sizing: border-box; padding: 4px; display: flex; align-items: center; gap: 8px; }
-  .btn { border: 1px solid #555; background: #fff; border-radius: 4px; padding: 2px 10px; font: inherit; cursor: pointer; }
+  * { box-sizing: border-box; }
+  html, body, #root { margin: 0; width: 1440px; height: 900px; overflow: hidden; }
+  body { font: 14px/20px "Liberation Sans"; color: #18181b; background: #fff; }
+  .screen { height: 100%; display: flex; flex-direction: column; }
+  .bar, .head, .project, .watched, .trade, .todo, .foot, .names, .quote { display: flex; align-items: center; flex: none; }
+  .bar { gap: 8px; height: 48px; padding: 0 16px; }
+  .bar.low { height: 40px; }
+  .line, .names, .quote, .todo { border-bottom: 1px solid #e4e4e7; }
+  .body { flex: 1; min-height: 0; display: flex; }
+  .area { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+  .grow { flex: 1; }
+  .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .muted { color: #71717a; } .red { color: #b91c1c; } .green { color: #15803d; } .done { text-decoration: line-through; }
+  .button { flex: none; height: 24px; padding: 0 8px; font: inherit; line-height: 1; color: inherit; background: #f4f4f5; border: 1px solid #e4e4e7; border-radius: 6px; cursor: pointer; }
+  .button:hover { background: #e4e4e7; } .button:active { background: #d4d4d8; }
+  .todo { gap: 8px; height: 40px; padding: 0 16px; }
+  .projects { width: 200px; background: #f4f4f5; } .project { height: 32px; padding: 0 12px; }
+  .columns { flex: 1; min-width: 0; display: flex; gap: 8px; padding: 8px; }
+  .column { flex: 1; min-width: 0; display: flex; flex-direction: column; border-radius: 8px; background: #f4f4f5; }
+  .head { height: 32px; padding: 0 8px; } .cards { gap: 8px; padding: 8px; }
+  .card { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px; height: 128px; overflow: hidden; border: 1px solid #e4e4e7; border-radius: 6px; background: #fff; }
+  .card > * { flex: none; } .tags { display: flex; gap: 4px; } .tag { padding: 0 6px; border-radius: 4px; background: #e4e4e7; }
+  .foot { gap: 4px; }
+  .tiles { flex: none; display: flex; gap: 8px; padding: 8px; }
+  .tile { flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 8px; height: 84px; border: 1px solid #e4e4e7; border-radius: 6px; }
+  .watchlist { width: 220px; background: #f4f4f5; } .watched { gap: 8px; height: 28px; padding: 0 8px; }
+  .trades { width: 260px; background: #f4f4f5; } .trade { height: 24px; padding: 0 8px; }
+  .quotes { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .names { height: 32px; padding: 0 8px; } .names > *, .quote > * { flex: 1; }
+  .quote { height: 28px; padding: 0 8px; } .place { position: absolute; top: 0; left: 0; width: 100%; }
 </style>
 </head>
 <body>

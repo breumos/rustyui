@@ -1,18 +1,12 @@
 <!doctype html>
 <meta charset="utf-8">
-<style>html,body{margin:0;width:1200px;height:800px;overflow:hidden}canvas{display:block}</style>
+<style>html,body{margin:0;width:1440px;height:900px;overflow:hidden}canvas{display:block}</style>
 <body>
 <script type="module">
-const app = new URLSearchParams(location.search).get('app');
-const log = console.log.bind(console);
-console.log = (...args) => {
-  // The first frame is computed; the frame after it is when the browser has shown it.
-  if (args[0] === 'FIRSTFRAME') requestAnimationFrame(() => (window.firstFrame = performance.now()));
-  log(...args);
-};
-if (app === 'bench') {
-  // GPUI queues its tasks with setTimeout(0), which a browser delays by 4 ms once they nest.
-  // A message channel keeps their order without the delay, so samples hold work and no waiting.
+// GPUI queues its tasks with setTimeout(0), which a browser delays by 4 ms once they nest. A message
+// channel keeps their order without the delay, so samples hold work and no waiting.
+const query = new URLSearchParams(location.search);
+if (query.get('args').includes(' run')) {
   const channel = new MessageChannel();
   const queue = [];
   channel.port1.onmessage = () => queue.shift()();
@@ -26,8 +20,6 @@ if (app === 'bench') {
   const frame = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (run) => (window.benching ? 0 : frame(run));
 }
-const module = await import(`./pkg/${app}.js`);
-window.wasmExports = await module.default();
-window.bench = module;
-window.ready = true;
+const module = await import(`./${query.get('bin')}.js`);
+await module.default();
 </script>

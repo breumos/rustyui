@@ -1,7 +1,0 @@
-{"impl":"react","metric":"js_bundle_size","raw_bytes":269519,"gzip_bytes":81825,"note":"vite production build; one bundle holds both impls; gzip level 9 per file"}
-{"impl":"react","metric":"fcp_counter_page","median_ms":46.83,"values_ms":[41.405,46.83,56.185,46.83,43.67],"runs":5,"note":"navigation start to first-contentful-paint, tiny counter page, 5 fresh contexts in one warm browser"}
-{"impl":"react","metric":"js_heap_after_load","page":"counter","bytes":2175180,"note":"CDP JSHeapUsedSize, 2 s after app ready"}
-{"impl":"react","metric":"chromium_memory_2s_after_load","page":"counter","pss_bytes":254915584,"rss_bytes":916082688,"processes":9,"note":"sum over every Chromium process of the run (browser + descendants), smaps_rollup Pss and Rss"}
-{"impl":"react","metric":"js_heap_after_load","page":"items_1000","bytes":4674628,"note":"CDP JSHeapUsedSize, 2 s after app ready"}
-{"impl":"react","metric":"chromium_memory_2s_after_load","page":"items_1000","pss_bytes":282407936,"rss_bytes":948801536,"processes":9,"note":"sum over every Chromium process of the run (browser + descendants), smaps_rollup Pss and Rss"}
-{"impl":"react","metric":"chromium_folder_size","bytes":410806133,"path":"/opt/pw-browsers/chromium-1243/real/chrome-linux64","browser":"159.0.8154.112 from /opt/pw-browsers/chromium-1243/real/chrome-linux64/chrome","note":"full chromium build (not headless_shell); size of the folder holding the binary"}

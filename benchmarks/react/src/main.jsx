@@ -1,248 +1,247 @@
-// React side of the RustyUI benchmark (see benchmarks/PLAN.md).
-// Query params: impl=react|react_memo, mode=rows|list|counter, n=<initial items>, count=<virtual list size>.
-import { memo, useEffect, useRef, useState } from 'react';
+// The three apps in React, as in production: a store with selectors, memo on repeated parts, a virtual table.
+// Query: case=todo|board|trading, mode=run|idle.
+import { memo, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import { flushSync } from 'react-dom';
 import { create } from 'zustand';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import * as d from './data.js';
+import { install } from './bench.js';
 
-const params = new URLSearchParams(window.location.search);
-const IMPL = params.get('impl') === 'react_memo' ? 'react_memo' : 'react';
-const MODE = params.get('mode') || (params.get('scenario') === 'list_scroll' ? 'list' : 'rows');
-const N0 = Number(params.get('n') || 0);
-const COUNT = Number(params.get('count') || N0);
-const ROW = 40;
+const query = new URLSearchParams(location.search);
+const CASE = query.get('case');
+const useStore = create(() => ({
+  shown: query.get('mode') !== 'run',
+  todos: d.range(d.TODOS).map((id) => ({ id, done: id % 3 === 0 })),
+  onlyOpen: false,
+  board: d.COLUMN_NAMES.map((_, at) => d.range(d.CARDS).filter((id) => id % 6 === at).map((id) => ({ id, edits: 0 }))),
+  onlyMatches: false,
+  tick: d.FIRST_TICK,
+  order: d.range(d.STOCKS),
+  byPrice: false,
+}));
+const set = useStore.setState;
 
-const range = (n) => Array.from({ length: n }, (_, i) => i);
+const Button = ({ children, onClick, name }) => (
+  <button className="button" onClick={onClick} data-name={name}>{children}</button>
+);
 
-// App-wide state: the header counter (root state), one app-wide value shown in every item, and the keyed item list.
-const useAppStore = create(() => ({ header: 0, shared: 0, ids: MODE === 'rows' ? range(N0) : [] }));
+// Todo
 
-// Each item owns a local count and also shows the app-wide value.
-function ItemView({ index }) {
-  const [count, setCount] = useState(0);
-  const shared = useAppStore((s) => s.shared);
+const toggle = (id) => set((s) => ({ todos: s.todos.map((t) => (t.id === id ? { ...t, done: !t.done } : t)) }));
+const remove = (id) => set((s) => ({ todos: s.todos.filter((t) => t.id !== id) }));
+
+function TodoApp() {
+  const todos = useStore((s) => s.todos);
+  const onlyOpen = useStore((s) => s.onlyOpen);
+  const left = todos.filter((t) => !t.done).length;
+  const shown = onlyOpen ? todos.filter((t) => !t.done) : todos;
   return (
-    <div className="row" data-row={index}>
-      <span>Item {index}</span>
-      <span data-count={index}>{count + shared}</span>
-      <button className="btn" data-add={index} onClick={() => setCount((c) => c + 1)}>Add</button>
+    <div className="screen">
+      <div className="bar"><b>Todos</b><span className="muted">{left} left</span></div>
+      <div className="bar low">
+        <Button onClick={() => set({ onlyOpen: false })}>All</Button>
+        <Button onClick={() => set({ onlyOpen: true })}>Open</Button>
+        <Button onClick={() => set((s) => ({ todos: s.todos.filter((t) => !t.done) }))}>Clear done</Button>
+      </div>
+      <div className="area grow">{shown.map((todo) => <TodoRow key={todo.id} todo={todo} />)}</div>
     </div>
   );
 }
-const MemoItem = memo(ItemView);
-const Item = IMPL === 'react_memo' ? MemoItem : ItemView;
 
-function VirtualList({ count }) {
-  const parentRef = useRef(null);
-  const virtualizer = useVirtualizer({
-    count,
-    getScrollElement: () => parentRef.current,
-    estimateSize: () => ROW,
-    overscan: 5,
-  });
+const TodoRow = memo(function TodoRow({ todo: { id, done } }) {
   return (
-    <div className="scroll" ref={parentRef} data-scroll>
-      <div style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative' }}>
-        {virtualizer.getVirtualItems().map((vi) => (
-          <div
-            key={vi.key}
-            style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vi.start}px)` }}
-          >
-            <Item index={vi.index} />
-          </div>
-        ))}
+    <div className="todo" data-item={id}>
+      <Button name="toggle" onClick={() => toggle(id)}>{done ? 'Done' : 'Open'}</Button>
+      <span className={done ? 'grow cut done' : 'grow cut'}>{d.title(id)}</span>
+      <span className="muted">{d.due(id)}</span>
+      <Button onClick={() => remove(id)}>Delete</Button>
+    </div>
+  );
+});
+
+// Board
+
+const edit = (id) =>
+  set((s) => ({
+    board: s.board.map((column) =>
+      column.some((c) => c.id === id) ? column.map((c) => (c.id === id ? { ...c, edits: c.edits + 1 } : c)) : column,
+    ),
+  }));
+
+// Moves a card to the top of the next column, or from the second back to the first.
+const moveOn = (id) =>
+  set((s) => {
+    const at = s.board.findIndex((column) => column.some((c) => c.id === id));
+    const to = at === 1 ? 0 : at + 1;
+    const card = s.board[at].find((c) => c.id === id);
+    const board = [...s.board];
+    board[at] = board[at].filter((c) => c.id !== id);
+    board[to] = [card, ...board[to]];
+    return { board };
+  });
+
+const CardCount = () => {
+  const count = useStore((s) => s.board.flat().filter((c) => !s.onlyMatches || d.matches(c.id)).length);
+  return <span className="muted">{count} cards</span>;
+};
+
+function Board() {
+  return (
+    <div className="screen">
+      <div className="bar line">
+        <b>Sprint board</b>
+        <CardCount />
+        {['Filter', 'Group', 'Sort', 'Share', 'Export', 'New card'].map((it) => <Button key={it}>{it}</Button>)}
+      </div>
+      <div className="body">
+        <div className="area projects">
+          {d.range(d.PROJECTS).map((id) => (
+            <div className="project" key={id}><span className="grow">Project {id}</span><span className="muted">{(id * 7) % 50}</span></div>
+          ))}
+        </div>
+        <div className="columns">{d.COLUMN_NAMES.map((name, at) => <Column key={name} name={name} at={at} />)}</div>
       </div>
     </div>
   );
 }
 
-function App() {
-  const header = useAppStore((s) => s.header);
-  const ids = useAppStore((s) => s.ids);
-  useEffect(() => {
-    window.__appReady = true;
-  }, []);
+const Column = memo(function Column({ name, at }) {
+  const all = useStore((s) => s.board[at]);
+  const onlyMatches = useStore((s) => s.onlyMatches);
+  const cards = onlyMatches ? all.filter((c) => d.matches(c.id)) : all;
   return (
-    <div className="app">
-      <div className="header">Header {header}</div>
-      {MODE === 'list' ? (
-        <VirtualList count={COUNT} />
-      ) : (
-        <div className="scroll" data-scroll>
-          {ids.map((id) => (
-            <Item key={id} index={id} />
+    <div className="column">
+      <div className="head"><b className="grow">{name}</b><span className="muted">{cards.length}</span></div>
+      <div className="area grow cards" data-column={at}>{cards.map((card) => <Card key={card.id} card={card} />)}</div>
+    </div>
+  );
+});
+
+const Card = memo(function Card({ card: { id, edits } }) {
+  return (
+    <div className="card" data-item={id}>
+      <b className="cut">{d.title(id)} v{edits}</b>
+      <span className="muted cut">{d.description(id)}</span>
+      <div className="tags">{[0, 1, 2].map((n) => <span className="tag" key={n}>{d.tag(id, n)}</span>)}</div>
+      <div className="foot">
+        <span className="grow">{d.person(id)}</span>
+        <span className="muted">{d.points(id)}</span>
+        <Button name="edit" onClick={() => edit(id)}>Edit</Button>
+        <Button name="move" onClick={() => moveOn(id)}>Move</Button>
+      </div>
+    </div>
+  );
+});
+
+// Trading
+
+const Change = ({ id, tick, className = '' }) => {
+  const change = d.change(id, tick);
+  return <span className={`${change < 0 ? 'red' : 'green'} ${className}`}>{change.toFixed(2)}%</span>;
+};
+
+function Trading() {
+  return (
+    <div className="screen">
+      <div className="bar line">
+        <b>Markets</b>
+        <TickText />
+        {['1D', '1W', '1M', '1Y', 'Alerts', 'Export'].map((it) => <Button key={it}>{it}</Button>)}
+      </div>
+      <div className="tiles">{d.range(d.TILES).map((id) => <Tile key={id} id={id} />)}</div>
+      <div className="body">
+        <div className="area watchlist">{d.range(d.WATCHED).map((id) => <Watched key={id} id={id} />)}</div>
+        <Quotes />
+        <Trades />
+      </div>
+    </div>
+  );
+}
+
+const TickText = () => <span className="muted" data-tick>Tick {useStore((s) => s.tick)}</span>;
+
+const Tile = memo(function Tile({ id }) {
+  const tick = useStore((s) => s.tick);
+  return (
+    <div className="tile">
+      <span className="muted">{d.symbol(id)}</span>
+      <b>{d.price(id, tick).toFixed(2)}</b>
+      <Change id={id} tick={tick} />
+    </div>
+  );
+});
+
+const Watched = memo(function Watched({ id }) {
+  const tick = useStore((s) => s.tick);
+  return (
+    <div className="watched">
+      <span className="grow">{d.symbol(id)}</span>
+      <span>{d.price(id, tick).toFixed(2)}</span>
+      <Change id={id} tick={tick} />
+    </div>
+  );
+});
+
+function Trades() {
+  const tick = useStore((s) => s.tick);
+  return <div className="area trades">{d.range(d.TRADES).map((n) => <Trade key={tick - n} n={tick - n} />)}</div>;
+}
+
+const Trade = memo(({ n }) => <div className="trade"><span className="cut">{d.trade(n)}</span></div>);
+
+function Quotes() {
+  const order = useStore((s) => s.order);
+  const area = useRef(null);
+  const rows = useVirtualizer({
+    count: order.length,
+    getScrollElement: () => area.current,
+    estimateSize: () => 28,
+    overscan: 5,
+  });
+  return (
+    <div className="quotes">
+      <div className="names">
+        {['Symbol', 'Change', 'Price', 'Bid', 'Ask', 'Volume', 'High', 'Low', 'Open', 'Cap'].map((it) => <b key={it}>{it}</b>)}
+      </div>
+      <div className="area grow" ref={area} data-table>
+        <div style={{ height: rows.getTotalSize(), position: 'relative' }}>
+          {rows.getVirtualItems().map((row) => (
+            <div key={order[row.index]} className="place" style={{ transform: `translateY(${row.start}px)` }}>
+              <Quote id={order[row.index]} />
+            </div>
           ))}
         </div>
-      )}
+      </div>
     </div>
   );
 }
 
-function Counter() {
-  const [c, setC] = useState(0);
-  useEffect(() => {
-    window.__appReady = true;
-  }, []);
+const Quote = memo(function Quote({ id }) {
+  const tick = useStore((s) => s.tick);
   return (
-    <div className="app">
-      <div className="header">Counter {c}</div>
-      <button className="btn" onClick={() => setC(c + 1)}>Increment</button>
+    <div className="quote" data-item={id}>
+      <span>{d.symbol(id)}</span>
+      <Change id={id} tick={tick} />
+      {d.cells(id, tick).map((cell, at) => <span key={at}>{cell}</span>)}
     </div>
   );
+});
+
+const SCREENS = { todo: TodoApp, board: Board, trading: Trading };
+
+function Root() {
+  const Screen = SCREENS[CASE];
+  return useStore((s) => s.shown) ? <Screen /> : null;
 }
 
-createRoot(document.getElementById('root')).render(MODE === 'counter' ? <Counter /> : <App />);
-
-// ---- benchmark hooks, driven by bench.cjs ----
-const textOf = (sel) => {
-  const el = document.querySelector(sel);
-  return el ? el.textContent : null;
-};
-const rowsNow = () => document.querySelectorAll('[data-row]').length;
-const frames = (n) =>
-  new Promise((resolve) => {
-    const go = (i) => (i === 0 ? resolve() : requestAnimationFrame(() => go(i - 1)));
-    go(n);
-  });
-
-// True when the element overlaps the visible part of the scroll area.
-const onScreen = (sel) => {
-  const el = document.querySelector(sel);
-  if (!el) return false;
-  const box = document.querySelector('[data-scroll]').getBoundingClientRect();
-  const r = el.getBoundingClientRect();
-  return r.bottom > box.top && r.top < box.bottom;
-};
-
-function verify(sc, n, mid, pre) {
-  const pass = { ok: true, detail: '' };
-  const fail = (want, got) => ({ ok: false, detail: `expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}` });
-  const rows = rowsNow();
-  switch (sc) {
-    case 'mount': {
-      if (rows !== n) return fail(n, rows);
-      const last = textOf(`[data-row="${n - 1}"] > span`);
-      return last === `Item ${n - 1}` ? pass : fail(`Item ${n - 1}`, last);
-    }
-    case 'update_one': {
-      const want = Number(pre.midText) + 1;
-      const got = Number(textOf(`[data-count="${mid}"]`));
-      if (got !== want) return fail(want, got);
-      return onScreen(`[data-count="${mid}"]`) ? pass : fail('on screen', 'off screen');
-    }
-    case 'update_header': {
-      const want = `Header ${pre.header + 1}`;
-      const got = textOf('.header');
-      if (got !== want) return fail(want, got);
-      return rows === n ? pass : fail(n, rows);
-    }
-    case 'update_all': {
-      const got = [...document.querySelectorAll('[data-count]')].map((e) => Number(e.textContent));
-      const want = pre.counts.map((x) => x + 1);
-      if (got.length !== want.length) return fail(want.length, got.length);
-      const bad = got.findIndex((x, i) => x !== want[i]);
-      return bad < 0 ? pass : fail(want[bad], got[bad]);
-    }
-    case 'remove_insert': {
-      const present = !!document.querySelector(`[data-row="${mid}"]`);
-      const wantRows = pre.midPresent ? n - 1 : n;
-      if (present === pre.midPresent) return fail(`item ${mid} present=${!pre.midPresent}`, `present=${present}`);
-      if (rows !== wantRows) return fail(wantRows, rows);
-      return !present || onScreen(`[data-row="${mid}"]`) ? pass : fail('on screen', 'off screen');
-    }
-    case 'list_scroll': {
-      const el = document.querySelector('[data-scroll]');
-      const want = pre.scrollTop + 400;
-      if (el.scrollTop !== want) return fail(want, el.scrollTop);
-      const bottom = Math.floor(el.scrollTop / ROW) + 18; // 760 px visible = 19 rows
-      const got = textOf(`[data-row="${bottom}"] > span`);
-      return got === `Item ${bottom}` ? pass : fail(`Item ${bottom}`, got);
-    }
-    default:
-      throw new Error(`unknown scenario ${sc}`);
-  }
-}
-
-// One sample: untimed pre-state, timed state set + forced layout, untimed check, then two frames so the
-// sample's frame is painted inside the trace window bounded by the bs:s:<k> and bs:e:<k> marks.
-async function step(sc, n, k) {
-  const mid = Math.floor(n / 2);
-  if (sc === 'mount') {
-    flushSync(() => useAppStore.setState({ ids: [] }));
-    await frames(2);
-  }
-  // Untimed: put the row this sample touches on screen and let that paint settle, so the timed change is visible.
-  // remove_insert's insert half has no row N/2 yet, so it anchors on row N/2-1.
-  if (sc === 'update_one' || sc === 'remove_insert') {
-    const anchor = document.querySelector(`[data-row="${document.querySelector(`[data-row="${mid}"]`) ? mid : mid - 1}"]`);
-    anchor.scrollIntoView({ block: 'center' });
-    await frames(2);
-  }
-  const st = useAppStore.getState();
-  const pre = {
-    header: st.header,
-    ids: st.ids,
-    midPresent: !!document.querySelector(`[data-row="${mid}"]`),
-    midText: textOf(`[data-count="${mid}"]`),
-    counts: sc === 'update_all' ? [...document.querySelectorAll('[data-count]')].map((e) => Number(e.textContent)) : null,
-    scrollTop: document.querySelector('[data-scroll]') ? document.querySelector('[data-scroll]').scrollTop : 0,
-  };
-  let act;
-  switch (sc) {
-    case 'mount':
-      act = () => flushSync(() => useAppStore.setState({ ids: range(n) }));
-      break;
-    case 'update_one':
-      act = () => {
-        const b = document.querySelector(`[data-add="${mid}"]`);
-        flushSync(() => b.click());
-      };
-      break;
-    case 'update_header':
-      act = () => flushSync(() => useAppStore.setState({ header: pre.header + 1 }));
-      break;
-    case 'update_all':
-      act = () => flushSync(() => useAppStore.setState({ shared: useAppStore.getState().shared + 1 }));
-      break;
-    case 'remove_insert':
-      act = () =>
-        flushSync(() =>
-          useAppStore.setState({ ids: pre.midPresent ? pre.ids.filter((x) => x !== mid) : range(n) }),
-        );
-      break;
-    case 'list_scroll':
-      act = () => {
-        const el = document.querySelector('[data-scroll]');
-        el.scrollTop += 400;
-        handledScrollTop = el.scrollTop;
-        flushSync(() => el.dispatchEvent(new Event('scroll')));
-      };
-      break;
-    default:
-      throw new Error(`unknown scenario ${sc}`);
-  }
-  performance.mark(`bs:s:${k}`);
-  const t0 = performance.now();
-  act();
-  void document.getElementById('root').offsetHeight;
-  const ms = performance.now() - t0;
-  const v = verify(sc, n, mid, pre);
-  await frames(2);
-  performance.mark(`bs:e:${k}`);
-  return { ms, ok: v.ok, detail: v.detail };
-}
-
-// list_scroll: the browser also fires a real scroll event for our scrollTop write, one frame later, inside the
-// sample's window. The sample already handled that position through the synthetic event, so drop the browser's copy
-// before the virtualizer sees it. Synthetic events (isTrusted false) always pass.
-let handledScrollTop = null;
-window.addEventListener(
-  'scroll',
-  (e) => {
-    if (e.isTrusted && handledScrollTop !== null && e.target.scrollTop === handledScrollTop) e.stopImmediatePropagation();
-  },
-  true,
-);
-
-window.__bench = { step };
+createRoot(document.getElementById('root')).render(<Root />);
+install(CASE, useStore, {
+  sort: () => set((s) => ({ byPrice: !s.byPrice, order: d.sorted(s.order, !s.byPrice, s.tick) })),
+  unsort: () => set({ order: d.range(d.STOCKS) }),
+  addOrRemove: () => (useStore.getState().todos.length === d.TODOS
+    ? set((s) => ({ todos: [{ id: d.TODOS, done: false }, ...s.todos] }))
+    : remove(d.TODOS)),
+  toggle: () => toggle(5),
+  edit: () => edit(6),
+  move: () => moveOn(6),
+});

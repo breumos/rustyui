@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "description": "wasm-opt for the web build of the benchmark",
+  "devDependencies": { "binaryen": "^125.0.0" }
+}
