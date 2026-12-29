@@ -1,4 +1,4 @@
-//! The three apps as an app developer would write them with RustyUI.
+//! The apps as an app developer would write them with RustyUI.
 
 mod data;
 mod driver;
@@ -6,9 +6,9 @@ mod platform;
 mod shared;
 
 use data::*;
-use driver::{FONT, HEIGHT, WIDTH, is_target, starter};
+use driver::{FONT, HEIGHT, WIDTH, is_target, probe, starter};
 use rustyui::prelude::*;
-use shared::{Action, CARD, Case, Mode, TODO, note, note_item, setup};
+use shared::{Action, CARD, Case, MESSAGE, METRIC, Mode, TODO, note, note_item, setup};
 
 const LINE: u32 = 0xe4e4e7;
 const MUTED: u32 = 0x71717a;
@@ -33,6 +33,8 @@ fn root() -> impl View {
         Case::Todo => todo_app().view(),
         Case::Board => board_app().view(),
         Case::Trading => trading_app().view(),
+        Case::Chat => chat_app().view(),
+        Case::Dashboard => dashboard_app().view(),
     });
     column((screen, raw(starter()))).grow()
 }
@@ -52,9 +54,17 @@ fn act(action: Action, _: &mut gpui::Window, _: &mut gpui::App) {
         Action::Edit => edit(CARD),
         Action::Move => move_on(CARD),
         Action::FilterCards => ONLY_MATCHES.update(|it| *it = !*it),
+        Action::Drag => SIDEBAR.update(|steps| *steps += 1),
         Action::Tick => TICK.update(|tick| *tick += 1),
         Action::Sort => sort_table(),
         Action::Unsort => ORDER.set((0..STOCKS).collect()),
+        Action::Stream => MESSAGE_LIST.update(|list| list[MESSAGE as usize].words += 2),
+        Action::Metric => CHANGES.update(|changes| changes[METRIC as usize] += 1),
+        Action::Progress => PROGRESS.update(|it| *it = (*it + 1) % 200),
+        Action::Theme => {
+            let theme = if THEME.get().background == Theme::light().background { Theme::dark() } else { Theme::light() };
+            THEME.set(Theme { font: FONT, ..theme });
+        }
     }
 }
 
@@ -146,6 +156,8 @@ static BOARD: Atom<Vec<Vec<Card>>> = atom(|| {
     (0..COLUMNS).map(|at| column(at).map(|id| Card { id, edits: 0 }).collect()).collect()
 });
 static ONLY_MATCHES: Atom<bool> = atom(|| false);
+/// Steps of the divider.
+static SIDEBAR: Atom<i32> = atom(|| 0);
 
 fn edit(id: u32) {
     BOARD.update(|board| {
@@ -179,7 +191,9 @@ fn cards_of(at: usize) -> Vec<Card> {
 #[widget]
 fn board_app() -> impl View {
     let count: usize = (0..COLUMNS).map(|at| cards_of(at).len()).sum();
+    let width = sidebar(SIDEBAR.get());
     note("cards", count as i64);
+    note("sidebar", width.into());
 
     column((
         row((
@@ -195,7 +209,7 @@ fn board_app() -> impl View {
         .padding_x(16)
         .border_bottom(1, LINE),
         row((
-            scroll(each(0..PROJECTS, |id| *id, project_row)).width(200).background(PANEL),
+            scroll(each(0..PROJECTS, |id| *id, project_row)).width(width).background(PANEL),
             row(each(0..COLUMNS, |at| *at, board_column)).grow().gap(8).padding(8),
         ))
         .grow(),
@@ -377,4 +391,163 @@ fn quote(id: u32) -> impl View {
     .height(28)
     .padding_x(8)
     .border_bottom(1, LINE)
+}
+
+// Chat
+
+#[derive(Clone, Copy, PartialEq)]
+struct Message {
+    id: u32,
+    words: u32,
+}
+
+static MESSAGE_LIST: Atom<Vec<Message>> =
+    atom(|| (0..MESSAGES).map(|id| Message { id, words: words(id) }).collect());
+static DRAFT: Atom<String> = atom(String::new);
+
+#[widget]
+fn chat_app() -> impl View {
+    row((
+        scroll(each(0..CHANNELS, |id| *id, project_row)).width(200).background(PANEL),
+        column((
+            scroll(each(MESSAGE_LIST.get(), |message| message.id, message)).grow(),
+            composer(),
+        ))
+        .grow(),
+    ))
+    .grow()
+}
+
+#[widget]
+fn message(message: Message) -> impl View {
+    let id = message.id;
+    note_item(id);
+    let place = is_target(id).then(|| {
+        note("words", message.words.into());
+        raw(probe("message y"))
+    });
+    row((
+        place,
+        row(text(&person(id)[..1])).center().justify(Justify::Center).width(32).height(32).shrink(0).radius(16).background(LINE),
+        column((
+            row((text(person(id)).bold(), text(due(id)).color(MUTED))).gap(8),
+            text(body(id, message.words)),
+        ))
+        .grow()
+        .min_width(0),
+    ))
+    .gap(8)
+    .width(720)
+    .shrink(0)
+    .padding_x(16)
+    .padding_y(8)
+}
+
+#[widget]
+fn composer() -> impl View {
+    let letters = DRAFT.with(String::len);
+    note("draft", letters as i64);
+    row((
+        text_field("Message", &DRAFT).hide_label().grow(),
+        text(f!("{letters} letters")).color(MUTED),
+        button("Send").small(),
+    ))
+    .align(Align::Center)
+    .gap(8)
+    .height(48)
+    .padding_x(16)
+}
+
+// Dashboard
+
+/// How often each metric has changed.
+static CHANGES: Atom<Vec<u32>> =
+    atom(|| vec![0; (SECTIONS * PANELS * GROUPS * METRICS) as usize]);
+static PROGRESS: Atom<i32> = atom(|| 0);
+
+#[widget]
+fn dashboard_app() -> impl View {
+    let dark = THEME.get().background != Theme::light().background;
+    note("dark", dark.into());
+    column((
+        row((
+            text("Service health").bold(),
+            progress_bar(),
+            each(["1h", "1d", "Theme"], |it| *it, |it| button(it).small()),
+        ))
+        .align(Align::Center)
+        .gap(8)
+        .height(48)
+        .padding_x(16),
+        row(each(0..SECTIONS, |id| *id, |id| {
+            section(
+                f!("Region {id}"),
+                each(id * PANELS..(id + 1) * PANELS, |id| *id, |id| {
+                    panel(
+                        f!("Service {id}"),
+                        each(id * GROUPS..(id + 1) * GROUPS, |id| *id, |id| {
+                            group(
+                                f!("Host {id}"),
+                                each(id * METRICS..(id + 1) * METRICS, |id| *id, metric_row),
+                            )
+                        }),
+                    )
+                }),
+            )
+        }))
+        .gap(8)
+        .padding(8)
+        .grow(),
+    ))
+    .background(THEME.get().background)
+    .grow()
+}
+
+#[widget]
+fn progress_bar() -> impl View {
+    let done = PROGRESS.get();
+    note("progress", done.into());
+    row(row(()).width(done).height(8).background(GREEN)).width(200).height(8).background(THEME.get().border)
+}
+
+#[widget]
+fn section(title: String, children: Children) -> impl View {
+    column((text(title).bold(), scroll(children).gap(8).grow())).gap(8).grow().basis(0).min_width(0)
+}
+
+#[widget]
+fn panel(title: String, children: Children) -> impl View {
+    let theme = THEME.get();
+    column((text(title).bold(), children))
+        .gap(8)
+        .padding(8)
+        .shrink(0)
+        .radius(8)
+        .border(1, theme.border)
+        .background(theme.surface)
+}
+
+#[widget]
+fn group(title: String, children: Children) -> impl View {
+    let theme = THEME.get();
+    column((row(text(title).color(theme.muted_text)).align(Align::Center).height(24), column(children)))
+        .padding(8)
+        .height(24 + 24 * METRICS as i32 + 18)
+        .shrink(0)
+        .radius(6)
+        .border(1, theme.border)
+        .background(theme.background)
+}
+
+#[widget]
+fn metric_row(id: u32) -> impl View {
+    let changes = CHANGES.with(|changes| changes[id as usize]);
+    note_item(id);
+    if is_target(id) {
+        note("metric", changes.into());
+    }
+    row((text(f!("Metric {id}")).grow(), text(metric(id, changes)).bold()))
+        .align(Align::Center)
+        .height(24)
+        .shrink(0)
 }

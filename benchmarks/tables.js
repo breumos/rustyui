@@ -51,7 +51,7 @@ const find = (metric, name) => PROCESS.map(([impl, platform]) =>
 table(['', 'GPUI desktop', 'RustyUI desktop', 'GPUI web', 'RustyUI web', 'React'], [
   ['Size, MB', ...find('size').map((l) => (l.kb / 1000).toFixed(2))],
   ['Size with gzip, MB', ...find('size').map((l) => (l.gzip_kb / 1000).toFixed(2))],
-  ...['todo', 'board', 'trading'].flatMap((name) => [
+  ...['todo', 'board', 'trading', 'chat', 'dashboard'].flatMap((name) => [
     [`First frame of ${name}, ms`, ...find('first_frame', name).map((l) => l.median_ms)],
     [`Memory of ${name}, MB`, ...find('memory', name).map((l) => l.pss_mb)],
   ]),

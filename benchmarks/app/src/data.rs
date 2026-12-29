@@ -1,4 +1,4 @@
-//! The made-up data of the three apps. `react/src/data.js` has the same formulas.
+//! The made-up data of the apps. `react/src/data.js` has the same formulas.
 
 pub const TODOS: u32 = 40;
 pub const PROJECTS: u32 = 40;
@@ -9,6 +9,15 @@ pub const WATCHED: u32 = 60;
 pub const TILES: u32 = 12;
 pub const TRADES: u64 = 100;
 pub const FIRST_TICK: u64 = 1000;
+pub const CHANNELS: u32 = 40;
+pub const MESSAGES: u32 = 200;
+pub const SECTIONS: u32 = 4;
+/// In each section.
+pub const PANELS: u32 = 4;
+/// In each panel.
+pub const GROUPS: u32 = 5;
+/// In each group.
+pub const METRICS: u32 = 6;
 
 pub const COLUMN_NAMES: [&str; COLUMNS] =
     ["Backlog", "Ready", "In progress", "Review", "Testing", "Done"];
@@ -17,6 +26,10 @@ const NOUNS: [&str; 7] = [
     "login page", "invoice export", "search index", "mobile menu", "audit log", "billing flow", "sync engine",
 ];
 const TAGS: [&str; 6] = ["bug", "new", "api", "ux", "docs", "ops"];
+const WORDS: [&str; 16] = [
+    "the", "release", "is", "ready", "after", "one", "more", "review", "of", "our", "new", "layout", "code", "and",
+    "some", "tests",
+];
 const PEOPLE: [&str; 5] = ["Ada", "Max", "Lin", "Ian", "Eve"];
 
 pub fn title(id: u32) -> String {
@@ -98,4 +111,23 @@ pub fn sort(ids: &mut [u32], by_price: bool, tick: u64) {
     } else {
         ids.sort_by_key(|id| std::cmp::Reverse((volume(*id), *id)));
     }
+}
+
+/// How many words a message has at first.
+pub fn words(id: u32) -> u32 {
+    12 + id * 13 % 60
+}
+
+pub fn body(id: u32, words: u32) -> String {
+    let word = |n| WORDS[(id * 3 + n * 7 + n / 16) as usize % 16];
+    (0..words).map(word).collect::<Vec<_>>().join(" ")
+}
+
+pub fn metric(id: u32, changes: u32) -> String {
+    format!("{} ms", (id * 37 + changes * 11) % 900 + 10)
+}
+
+/// The width of the projects after a number of steps of the divider.
+pub fn sidebar(steps: i32) -> i32 {
+    200 + steps % 60 * 2
 }

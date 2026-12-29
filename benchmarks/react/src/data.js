@@ -7,11 +7,18 @@ export const WATCHED = 60;
 export const TILES = 12;
 export const TRADES = 100;
 export const FIRST_TICK = 1000;
+export const CHANNELS = 40;
+export const MESSAGES = 200;
+export const SECTIONS = 4;
+export const PANELS = 4;
+export const GROUPS = 5;
+export const METRICS = 6;
 export const COLUMN_NAMES = ['Backlog', 'Ready', 'In progress', 'Review', 'Testing', 'Done'];
 
 const VERBS = ['Fix', 'Design', 'Write', 'Review', 'Ship'];
 const NOUNS = ['login page', 'invoice export', 'search index', 'mobile menu', 'audit log', 'billing flow', 'sync engine'];
 const TAGS = ['bug', 'new', 'api', 'ux', 'docs', 'ops'];
+const WORDS = 'the release is ready after one more review of our new layout code and some tests'.split(' ');
 const PEOPLE = ['Ada', 'Max', 'Lin', 'Ian', 'Eve'];
 
 export const range = (n) => Array.from({ length: n }, (_, i) => i);
@@ -51,3 +58,8 @@ export function sorted(ids, byPrice, tick) {
   const value = byPrice ? (id) => cents(id, tick) : volume;
   return [...ids].sort((a, b) => value(b) - value(a) || b - a);
 }
+
+export const words = (id) => 12 + ((id * 13) % 60);
+export const body = (id, count) => range(count).map((n) => WORDS[(id * 3 + n * 7 + Math.floor(n / 16)) % 16]).join(' ');
+export const metric = (id, changes) => `${((id * 37 + changes * 11) % 900) + 10} ms`;
+export const sidebar = (steps) => 200 + (steps % 60) * 2;

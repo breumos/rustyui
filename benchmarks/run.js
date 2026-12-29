@@ -10,11 +10,14 @@ const zlib = require('zlib');
 const { chromium } = require('playwright');
 
 const ROUNDS = Number(process.env.ROUNDS || 5);
-const CASES = ['todo', 'board', 'trading'];
+const CASES = ['todo', 'board', 'trading', 'chat', 'dashboard'];
+const HOVER = 'hover a button';
 const ACTIONS = {
   todo: ['open', 'toggle one', 'add or delete one', 'switch filter'],
-  board: ['open', 'edit one card', 'move one card', 'filter cards'],
+  board: ['open', 'edit one card', 'move one card', 'filter cards', HOVER, 'drag divider'],
   trading: ['open', 'live price tick', 'sort 10,000 rows', 'scroll table'],
+  chat: ['open', 'type a letter', 'stream words', 'scroll long page'],
+  dashboard: ['open', 'change one deep value', 'progress bar frame', 'switch theme'],
 };
 // The bin, the extra argument, and where it runs.
 const APPS = [
@@ -81,18 +84,45 @@ async function wasmLines(page, url, end) {
 
 const results = (lines) => lines.filter((l) => l.startsWith('RESULT ')).map((l) => JSON.parse(l.slice(7)));
 
-/** The time of style, layout, paint and commit on the main thread between the marks of each sample. */
-function paintTimes(events, count) {
+const PAINT = ['PrePaint', 'Paint', 'Layerize', 'Commit'];
+// What the browser does by itself when the pointer moves, before it paints.
+const POINTER = ['HitTest', 'EventDispatch', 'UpdateLayoutTree', 'Layout'];
+
+/** The time of the work with these names on the main thread between the marks of each sample. */
+function workTimes(events, count, names, mustPaint) {
   const marks = new Map(events.filter((e) => /^[se]:\d+$/.test(e.name)).map((e) => [e.name, e]));
   const main = marks.get('s:0');
   const work = events.filter((e) => e.ph === 'X' && e.pid === main.pid && e.tid === main.tid
-    && ['PrePaint', 'Paint', 'Layerize', 'Commit'].includes(e.name));
+    && names.includes(e.name)).sort((a, b) => a.ts - b.ts);
   return Array.from({ length: count }, (_, k) => {
     const [from, to] = [marks.get(`s:${k}`).ts, marks.get(`e:${k}`).ts];
     const inside = work.filter((e) => e.ts >= from && e.ts <= to);
-    if (!inside.some((e) => e.name === 'Paint')) throw new Error(`sample ${k} painted nothing`);
-    return inside.reduce((sum, e) => sum + e.dur / 1000, 0);
+    if (mustPaint && !inside.some((e) => e.name === 'Paint')) throw new Error(`sample ${k} painted nothing`);
+    // One may hold another, so count each moment once.
+    let [sum, end] = [0, 0];
+    for (const e of inside) {
+      sum += Math.max(0, e.ts + e.dur - Math.max(end, e.ts));
+      end = Math.max(end, e.ts + e.dur);
+    }
+    return sum / 1000;
   });
+}
+
+/** Moves the real pointer on and off a button. The trace has all of the work, so there is no time to add. */
+async function reactHover(page, total) {
+  const box = await page.locator('[data-item="0"] [data-name="move"]').boundingBox();
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const mark = (name) => page.evaluate((name) => new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => { performance.mark(name); resolve(document.querySelectorAll('.button:hover').length); }));
+  }), name);
+  const samples = [];
+  for (let k = 0; k < total; k++) {
+    const old = await mark(`s:${k}`);
+    await page.mouse.move(x, k % 2 === 0 ? y : y - 85);
+    if ((await mark(`e:${k}`)) === old) throw new Error('hover: nothing changed');
+    samples.push({ ms: 0, items: 0 });
+  }
+  return samples;
 }
 
 async function reactCase(browser, base, name) {
@@ -109,14 +139,15 @@ async function reactCase(browser, base, name) {
     const complete = new Promise((resolve) => cdp.once('Tracing.tracingComplete', resolve));
     await cdp.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing', transferMode: 'ReportEvents' });
     const [warm, count] = open ? [10, 15] : [40, 50];
-    const samples = await page.evaluate(async ([action, total]) => {
+    const samples = action === HOVER ? await reactHover(page, warm + count) : await page.evaluate(async ([action, total]) => {
       const samples = [];
       for (let k = 0; k < total; k++) samples.push(await window.step(action, k));
       return samples;
     }, [action, warm + count]);
     await cdp.send('Tracing.end');
     await complete;
-    const paint = paintTimes(events, samples.length);
+    // The compositor moves a page that is already painted, so scrolling may paint nothing.
+    const paint = workTimes(events, samples.length, action === HOVER ? [...POINTER, ...PAINT] : PAINT, action !== 'scroll long page');
     const times = samples.map((s, k) => s.ms + paint[k]).slice(warm);
     out.push({
       impl: 'react', platform: 'web', case: name, action, median_ms: median(times), p95_ms: p95(times),

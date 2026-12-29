@@ -20,7 +20,7 @@
   .button { flex: none; height: 24px; padding: 0 8px; font: inherit; line-height: 1; color: inherit; background: #f4f4f5; border: 1px solid #e4e4e7; border-radius: 6px; cursor: pointer; }
   .button:hover { background: #e4e4e7; } .button:active { background: #d4d4d8; }
   .todo { gap: 8px; height: 40px; padding: 0 16px; }
-  .projects { width: 200px; background: #f4f4f5; } .project { height: 32px; padding: 0 12px; }
+  .projects { flex: none; background: #f4f4f5; } .project { height: 32px; padding: 0 12px; }
   .columns { flex: 1; min-width: 0; display: flex; gap: 8px; padding: 8px; }
   .column { flex: 1; min-width: 0; display: flex; flex-direction: column; border-radius: 8px; background: #f4f4f5; }
   .head { height: 32px; padding: 0 8px; } .cards { gap: 8px; padding: 8px; }
@@ -34,6 +34,19 @@
   .quotes { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .names { height: 32px; padding: 0 8px; } .names > *, .quote > * { flex: 1; }
   .quote { height: 28px; padding: 0 8px; } .place { position: absolute; top: 0; left: 0; width: 100%; }
+  .side { flex-direction: row; } .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .message { flex: none; display: flex; gap: 8px; line-height: 23px; width: 720px; padding: 8px 16px; } .message p { margin: 0; }
+  .avatar { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 16px; background: #e4e4e7; }
+  .text { flex: 1; min-width: 0; } .who { display: flex; gap: 8px; }
+  .field { flex: 1; height: 36px; padding: 0 8px; font: inherit; border: 1px solid #e4e4e7; border-radius: 6px; }
+  .themed { --page: #fff; --panel: #f4f4f5; --line: #e4e4e7; --text: #18181b; --muted: #71717a; background: var(--page); color: var(--text); }
+  .themed.dark { --page: #18181b; --panel: #27272a; --line: #3f3f46; --text: #fafafa; --muted: #a1a1aa; }
+  .themed .muted { color: var(--muted); } .themed .button { background: var(--panel); border-color: var(--line); }
+  .progress { width: 200px; height: 8px; background: var(--line); } .progress > div { height: 8px; background: #15803d; }
+  .sections { gap: 8px; padding: 8px; } .section { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; } .panels { gap: 8px; }
+  .panel { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .group { flex: none; height: 186px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); }
+  .metric { display: flex; align-items: center; height: 24px; }
 </style>
 </head>
 <body>

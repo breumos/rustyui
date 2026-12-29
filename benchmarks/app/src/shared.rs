@@ -7,6 +7,8 @@ pub enum Case {
     Todo,
     Board,
     Trading,
+    Chat,
+    Dashboard,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -21,15 +23,26 @@ pub enum Action {
     Edit,
     Move,
     FilterCards,
+    /// Drags the divider beside the projects.
+    Drag,
     // Trading
     Tick,
     Sort,
     /// Puts the table back in its first order.
     Unsort,
+    // Chat
+    /// Adds two words to the newest message.
+    Stream,
+    // Dashboard
+    Metric,
+    Progress,
+    Theme,
 }
 
 pub const TODO: u32 = 5;
 pub const CARD: u32 = 6;
+pub const MESSAGE: u32 = 0;
+pub const METRIC: u32 = 7;
 
 #[derive(Clone, Copy)]
 pub struct Setup {
@@ -53,7 +66,7 @@ pub struct Seen {
     pub draw: u64,
     /// The last value under a name, and the drawing that rendered it.
     pub values: HashMap<&'static str, (u64, i64)>,
-    /// The todos, cards or table rows of this drawing.
+    /// The todos, cards, table rows, messages or metrics of this drawing.
     pub items: Vec<u32>,
 }
 

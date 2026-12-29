@@ -1,4 +1,4 @@
-//! The three apps in plain GPUI. With `cached`, cards, todos and panels are cached views.
+//! The apps in plain GPUI. With `cached`, every repeated part and panel of a known size is a cached view.
 
 mod data;
 mod driver;
@@ -6,14 +6,15 @@ mod platform;
 mod shared;
 
 use data::*;
-use driver::{FONT, HEIGHT, WIDTH, is_target, starter};
+use driver::{FONT, HEIGHT, WIDTH, is_target, probe, starter};
 use gpui::{
     AnyElement, App, AppContext, Bounds, ClickEvent, Context, Div, Entity, FontWeight,
     InteractiveElement, IntoElement, ParentElement, Render, Role, SharedString, Stateful,
     StatefulInteractiveElement, StyleRefinement, Styled, Window, WindowBounds, WindowOptions, div,
     point, prelude::FluentBuilder, px, rgb, size, uniform_list,
 };
-use shared::{Action, CARD, Case, Mode, TODO, note, note_item, setup};
+use gpui_base::input::{InputEvent, InputState};
+use shared::{Action, CARD, Case, MESSAGE, METRIC, Mode, TODO, note, note_item, setup};
 use std::cell::RefCell;
 
 const LINE: u32 = 0xe4e4e7;
@@ -41,13 +42,16 @@ fn main() {
                 include_bytes!("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf").as_slice().into(),
             ])
             .expect("add fonts");
+        // GPUI has no text field. This is the one that RustyUI uses too.
+        gpui_base::init(cx);
+        cx.set_global(Palette::LIGHT);
         let bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(WIDTH), px(HEIGHT)) };
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             ..WindowOptions::default()
         };
-        cx.open_window(options, |_, cx| {
-            let root = cx.new(Root::new);
+        cx.open_window(options, |window, cx| {
+            let root = cx.new(|cx| Root::new(window, cx));
             ROOT.set(Some(root.clone()));
             root
         })
@@ -65,14 +69,18 @@ enum Screen {
     Todo(Entity<TodoApp>),
     Board(Entity<Board>),
     Trading(Entity<Trading>),
+    Chat(Entity<Chat>),
+    Dashboard(Entity<Dashboard>),
 }
 
 impl Root {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let screen = match setup().case {
             Case::Todo => Screen::Todo(cx.new(TodoApp::new)),
             Case::Board => Screen::Board(cx.new(Board::new)),
             Case::Trading => Screen::Trading(cx.new(Trading::new)),
+            Case::Chat => Screen::Chat(cx.new(|cx| Chat::new(window, cx))),
+            Case::Dashboard => Screen::Dashboard(cx.new(Dashboard::new)),
         };
         Self { shown: setup().mode != Mode::Run, screen }
     }
@@ -92,12 +100,14 @@ impl Render for Root {
                 Screen::Todo(app) => it.child(app.clone()),
                 Screen::Board(app) => it.child(app.clone()),
                 Screen::Trading(app) => it.child(app.clone()),
+                Screen::Chat(app) => it.child(app.clone()),
+                Screen::Dashboard(app) => it.child(app.clone()),
             })
             .child(starter())
     }
 }
 
-fn act(action: Action, _: &mut Window, cx: &mut App) {
+fn act(action: Action, window: &mut Window, cx: &mut App) {
     let root = ROOT.with_borrow(|root| root.clone().expect("the window is open"));
     if let Action::Show(shown) = action {
         return root.update(cx, |root, cx| {
@@ -133,6 +143,10 @@ fn act(action: Action, _: &mut Window, cx: &mut App) {
                 app.only_matches = !app.only_matches;
                 cx.notify();
             }
+            Action::Drag => {
+                app.sidebar += 1;
+                cx.notify();
+            }
             _ => unreachable!(),
         }),
         Screen::Trading(app) => app.clone().update(cx, |app, cx| match action {
@@ -146,6 +160,29 @@ fn act(action: Action, _: &mut Window, cx: &mut App) {
                 quotes.order = (0..STOCKS).collect();
                 cx.notify();
             }),
+            _ => unreachable!(),
+        }),
+        Screen::Chat(app) => {
+            let message = app.read(cx).feed.read(cx).0[MESSAGE as usize].clone();
+            message.update(cx, |message, cx| {
+                message.words += 2;
+                cx.notify();
+            });
+        }
+        Screen::Dashboard(app) => app.clone().update(cx, |app, cx| match action {
+            Action::Metric => app.groups[(METRIC / METRICS) as usize].update(cx, |group, cx| {
+                group.changes[(METRIC % METRICS) as usize] += 1;
+                cx.notify();
+            }),
+            Action::Progress => {
+                app.progress = (app.progress + 1) % 200;
+                cx.notify();
+            }
+            Action::Theme => {
+                let dark = cx.global::<Palette>().dark;
+                cx.set_global(if dark { Palette::LIGHT } else { Palette::DARK });
+                window.refresh();
+            }
             _ => unreachable!(),
         }),
     }
@@ -303,6 +340,8 @@ impl Render for Todo {
 struct Board {
     columns: Vec<Vec<Entity<Card>>>,
     only_matches: bool,
+    /// Steps of the divider.
+    sidebar: i32,
 }
 
 struct Card {
@@ -320,7 +359,7 @@ impl Board {
             let (column, board) = (id as usize % COLUMNS, board.clone());
             columns[column].push(cx.new(|_| Card { id, edits: 0, column, board }));
         }
-        Self { columns, only_matches: false }
+        Self { columns, only_matches: false, sidebar: 0 }
     }
 
     /// Moves a card to the top of the next column, or from the second back to the first.
@@ -359,7 +398,9 @@ impl Render for Board {
             })
             .collect();
         let count: usize = shown.iter().map(Vec::len).sum();
+        let width = sidebar(self.sidebar);
         note("cards", count as i64);
+        note("sidebar", width.into());
         let columns = shown.into_iter().enumerate().map(|(at, cards)| {
             div()
                 .flex()
@@ -381,13 +422,6 @@ impl Render for Board {
                     ),
                 )
         });
-        let projects = (0..PROJECTS).map(|id| {
-            bar()
-                .h(px(32.))
-                .px(px(12.))
-                .child(div().flex_1().child(format!("Project {id}")))
-                .child(muted((id * 7 % 50).to_string()))
-        });
         div()
             .size_full()
             .flex()
@@ -405,10 +439,18 @@ impl Render for Board {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(area("projects").flex_none().w(px(200.)).bg(rgb(PANEL)).children(projects))
+                    .child(area("projects").flex_none().w(px(width as f32)).bg(rgb(PANEL)).children((0..PROJECTS).map(project)))
                     .child(div().flex().flex_1().min_w_0().gap(px(8.)).p(px(8.)).children(columns)),
             )
     }
+}
+
+fn project(id: u32) -> Div {
+    bar()
+        .h(px(32.))
+        .px(px(12.))
+        .child(div().flex_1().child(format!("Project {id}")))
+        .child(muted((id * 7 % 50).to_string()))
 }
 
 impl Render for Card {
@@ -611,4 +653,269 @@ fn quote(id: u32, tick: u64) -> Div {
         .child(div().flex_1().child(symbol(id)))
         .child(change_text(id, tick).flex_1())
         .children(cells(id, tick).map(|cell| div().flex_1().child(cell)))
+}
+
+// Chat
+
+struct Chat {
+    channels: Entity<Channels>,
+    feed: Entity<Feed>,
+    composer: Entity<Composer>,
+}
+
+struct Channels;
+
+struct Feed(Vec<Entity<Message>>);
+
+struct Message {
+    id: u32,
+    words: u32,
+}
+
+struct Composer {
+    editor: Entity<InputState>,
+    letters: usize,
+}
+
+impl Chat {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let messages = (0..MESSAGES).map(|id| cx.new(|_| Message { id, words: words(id) })).collect();
+        let editor = cx.new(|cx| InputState::new(window, cx));
+        let composer = cx.new(|cx| {
+            cx.subscribe(&editor, |composer: &mut Composer, editor, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    composer.letters = editor.read(cx).value().len();
+                    cx.notify();
+                }
+            })
+            .detach();
+            Composer { editor, letters: 0 }
+        });
+        Self { channels: cx.new(|_| Channels), feed: cx.new(|_| Feed(messages)), composer }
+    }
+}
+
+impl Render for Chat {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .child(div().flex_none().w(px(200.)).h_full().child(place(&self.channels, |it| it.size_full())))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().flex_1().min_h_0().child(place(&self.feed, |it| it.size_full())))
+                    .child(self.composer.clone()),
+            )
+    }
+}
+
+impl Render for Channels {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        area("channels").size_full().bg(rgb(PANEL)).children((0..CHANNELS).map(project))
+    }
+}
+
+impl Render for Feed {
+    /// The height of a message follows from its text, so a message cannot be cached: only the feed.
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        area("feed").size_full().children(self.0.iter().cloned())
+    }
+}
+
+impl Render for Message {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let id = self.id;
+        note_item(id);
+        div()
+            .flex()
+            .flex_none()
+            .gap(px(8.))
+            .w(px(720.))
+            .px(px(16.))
+            .py(px(8.))
+            .when(is_target(id), |it| {
+                note("words", self.words.into());
+                it.child(probe("message y"))
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(32.))
+                    .rounded(px(16.))
+                    .bg(rgb(LINE))
+                    .child(&person(id)[..1]),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().flex().gap(px(8.)).child(bold(person(id))).child(muted(due(id))))
+                    .child(body(id, self.words)),
+            )
+    }
+}
+
+impl Render for Composer {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        note("draft", self.letters as i64);
+        bar()
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .items_center()
+                    .h(px(36.))
+                    .px(px(8.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(rgb(LINE))
+                    .cursor_text()
+                    .child(self.editor.clone()),
+            )
+            .child(muted(format!("{} letters", self.letters)))
+            .child(button("Send", |_, _, _| {}))
+    }
+}
+
+// Dashboard
+
+#[derive(Clone, Copy)]
+struct Palette {
+    dark: bool,
+    page: u32,
+    panel: u32,
+    line: u32,
+    text: u32,
+    muted: u32,
+}
+
+impl gpui::Global for Palette {}
+
+impl Palette {
+    const LIGHT: Self = Self { dark: false, page: WHITE, panel: PANEL, line: LINE, text: 0x18181b, muted: MUTED };
+    const DARK: Self =
+        Self { dark: true, page: 0x18181b, panel: 0x27272a, line: 0x3f3f46, text: 0xfafafa, muted: 0xa1a1aa };
+}
+
+struct Dashboard {
+    groups: Vec<Entity<Group>>,
+    progress: u32,
+}
+
+struct Group {
+    id: u32,
+    changes: [u32; METRICS as usize],
+}
+
+impl Dashboard {
+    fn new(cx: &mut Context<Self>) -> Self {
+        let groups = (0..SECTIONS * PANELS * GROUPS)
+            .map(|id| cx.new(|_| Group { id, changes: [0; METRICS as usize] }))
+            .collect();
+        Self { groups, progress: 0 }
+    }
+}
+
+fn section(id: u32, panels: impl Iterator<Item = Div>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .gap(px(8.))
+        .child(bold(format!("Region {id}")))
+        .child(area("panels").id(("panels", id as usize)).flex_1().gap(px(8.)).children(panels))
+}
+
+fn panel(id: u32, colors: Palette, groups: impl Iterator<Item = AnyElement>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap(px(8.))
+        .p(px(8.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(rgb(colors.line))
+        .bg(rgb(colors.panel))
+        .child(bold(format!("Service {id}")))
+        .children(groups)
+}
+
+const GROUP: f32 = (24 + 24 * METRICS + 18) as f32;
+
+impl Render for Dashboard {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = *cx.global::<Palette>();
+        note("dark", colors.dark.into());
+        note("progress", self.progress.into());
+        let mut groups = self.groups.chunks(GROUPS as usize);
+        let sections = (0..SECTIONS).map(|id| {
+            section(id, groups.by_ref().take(PANELS as usize).enumerate().map(|(at, groups)| {
+                let groups = groups.iter().map(|it| place(it, |it| it.w_full().h(px(GROUP)).flex_none()));
+                panel(id * PANELS + at as u32, colors, groups)
+            }))
+        });
+        let sections: Vec<_> = sections.collect();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(colors.page))
+            .text_color(rgb(colors.text))
+            .child(
+                bar()
+                    .child(bold("Service health"))
+                    .child(
+                        div().flex().w(px(200.)).h(px(8.)).bg(rgb(colors.line)).child(
+                            div().flex_none().w(px(self.progress as f32)).h(px(8.)).bg(rgb(GREEN)),
+                        ),
+                    )
+                    .children(["1h", "1d", "Theme"].map(|it| {
+                        button(it, |_, _, _| {}).bg(rgb(colors.panel)).border_color(rgb(colors.line))
+                    })),
+            )
+            .child(div().flex().flex_1().min_h_0().gap(px(8.)).p(px(8.)).children(sections))
+    }
+}
+
+impl Render for Group {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = *cx.global::<Palette>();
+        let rows = self.changes.iter().zip(self.id * METRICS..).map(|(changes, id)| {
+            note_item(id);
+            if is_target(id) {
+                note("metric", (*changes).into());
+            }
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .h(px(24.))
+                .child(div().flex_1().child(format!("Metric {id}")))
+                .child(bold(metric(id, *changes)))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w_full()
+            .h(px(GROUP))
+            .p(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(rgb(colors.line))
+            .bg(rgb(colors.page))
+            .child(div().flex().items_center().h(px(24.)).text_color(rgb(colors.muted)).child(format!("Host {}", self.id)))
+            .children(rows)
+    }
 }

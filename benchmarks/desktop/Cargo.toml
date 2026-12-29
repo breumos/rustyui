@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 gpui = "=0.3.0"
+gpui-base = "=1.1.0"
 web-time = "1.1"
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11"] }
 rustyui = { path = "../../crates/rustyui" }

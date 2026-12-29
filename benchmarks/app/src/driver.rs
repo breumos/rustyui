@@ -3,11 +3,12 @@
 use crate::{
     data,
     platform,
-    shared::{Action, CARD, Case, Mode, TODO, seen, set_setup, setup, Setup},
+    shared::{Action, CARD, Case, MESSAGE, METRIC, Mode, Setup, TODO, note, seen, set_setup, setup},
 };
 use gpui::{
-    AnyWindowHandle, App, AppContext, AsyncApp, InputEvent, IntoElement, ScrollDelta, ScrollEvent,
-    Styled, Window, canvas, font, point, px,
+    AnyWindowHandle, App, AppContext, AsyncApp, InputEvent, IntoElement, Keystroke, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollEvent, Styled, Window, canvas,
+    font, point, px,
 };
 use std::{
     cell::Cell,
@@ -42,6 +43,8 @@ pub fn start(name: &'static str, act: Act) {
         "todo" => Case::Todo,
         "board" => Case::Board,
         "trading" => Case::Trading,
+        "chat" => Case::Chat,
+        "dashboard" => Case::Dashboard,
         other => panic!("unknown app {other}"),
     };
     let mode = match args[1] {
@@ -79,6 +82,11 @@ pub fn starter() -> impl IntoElement {
         },
     )
     .absolute()
+}
+
+/// An element of no size that reports how far down it is.
+pub fn probe(name: &'static str) -> impl IntoElement {
+    canvas(move |bounds, _, _| note(name, f32::from(bounds.origin.y) as i64), |_, (), _, _| {}).absolute()
 }
 
 /// Lets the tasks that are already queued run. RustyUI tells GPUI about writes from such a task.
@@ -128,15 +136,7 @@ impl Driver {
     }
 
     async fn wheel(&self, cx: &mut AsyncApp, down: f32) -> f64 {
-        self.sample(cx, move |window, cx| {
-            let event = ScrollEvent {
-                position: point(px(WIDTH / 2.), px(HEIGHT * 0.6)),
-                delta: ScrollDelta::Pixels(point(px(0.), px(-down))),
-                ..ScrollEvent::default()
-            };
-            window.dispatch_event(event.to_platform_input(), cx);
-        })
-        .await
+        self.sample(cx, move |window, cx| wheel(down, window, cx)).await
     }
 
     /// Draws until what follows from the last change, such as a scrollbar, is done.
@@ -163,10 +163,23 @@ impl Driver {
 
     /// One action many times. `value` is what it must change on screen each time.
     async fn many(&self, cx: &mut AsyncApp, name: &str, action: Action, value: &'static str, count: usize) {
+        let act = self.act;
+        self.input(cx, name, value, count, move |_, window, cx| act(action, window, cx)).await;
+    }
+
+    /// Like [`Self::many`], for anything that can be done to the window.
+    async fn input(
+        &self,
+        cx: &mut AsyncApp,
+        name: &str,
+        value: &'static str,
+        count: usize,
+        change: impl Fn(usize, &mut Window, &mut App),
+    ) {
         let mut samples = Vec::new();
         for round in 0..WARM + count {
             let old = shown(value).1;
-            let time = self.act(cx, action).await;
+            let time = self.sample(cx, |window, cx| change(round, window, cx)).await;
             let (draw, new) = shown(value);
             assert_eq!(draw, seen(|seen| seen.draw), "{name}: {value} was rendered");
             assert_ne!(new, old, "{name}: {value} changed");
@@ -176,6 +189,46 @@ impl Driver {
         }
         self.report(name, &samples);
     }
+
+    /// Moves the pointer on and off the Move button of the first card. Only that card has to change.
+    async fn hover(&self, cx: &mut AsyncApp, count: usize) {
+        let mut samples = Vec::new();
+        for round in 0..WARM + count {
+            let time = self
+                .sample(cx, |window, cx| {
+                    let y = if round % 2 == 0 { 195. } else { 110. };
+                    let position = point(px(362.), px(y));
+                    let event = MouseMoveEvent { position, ..MouseMoveEvent::default() };
+                    window.dispatch_event(event.to_platform_input(), cx);
+                })
+                .await;
+            assert_eq!(shown("card").0, seen(|seen| seen.draw), "the card was rendered");
+            if round >= WARM {
+                samples.push(time);
+            }
+        }
+        self.report("hover a button", &samples);
+    }
+
+    async fn click(&self, cx: &mut AsyncApp, x: f32, y: f32) {
+        self.sample(cx, |window, cx| {
+            let (position, button) = (point(px(x), px(y)), MouseButton::Left);
+            let down = MouseDownEvent { position, button, click_count: 1, ..MouseDownEvent::default() };
+            window.dispatch_event(down.to_platform_input(), cx);
+            let up = MouseUpEvent { position, button, click_count: 1, ..MouseUpEvent::default() };
+            window.dispatch_event(up.to_platform_input(), cx);
+        })
+        .await;
+    }
+}
+
+fn wheel(down: f32, window: &mut Window, cx: &mut App) {
+    let event = ScrollEvent {
+        position: point(px(WIDTH / 2.), px(HEIGHT * 0.6)),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-down))),
+        ..ScrollEvent::default()
+    };
+    window.dispatch_event(event.to_platform_input(), cx);
 }
 
 fn shown(value: &'static str) -> (u64, i64) {
@@ -214,6 +267,8 @@ async fn run(window: AnyWindowHandle, cx: &mut AsyncApp) {
             Case::Todo => data::TODOS as usize,
             Case::Board => data::CARDS as usize,
             Case::Trading => 20,
+            Case::Chat => data::MESSAGES as usize,
+            Case::Dashboard => (data::SECTIONS * data::PANELS * data::GROUPS * data::METRICS) as usize,
         };
         assert!(items >= least, "{items} items rendered");
         if round >= WARM_OPEN {
@@ -233,6 +288,8 @@ async fn run(window: AnyWindowHandle, cx: &mut AsyncApp) {
             driver.many(cx, "edit one card", Action::Edit, "card", count).await;
             driver.many(cx, "move one card", Action::Move, "column", count).await;
             driver.many(cx, "filter cards", Action::FilterCards, "cards", count).await;
+            driver.hover(cx, count).await;
+            driver.many(cx, "drag divider", Action::Drag, "sidebar", count).await;
         }
         Case::Trading => {
             driver.many(cx, "live price tick", Action::Tick, "tick", count).await;
@@ -240,6 +297,25 @@ async fn run(window: AnyWindowHandle, cx: &mut AsyncApp) {
             driver.act(cx, Action::Unsort).await;
             driver.settle(cx).await;
             scroll(&driver, cx, count).await;
+        }
+        Case::Chat => {
+            driver.click(cx, 600., HEIGHT - 24.).await;
+            driver.settle(cx).await;
+            let key = Keystroke::parse("a").expect("a key");
+            driver
+                .input(cx, "type a letter", "draft", count, |_, window, cx| {
+                    window.dispatch_keystroke(key.clone(), cx);
+                })
+                .await;
+            driver.many(cx, "stream words", Action::Stream, "words", count).await;
+            driver
+                .input(cx, "scroll long page", "message y", count, |_, window, cx| wheel(100., window, cx))
+                .await;
+        }
+        Case::Dashboard => {
+            driver.many(cx, "change one deep value", Action::Metric, "metric", count).await;
+            driver.many(cx, "progress bar frame", Action::Progress, "progress", count).await;
+            driver.many(cx, "switch theme", Action::Theme, "dark", count).await;
         }
     }
     cx.update(platform::done);
@@ -261,11 +337,13 @@ async fn scroll(driver: &Driver, cx: &mut AsyncApp, count: usize) {
     driver.report("scroll table", &samples);
 }
 
-/// The todo and the card that the actions change.
+/// The todo, card, message or metric that the actions change.
 pub fn is_target(id: u32) -> bool {
     match setup().case {
         Case::Todo => id == TODO,
         Case::Board => id == CARD,
         Case::Trading => false,
+        Case::Chat => id == MESSAGE,
+        Case::Dashboard => id == METRIC,
     }
 }
