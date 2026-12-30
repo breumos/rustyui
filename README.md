@@ -15,7 +15,7 @@ with `cargo run --example planner`.
 - Tested on Linux only. CI compiles and tests it on macOS and Windows. Nobody has opened a window
   there yet.
 - Not in the alpha: slider, date picker, table, menu, combobox, navigation, web, and mobile.
-- Speed: over 12 actions in three apps, a change takes about 1.05 times the CPU time of plain GPUI, from 0.77 to 1.71
+- Speed: over 22 actions in five apps, a change takes about 0.90 times the CPU time of plain GPUI, from 0.58 to 1.70
   times, on Linux. [Benchmarks](benchmarks/README.md) also compares it with React and with a web build.
 
 ## What is in it
