@@ -253,6 +253,127 @@ fn a_memo_follows_an_atom_that_its_widget_read_before() {
     }
 }
 
+#[derive(Clone)]
+struct Person {
+    name: &'static str,
+    age: u32,
+}
+
+static PERSON: Atom<Person> = atom(|| Person {
+    name: "Ada",
+    age: 36,
+});
+
+#[widget]
+fn greeting() -> impl View {
+    let name = PERSON.select(|person| person.name);
+    log(name);
+    text(f!("Hello {name}"))
+}
+
+#[test]
+fn a_widget_that_selects_a_part_follows_only_that_part() {
+    let mut app = testing::open(greeting);
+    logged();
+    for age in 37..40 {
+        app.change(|| PERSON.update(|person| person.age = age));
+    }
+    assert!(logged().is_empty(), "only the age changed");
+    for name in ["Bo", "Cy"] {
+        app.change(|| PERSON.update(|person| person.name = name));
+        assert!(app.sees(&f!("Hello {name}")));
+    }
+    assert_eq!(logged(), ["Bo", "Cy"]);
+}
+
+#[widget]
+fn name_and_age() -> impl View {
+    let name = PERSON.select(|person| person.name);
+    let age = PERSON.with(|person| person.age);
+    let again = PERSON.select(|person| person.name);
+    text(f!("{name} is {age}, {again}"))
+}
+
+#[test]
+fn a_part_does_not_hide_a_read_of_the_whole_value() {
+    let mut app = testing::open(name_and_age);
+    for age in 1..4 {
+        app.change(|| PERSON.update(|person| person.age = age));
+        assert!(app.sees(&f!("Ada is {age}, Ada")));
+    }
+}
+
+static IS_OLD: Derived<bool> = derived(|| {
+    log("is old");
+    PERSON.select(|person| person.age) > 50
+});
+
+#[widget]
+fn age_group() -> impl View {
+    let old = IS_OLD.select(|old| if *old { "old" } else { "young" });
+    let letters = use_memo((), |()| {
+        log("letters");
+        PERSON.select(|person| person.name).len()
+    });
+    text(f!("{old}, {letters} letters"))
+}
+
+#[test]
+fn derived_values_and_memos_can_select() {
+    let mut app = testing::open(age_group);
+    assert!(app.sees("young, 3 letters"));
+    logged();
+    app.change(|| PERSON.update(|person| person.age = 60));
+    assert!(app.sees("old, 3 letters"));
+    assert_eq!(logged(), ["is old"]);
+    for (name, seen) in [("Bo", "old, 2 letters"), ("Cleo", "old, 4 letters")] {
+        app.change(|| PERSON.update(|person| person.name = name));
+        assert!(app.sees(seen));
+        assert_eq!(logged(), ["letters"]);
+    }
+}
+
+static WORDS: Atom<Vec<&str>> = atom(|| vec!["one", "two"]);
+
+#[widget]
+fn word(index: usize) -> impl View {
+    text(WORDS.select(move |words| words[index]))
+}
+
+#[widget]
+fn words() -> impl View {
+    column(each(0..WORDS.with(Vec::len), |index| *index, word))
+}
+
+// The row of a removed item is still there when the change arrives.
+#[test]
+fn a_row_is_not_asked_for_an_item_that_is_gone() {
+    let mut app = testing::open(words);
+    app.change(|| WORDS.update(|words| words.truncate(1)));
+    assert!(app.sees("one") && !app.sees("two"));
+}
+
+#[widget]
+fn own_part() -> impl View {
+    let pair = use_state((1, 1));
+    let first = pair.select(|pair| pair.0);
+    column((
+        text(f!("first {first}")),
+        button("one").on_press(move || pair.update(|pair| pair.0 += 1)),
+        button("other").on_press(move || pair.update(|pair| pair.1 += 1)),
+    ))
+}
+
+#[test]
+fn a_part_of_the_state_of_a_widget_can_be_selected() {
+    let mut app = testing::open(own_part);
+    for first in 2..4 {
+        app.click("other");
+        app.click("one");
+        assert!(app.sees(&f!("first {first}")));
+    }
+}
+
 static ONLINE: Atom<bool> = atom(|| true);
 
 #[widget]

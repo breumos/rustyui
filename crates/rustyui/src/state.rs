@@ -189,6 +189,33 @@ pub trait Read<T: 'static>: Copy {
     {
         self.with(T::clone)
     }
+
+    /// A part of the value, or something worked out from it. A widget that reads only this is drawn
+    /// again when `part` gives something else, and not at each change of the value:
+    ///
+    /// ```
+    /// # use rustyui::prelude::*;
+    /// #[derive(Clone, PartialEq)]
+    /// struct User { name: String, age: u32 }
+    ///
+    /// static USER: Atom<User> = atom(|| User { name: "Ada".into(), age: 36 });
+    ///
+    /// #[widget]
+    /// fn greeting() -> impl View {
+    ///     let name = USER.select(|user| user.name.clone());
+    ///     text(f!("Hello {name}"))
+    /// }
+    /// ```
+    ///
+    /// `part` also runs after a change, before the screen is drawn. An item may be gone by then, so
+    /// look for it with `get(index)` and not with `[index]`.
+    #[track_caller]
+    fn select<P: PartialEq + Clone + 'static>(self, part: impl Fn(&T) -> P + 'static) -> P
+    where
+        Self: 'static,
+    {
+        runtime::select(move || self.with(&part))
+    }
 }
 
 /// Changing a value, from an event or an effect.

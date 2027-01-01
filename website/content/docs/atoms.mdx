@@ -43,6 +43,33 @@ A `derived` value is calculated from atoms and from other derived values.
 - It has no `set`. A write does not compile.
 - Its type needs `PartialEq`.
 
+## Read a part with `select`
+
+A widget that reads an atom is drawn again at each change of it. With `select` it follows only the part it
+needs:
+
+```rust,no_run
+# use rustyui::prelude::*;
+#[derive(Clone)]
+struct User {
+    name: String,
+    visits: u32,
+}
+
+static USER: Atom<User> = atom(|| User { name: "Ann".to_string(), visits: 0 });
+
+#[widget]
+fn greeting() -> impl View {
+    let name = USER.select(|user| user.name.clone());
+    text(f!("Hi {name}"))
+}
+# fn main() {}
+```
+
+A change of `visits` does not draw `greeting` again. `select` works on state and derived values too, and its
+closure can capture variables. It also runs after a change, before the screen is drawn. An item of a list may be
+gone by then, so look for it with `get(index)` and not with `[index]`.
+
 ## Set a value before the app runs
 
 You can set an atom in `main`, and the app starts with that value:
@@ -75,6 +102,7 @@ on a `const` atom does not compile. Showing one with `f!` compiles, but stops wi
 | A widget and its children | `use_state`, passed as a prop | Lifting state up |
 | Distant parts of the app: theme, user, cart | `atom` | `atom` |
 | Something calculated from atoms | `derived` | A derived atom |
+| A part of a large atom, in one widget | `select` | `selectAtom` |
 | Something loaded | [`use_resource`](/docs/effects-and-data) | `useQuery` from TanStack Query |
 
 The [theme](/docs/theme) is an atom too. It is called `THEME`.

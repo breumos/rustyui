@@ -156,15 +156,30 @@ impl Tracker {
     fn just_saw(&self, id: ValueId) -> bool {
         // Only the last few, so that a widget that reads many values does not look through all.
         let last = self.seen[self.start..].iter().rev().take(4);
-        last.into_iter().any(|seen| seen.id == id)
+        last.into_iter()
+            .any(|seen| seen.id == id && seen.part_changed.is_none())
     }
 }
 
 /// A value that was read, and its version at that moment.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Seen {
     id: ValueId,
     version: u64,
+    /// Of a read in [`select`]: whether what it gave is different now.
+    part_changed: Option<Rc<dyn Fn() -> bool>>,
+}
+
+impl Seen {
+    /// Whether the value was written since, or is gone.
+    fn is_old(&self) -> bool {
+        find(self.id).is_none_or(|value| refresh(&value, self.id) != self.version)
+    }
+
+    /// Whether the reader would read something else now.
+    fn changed(&self) -> bool {
+        self.is_old() && self.part_changed.as_ref().is_none_or(|changed| changed())
+    }
 }
 
 /// A value on one of the stacks above, taken off when this is dropped, also after a panic.
@@ -465,24 +480,50 @@ pub(crate) fn still_the_same(seen: &[Seen]) -> bool {
     }
     for seen in seen {
         if let Some(value) = find(seen.id) {
-            subscribe(seen.id, &value);
+            READERS.with_borrow_mut(|readers| {
+                if let Some(Some(tracker)) = readers.last_mut() {
+                    value.readers.borrow_mut().insert(tracker.reader);
+                    tracker.seen.push(seen.clone());
+                }
+            });
         }
     }
     true
 }
 
-fn subscribe(id: ValueId, value: &Value) {
-    let known = READERS.with_borrow(
-        |readers| matches!(readers.last(), Some(Some(tracker)) if tracker.just_saw(id)),
-    );
-    if known {
-        return;
+/// Runs `look`. What the current reader read in it only counts as changed when `look` gives
+/// something else.
+pub(crate) fn select<P: PartialEq + Clone + 'static>(look: impl Fn() -> P + 'static) -> P {
+    let (part, reads) = note_reads(&look);
+    if reads.is_empty() {
+        return part;
     }
+    let before = part.clone();
+    let changed: Rc<dyn Fn() -> bool> = Rc::new(move || untracked(&look) != before);
+    READERS.with_borrow_mut(|readers| {
+        if let Some(Some(tracker)) = readers.last_mut() {
+            let start = tracker.seen.len() - reads.len();
+            for seen in &mut tracker.seen[start..] {
+                seen.part_changed = Some(changed.clone());
+            }
+        }
+    });
+    part
+}
+
+fn subscribe(id: ValueId, value: &Value) {
+    // It may run code of the app, which reads values itself.
     let version = refresh(value, id);
-    READERS.with(|readers| {
-        if let Some(Some(tracker)) = readers.borrow_mut().last_mut() {
+    READERS.with_borrow_mut(|readers| {
+        if let Some(Some(tracker)) = readers.last_mut()
+            && !tracker.just_saw(id)
+        {
             value.readers.borrow_mut().insert(tracker.reader);
-            tracker.seen.push(Seen { id, version });
+            tracker.seen.push(Seen {
+                id,
+                version,
+                part_changed: None,
+            });
         }
     });
 }
@@ -501,8 +542,7 @@ fn unsubscribe(reader: Reader, seen: &[Seen]) {
 
 /// Whether any of these values is different from when it was read, or is gone.
 fn any_changed(seen: &[Seen]) -> bool {
-    seen.iter()
-        .any(|seen| find(seen.id).is_none_or(|value| refresh(&value, seen.id) != seen.version))
+    seen.iter().any(Seen::changed)
 }
 
 /// Brings a derived value up to date and returns its version. It is only calculated again if
@@ -576,11 +616,17 @@ fn flush(cx: &mut App) {
         runtime.flush_scheduled = false;
         std::mem::take(&mut runtime.pending)
     });
-    for widget in pending {
-        let Some(seen) = with_runtime(|runtime| runtime.widgets.get(&widget).cloned()) else {
-            continue;
-        };
-        if any_changed(&seen) {
+    let pending: Vec<_> = with_runtime(|runtime| {
+        let seen = |widget| Some((widget, runtime.widgets.get(&widget)?.clone()));
+        pending.into_iter().filter_map(seen).collect()
+    });
+    // When a whole value changed, a part of it may be gone, such as the item of a row that is about
+    // to be removed. Nobody looks for it then: the drawing that follows builds every widget.
+    let whole = |seen: &Seen| seen.part_changed.is_none() && seen.is_old();
+    let draws = pending.iter().any(|(_, seen)| seen.iter().any(whole));
+    for (widget, seen) in pending {
+        let old = |seen: &Seen| if draws { seen.is_old() } else { seen.changed() };
+        if seen.iter().any(old) {
             with_runtime(|runtime| runtime.undrawn = true);
             cx.notify(widget);
         } else {

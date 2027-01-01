@@ -5,7 +5,11 @@
 Speed
 
 - A long `list` takes less than half the instructions to draw while it scrolls: with 10,000 items, from 2.9 to 1.4 times those of plain GPUI's list.
-- Building a widget makes fewer small allocations.
+- Building a widget makes fewer small allocations, and a control looks up the theme once.
+
+New
+
+- `select` reads a part of an atom, state or derived value: `USER.select(|user| user.name.clone())`. The widget is drawn again only when that part changes.
 
 Changed
 

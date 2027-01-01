@@ -176,6 +176,17 @@ text(f!("Total: {TOTAL}"))    // in any widget
 `derived` finds its own dependencies. It recalculates once per event, however many inputs changed, and
 redraws nothing if the result is the same. It has no `set`.
 
+A widget that needs only a part of a value reads it with `select`. It is then drawn again when that
+part changes, and not at each change of the value:
+
+```rust
+let name = USER.select(|user| user.name.clone());
+```
+
+It works on atoms, state and derived values, and the closure can capture, as in
+`TODOS.select(move |todos| todos.get(index).cloned())`. Use `get(index)` there and not `[index]`: the
+closure also runs after a change, when the item may be gone.
+
 Always declare both as `static`. Each use of a `const` would be a value of its own, so calling `get`
 or `set` on one does not compile. Printing one with `f!("{COUNT}")` compiles, but stops with a message
 that says to use `static`.
@@ -188,6 +199,7 @@ that says to use `static`.
 | A widget and its children | `use_state`, passed as a prop |
 | Distant parts of the app: theme, user, cart | `atom` |
 | Something calculated from atoms | `derived` |
+| A part of a large value, in one widget | `.select(..)` |
 | Something loaded | `use_resource` |
 
 Atoms are shared by the whole app, which has one window in the alpha.
