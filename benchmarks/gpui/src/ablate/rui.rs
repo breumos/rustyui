@@ -19,7 +19,7 @@ fn count_of(id: usize) -> (State<i64>, i64) {
     let count = use_state(0_i64);
     let value = count.get() + SHARED.get();
     item_rendered(id, value);
-    if id == crate::N / 2 {
+    if id == variant().n() / 2 {
         TARGET.set(Some(count));
     }
     (count, value)
@@ -75,6 +75,25 @@ fn item_card(id: usize) -> impl View {
     .background(theme.surface)
 }
 
+/// One of each control that forms are made of.
+#[widget]
+fn item_controls(id: usize) -> impl View {
+    let (count, value) = count_of(id);
+    let on = use_state(true);
+    let name = use_state_with(|| String::from("Ada"));
+    let size = use_state(1);
+    row((
+        text(f!("{value}")),
+        checkbox("Done", on),
+        switch("Loud", on),
+        text_field("Name", name),
+        select("Size", size, [(1, "Small"), (2, "Large")]),
+        radio_group("Pick", size, [(1, "One"), (2, "Two")]),
+        button("Add").on_press(move || count.update(|n| *n += 1)),
+    ))
+    .gap(8)
+}
+
 #[widget]
 fn screen() -> impl View {
     let ids = use_state_with(Vec::<usize>::new);
@@ -84,6 +103,16 @@ fn screen() -> impl View {
         Variant::RuiText => each(ids.get(), |id| *id, item_text),
         Variant::RuiRow => each(ids.get(), |id| *id, item_row),
         Variant::RuiCards => each(ids.get(), |id| *id, item_card),
+        Variant::RuiControls => each(ids.get(), |id| *id, item_controls),
+        Variant::RuiList => {
+            return column((
+                raw(Probe::First),
+                text("Header 0"),
+                list(ids.get(), |id| *id, item_full),
+                raw(Probe::Last),
+            ))
+            .grow();
+        }
         _ => each(ids.get(), |id| *id, item_full),
     };
     column((

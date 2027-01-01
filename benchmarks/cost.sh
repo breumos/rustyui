@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# What RustyUI costs against plain GPUI for the same screen: update_one at N=1000, one item changes.
+# What RustyUI costs against plain GPUI for the same screen: one item of many changes, or a long list
+# scrolls.
 #
 #   benchmarks/cost.sh                 instructions per draw (callgrind), ratios
 #   benchmarks/cost.sh --time          plus interleaved timed runs and the median ratio
-#   benchmarks/cost.sh --check 1.5     exit 1 if the instruction ratio of the item or the cards
-#                                      screen against plain GPUI is above 1.5
+#   benchmarks/cost.sh --check 1.5     exit 1 if the instruction ratio of a screen against plain
+#                                      GPUI is above 1.5
 #
-# Screens: item (a row of two texts and a button) and cards (a column with padding, radius, border,
-# a bold title, a muted text and a row of a text and two buttons). `raw` and `raw_cards` are plain
-# GPUI and are the yardstick. `raw_equal` is `raw` with what RustyUI's button also gives the user
+# Screens: item (1,000 rows of two texts and a button), cards (1,000 columns with padding, radius,
+# border, a bold title, a muted text and a row of a text and two buttons) and list (10,000 of the
+# rows in a virtual list, 160 pixels scrolled before each drawing). `raw`, `raw_cards` and
+# `raw_list` are plain GPUI and are the yardstick. `rui_controls` (100 rows of each form control)
+# has no counterpart there: compare its count with the one before a change. `raw_equal` is `raw` with what RustyUI's button also gives the user
 # (Tab focus, Enter and Space, a focus ring, disabled handling), as an extra reference. The cards
 # of plain GPUI use the button of `raw`, which has none of that.
 #
@@ -45,7 +48,7 @@ if [ -z "${ABLATE:-}" ]; then
 fi
 draws="${DRAWS:-4}"
 rounds="${ROUNDS:-5}"
-variants="raw raw_equal rui_full raw_cards rui_cards"
+variants="raw raw_equal rui_full raw_cards rui_cards raw_list rui_list rui_controls"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -87,14 +90,13 @@ pairs = [
     ("item", "rui_full", "raw"),
     ("item", "rui_full", "raw_equal"),
     ("cards", "rui_cards", "raw_cards"),
+    ("list", "rui_list", "raw_list"),
     ("(extra)", "raw_equal", "raw"),
 ]
-names = {"raw": "raw", "raw_equal": "raw_equal", "rui_full": "rui_full",
-         "raw_cards": "raw_cards", "rui_cards": "rui_cards"}
 
 print("\ninstructions per draw (callgrind)")
 for v, n in instr.items():
-    print(f"  {v:<10} {n / 1e6:8.1f} M")
+    print(f"  {v:<12} {n / 1e6:8.1f} M")
 
 times = {}
 if time_too:
@@ -103,7 +105,7 @@ if time_too:
         times.setdefault(v, {})[int(rnd)] = float(ms)
     print("\nmedian draw time (ms), over the rounds")
     for v, by_round in times.items():
-        print(f"  {v:<10} {statistics.median(by_round.values()):8.2f} ms")
+        print(f"  {v:<12} {statistics.median(by_round.values()):8.2f} ms")
 
 print("\nratio, RustyUI over plain GPUI" + ("      instructions    time (median of per-round ratios)" if time_too else ""))
 headline = {}
@@ -114,7 +116,7 @@ for screen, a, b in pairs:
         per_round = [times[a][i] / times[b][i] for i in times[a] if i in times[b]]
         line += f"      {statistics.median(per_round):5.2f}x"
     print(line)
-    if b in ("raw", "raw_cards") and screen != "(extra)":
+    if b in ("raw", "raw_cards", "raw_list") and screen != "(extra)":
         headline[screen] = r
 
 worst = max(headline.values())

@@ -8,9 +8,9 @@ use crate::{
 use gpui::{
     AnyElement, App, AppContext, Bounds, BoxShadow, ClickEvent, Context, Div, Element, ElementId,
     Entity, FocusHandle, FontWeight, GlobalElementId, InspectorElementId, InteractiveElement,
-    IntoElement, LayoutId, ParentElement, Pixels, Render, Role, SharedString,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, WindowBounds, WindowOptions, div,
-    point, px, rgb, size, transparent_black,
+    IntoElement, LayoutId, ListAlignment, ListState, ParentElement, Pixels, Render, Role,
+    SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, WindowBounds,
+    WindowOptions, div, point, px, rgb, size, transparent_black,
 };
 use gpui_base::Button;
 use std::{cell::RefCell, panic::Location};
@@ -195,28 +195,33 @@ impl Render for Item {
         let name = format!("Item {}", self.id);
         let number = format!("{value}");
         match variant() {
-            Variant::Raw => row.flex_none().w_full().child(name).child(number).child(
-                div()
-                    .id("add")
-                    .role(Role::Button)
-                    .aria_label("Add")
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .h(px(32.))
-                    .px(px(12.))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(rgb(0x71717a))
-                    .bg(rgb(0xf4f4f5))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(rgb(0xe4e4e7)))
-                    .active(|style| style.bg(rgb(0xd4d4d8)))
-                    .on_click(press)
-                    .child("Add"),
-            ),
+            Variant::Raw | Variant::RawList => {
+                row.flex_none().w_full().child(name).child(number).child(
+                    div()
+                        .id("add")
+                        .role(Role::Button)
+                        .aria_label("Add")
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .h(px(32.))
+                        .px(px(12.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(rgb(0x71717a))
+                        .bg(rgb(0xf4f4f5))
+                        .cursor_pointer()
+                        .hover(|style| style.bg(rgb(0xe4e4e7)))
+                        .active(|style| style.bg(rgb(0xd4d4d8)))
+                        .on_click(press)
+                        .child("Add"),
+                )
+            }
             Variant::RawEqual => {
-                let focus = self.focus.as_ref().expect("RawEqual items have a focus handle");
+                let focus = self
+                    .focus
+                    .as_ref()
+                    .expect("RawEqual items have a focus handle");
                 let disabled = false;
                 let button = div()
                     .id("add")
@@ -313,6 +318,8 @@ impl Render for Item {
 
 pub struct Screen {
     items: Vec<Entity<Item>>,
+    /// Only for `RawList`, with the overdraw of RustyUI's list.
+    list: ListState,
     font: SharedString,
 }
 
@@ -341,6 +348,27 @@ fn item_element(item: &Entity<Item>, index: usize) -> AnyElement {
 impl Render for Screen {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         header_rendered(0, self.items.len());
+        if variant().is_list() {
+            let items = self.items.clone();
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .font_family(self.font.clone())
+                .bg(rgb(0xffffff))
+                .text_color(rgb(0x18181b))
+                .text_size(px(14.))
+                .child(Probe::First)
+                .child("Header 0")
+                .child(
+                    gpui::list(self.list.clone(), move |index, _, _| {
+                        items[index].clone().into_any_element()
+                    })
+                    .flex_1()
+                    .min_h_0(),
+                )
+                .child(Probe::Last);
+        }
         let items = div()
             .id("items")
             .flex()
@@ -413,6 +441,7 @@ pub fn run() {
         cx.open_window(options, |_, cx| {
             let screen = cx.new(|cx| Screen {
                 items: Vec::new(),
+                list: ListState::new(0, ListAlignment::Top, px(200.)),
                 font: ui_font(cx),
             });
             SCREEN.set(Some(screen.clone()));
@@ -437,6 +466,7 @@ pub fn set_ids(ids: std::ops::Range<usize>, cx: &mut App) {
                 })
             })
             .collect();
+        screen.list.reset(screen.items.len());
         cx.notify();
     });
 }
