@@ -83,6 +83,9 @@ thread_local! {
     static RUNTIME: RefCell<Runtime> = RefCell::default();
     /// Who is reading right now, innermost last. `None` is a reader that is not tracked.
     static READERS: RefCell<Vec<Option<Tracker>>> = const { RefCell::new(Vec::new()) };
+    /// The list of an earlier [`Tracker`], empty, for the next one: each widget makes one in every
+    /// drawing.
+    static SPARE: Cell<Vec<Seen>> = const { Cell::new(Vec::new()) };
     /// The widgets being built, innermost last.
     static BUILDING: RefCell<Vec<Rc<RefCell<Memory>>>> = const { RefCell::new(Vec::new()) };
     /// The `#[hook]` calls being run, outermost first.
@@ -143,6 +146,18 @@ enum Reader {
 struct Tracker {
     reader: Reader,
     seen: Vec<Seen>,
+    /// Where the reads of the innermost [`note_reads`] start.
+    start: usize,
+}
+
+impl Tracker {
+    /// Whether the value was just read. Nothing changes during a build, so the reader is then
+    /// subscribed to it already, and its version is known.
+    fn just_saw(&self, id: ValueId) -> bool {
+        // Only the last few, so that a widget that reads many values does not look through all.
+        let last = self.seen[self.start..].iter().rev().take(4);
+        last.into_iter().any(|seen| seen.id == id)
+    }
 }
 
 /// A value that was read, and its version at that moment.
@@ -357,7 +372,8 @@ pub(crate) fn write<T: 'static, R>(id: ValueId, f: impl FnOnce(&mut T) -> R) -> 
 fn track<R>(reader: Reader, f: impl FnOnce() -> R) -> (R, Vec<Seen>) {
     let tracker = Tracker {
         reader,
-        seen: Vec::new(),
+        seen: SPARE.take(),
+        start: 0,
     };
     let guard = Pushed::new(&READERS, Some(tracker));
     let result = f();
@@ -387,14 +403,20 @@ fn note_build(view: EntityId, seen: Vec<Seen>) {
         runtime.undrawn = false;
         // A widget that reads nothing needs no entry.
         if seen.is_empty() {
+            SPARE.set(seen);
             return runtime.widgets.remove(&view);
         }
         match runtime.widgets.entry(view) {
             Entry::Occupied(mut entry) => {
-                let before = entry.insert(seen);
+                let mut before = entry.insert(seen);
                 let same = before.len() == entry.get().len()
                     && before.iter().zip(entry.get()).all(|(a, b)| a.id == b.id);
-                (!same).then_some(before)
+                if same {
+                    before.clear();
+                    SPARE.set(before);
+                    return None;
+                }
+                Some(before)
             }
             Entry::Vacant(entry) => {
                 entry.insert(seen);
@@ -420,15 +442,19 @@ fn drop_reads(view: EntityId, mut before: Vec<Seen>) {
 
 /// Runs `f`, and also returns what the current reader read in it.
 pub(crate) fn note_reads<R>(f: impl FnOnce() -> R) -> (R, Vec<Seen>) {
-    fn seen<R: Default>(look: impl FnOnce(&[Seen]) -> R) -> R {
-        READERS.with_borrow(|readers| match readers.last() {
-            Some(Some(tracker)) => look(&tracker.seen),
+    fn tracker<R: Default>(f: impl FnOnce(&mut Tracker) -> R) -> R {
+        READERS.with_borrow_mut(|readers| match readers.last_mut() {
+            Some(Some(tracker)) => f(tracker),
             _ => R::default(),
         })
     }
-    let start = seen(<[Seen]>::len);
+    let around = tracker(|it| std::mem::replace(&mut it.start, it.seen.len()));
     let result = f();
-    (result, seen(|seen| seen[start..].to_vec()))
+    let seen = tracker(|it| {
+        let start = std::mem::replace(&mut it.start, around);
+        it.seen[start..].to_vec()
+    });
+    (result, seen)
 }
 
 /// Whether reading these values again gives the same. The current reader is then subscribed to
@@ -446,6 +472,12 @@ pub(crate) fn still_the_same(seen: &[Seen]) -> bool {
 }
 
 fn subscribe(id: ValueId, value: &Value) {
+    let known = READERS.with_borrow(
+        |readers| matches!(readers.last(), Some(Some(tracker)) if tracker.just_saw(id)),
+    );
+    if known {
+        return;
+    }
     let version = refresh(value, id);
     READERS.with(|readers| {
         if let Some(Some(tracker)) = readers.borrow_mut().last_mut() {

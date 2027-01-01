@@ -6,7 +6,10 @@ use crate::{
     widgets::{cover::in_upper_layer, text::text},
 };
 use gpui::{AnyElement, App, Axis, IntoElement, LayoutId, Window};
-use std::{fmt::Display, hash::Hash};
+use std::{
+    fmt::{Display, Write},
+    hash::Hash,
+};
 
 /// Any view, with its type erased. [`View::view`] makes one.
 pub struct AnyView(pub(crate) AnyElement, pub(crate) &'static Steps);
@@ -265,7 +268,12 @@ macro_rules! tuple_into_children {
             #[allow(non_snake_case)]
             fn into_children(self) -> Children {
                 let ($($name,)*) = self;
-                Children::default()$(.add($name))*
+                let count = [$(stringify!($name)),*].len();
+                let children = Children {
+                    items: Vec::with_capacity(count),
+                    ..Children::default()
+                };
+                children$(.add($name))*
             }
         }
     };
@@ -345,7 +353,9 @@ macro_rules! tuple_into_text {
             #[allow(non_snake_case)]
             fn into_text(self) -> String {
                 let ($($name,)*) = self;
-                [$($name.to_string()),*].concat()
+                let mut text = String::new();
+                $(write!(text, "{}", $name).expect("a Display implementation returned an error");)*
+                text
             }
         }
     };

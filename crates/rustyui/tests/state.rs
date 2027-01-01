@@ -231,6 +231,27 @@ fn a_memo_follows_the_atoms_it_reads() {
     assert_eq!(logged(), ["count"; 2]);
 }
 
+static ORDERS: Atom<Vec<u32>> = atom(|| vec![1]);
+
+#[widget]
+fn orders() -> impl View {
+    let first = ORDERS.with(|orders| orders[0]);
+    let size = use_memo((), |()| ORDERS.with(Vec::len) + ORDERS.with(Vec::len));
+    let last = ORDERS.with(|orders| orders[orders.len() - 1]);
+    text(f!("{first} to {last}, twice {size}"))
+}
+
+// A widget notes a value that it reads again only once, but each memo needs its own note of it.
+#[test]
+fn a_memo_follows_an_atom_that_its_widget_read_before() {
+    let mut app = testing::open(orders);
+    assert!(app.sees("1 to 1, twice 2"));
+    for last in 2..4 {
+        app.change(|| ORDERS.update(|orders| orders.push(last)));
+        assert!(app.sees(&f!("1 to {last}, twice {}", last * 2)));
+    }
+}
+
 static ONLINE: Atom<bool> = atom(|| true);
 
 #[widget]
