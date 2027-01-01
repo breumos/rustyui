@@ -44,7 +44,7 @@ mod widgets;
 
 pub use app::{DesktopApp, app};
 pub use hooks::{
-    Resource, on_cleanup, sleep, spawn, use_effect, use_memo, use_resource, use_state,
+    Resource, on_cleanup, sleep, spawn, use_effect, use_later, use_memo, use_resource, use_state,
     use_state_with,
 };
 pub use rustyui_macros::{f, hook, widget};
@@ -88,7 +88,8 @@ pub mod prelude {
         heading3, heading4, heading5, heading6, hook, icon, icon_button, image, link, list,
         on_cleanup, pressable, radio_group, raw, row, scroll, select, sleep, spacer, spawn,
         spinner, stack, switch, tab, tabs, text, text_area, text_field, toast, toast_error,
-        tooltip, use_effect, use_memo, use_resource, use_state, use_state_with, when, widget,
+        tooltip, use_effect, use_later, use_memo, use_resource, use_state, use_state_with, when,
+        widget,
     };
 
     // Styling, one line for each file of it.

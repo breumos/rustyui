@@ -17,6 +17,7 @@ description: The React ideas you know, shown in TSX and in Rust, and what RustyU
 | `{open && <Panel />}` | `when(open.get(), \|\| panel())` |
 | `items.map(i => <Row key={i.id} />)` | `each(items, \|i\| i.id, \|i\| row_view(i))` |
 | `useMemo(() => f(x), [x])` | `use_memo(x, \|x\| f(x))` |
+| `useDeferredValue(query)` | `use_later(query)` |
 | `useEffect(() => { ...; return stop }, [x])` | `use_effect(x, \|x\| { ...; on_cleanup(stop) })` |
 | `useQuery({ queryKey: ['user', id], queryFn: () => fetchUser(id) })` | `use_resource(id, fetch_user)` |
 | `atom(0)`, derived atom | `atom(\|\| 0)`, `derived(\|\| ...)` |

@@ -1,134 +1,73 @@
-# Performance plan
+# Performance
 
-Rev: 2 | Updated: 2027-01-01 | Serves: NF-01 and NF-02 in `rules/alpha.md`
+Rev: 3 | Updated: 2027-01-01 | Serves: NF-01 and NF-02 in `rules/alpha.md`
 
-What we change in RustyUI to make drawing faster, in which order, and how each step is checked. **Nothing
-here is built yet.**
+What was changed in RustyUI to make drawing faster, what was tried and left out, and what waits for GPUI.
 
-## Where the time goes
+## Results
 
-RustyUI against plain GPUI 0.3.0, on Linux without a GPU:
+Instructions for one draw, in millions, on Linux without a GPU. The counts are exact.
 
-| Screen | Instructions | Time |
+| Screen | Plain GPUI 0.3.0 | RustyUI before | RustyUI now | Now against GPUI |
+|---|---|---|---|---|
+| Rows of two texts and a button | 52.0 | 56.1 | 55.6 | 1.07x |
+| Cards | 113.8 | 109.3 | 108.0 | 0.95x |
+| Scrolling a `list` of 10,000 items | 3.1 | 8.9 | 4.2 | 1.35x |
+| 100 rows with each control | not measured | 75.2 | 74.3 | |
+
+In time, one draw of the list went from 1.09 to 0.56 ms (the middle of five runs). The times of the other screens
+differ more between two runs than between before and now.
+
+GPUI's `list` is the one compared with, as its rows may differ in height too. "Before" is alpha.4.
+
+## What was done
+
+| Step | Change | Effect |
 |---|---|---|
-| Rows of two texts and a button | 1.07x | about 1.14x |
-| Cards | 0.96x | 1.15x and 1.24x in two runs |
-| Scrolling a `list` of 10,000 items | 3.4x | about 4.5x |
+| 1 | `cost.sh` measures a long list and the controls, and CI runs it with `--check 1.2 --check-list 1.5` | Keeps the other gains |
+| 2 | The key of an item is hashed (`Hash`) instead of written as text (`Debug`). A list keeps its keys while the names stay the same | The list takes 53% fewer instructions |
+| 3 | A widget reuses the list of what it read, notes a value once, joins a text group into one `String` and reserves the room for children | About 1% |
+| 4 | A control looks up the theme once | About 0.5% of the controls |
+| 5 | Less repeated work in the controls: tried and left out, see below | None |
+| 6 | `select`: a widget follows a part of a value (U-22) | Fewer draws, where nothing else on the screen changed |
+| 7 | `use_later`: slow work waits until the typing pauses (U-23) | Typing stays quick. Drawing is not cheaper |
 
-Instruction counts are exact. Times come from a busy machine and only show the direction. Plain GPUI uses
-`uniform_list` for the list, which needs rows of one height, so part of that gap is the price of rows that may
-differ in height.
+`select` notes the read with a check that runs `part` again. `flush` asks it before it tells GPUI to draw. If a whole
+value changed as well, the check is skipped, since an item that it looks for may be gone.
 
-Three causes:
+`use_later` is a state and a timer. A new value restarts the timer, up to the longest wait. The waits of 50 and 250
+milliseconds are guesses, not measurements.
 
-1. **List keys.** 49% of a list draw goes to `ItemKeys::next`. It makes the keys of all 10,000 items again,
-   while about 25 rows are built.
-2. **Memory allocations.** With another allocator and no change to the code, the cards went from 1.24x to 0.99x
-   (mimalloc) and 1.07x (jemalloc).
-3. **The whole window is drawn for each change.** With 1,000 items, one change takes about 26 ms, against 16 ms
-   in plain GPUI and 2 ms in GPUI with cached views. RustyUI cannot fix this alone. See
-   [What depends on GPUI](#what-depends-on-gpui).
+## Tried and left out
 
-## Steps
+| Idea | Result |
+|---|---|
+| Keep the worked out `Style` of a box from layout to paint | The cards got 1.3% slower: the copy costs more than working it out again |
+| Keep the `Div` of a button behind a pointer, so that it is not copied, and copy one palette instead of four | 0.2% |
+| Make the focus ring only when it shows | It was so already |
 
-One pull request each, in this order. Gains without a measurement are marked as estimates.
+What is left in a profile is nearly all GPUI and the allocator. No function of RustyUI itself takes more than 0.7% of a
+draw of the cards.
 
-| Step | Change | Files | Expected gain |
-|---|---|---|---|
-| P-01 | Speed check in CI | `benchmarks/`, `ci.yml` | None. It keeps the other gains |
-| P-02 | Cheaper list keys | `view.rs`, `widgets/list.rs` | 35 to 45% fewer instructions per list draw (estimate) |
-| P-03 | Fewer allocations while building | `runtime.rs`, `view.rs`, `state.rs` | Cards at 1.1x or less with the default allocator (goal) |
-| P-04 | Less repeated text, style and theme work | `widgets/` | Not known |
-| P-05 | Less bookkeeping per widget | `mount.rs` | Small |
-| P-06 | `select` on atoms | `state.rs`, `runtime.rs` | Fewer draws |
-| P-07 | Urgent and less urgent updates | Not designed | Input stays quick during heavy updates |
+## Left for the GPUI work
 
-### P-01 Speed check in CI
+These would be done twice, as GPUI's view reuse changes the same code:
 
-- Add list scrolling (100, 1,000 and 10,000 items) and a screen full of controls to `benchmarks/cost.sh`.
-- Also compare `list` with GPUI's `list`, which allows rows of different heights.
-- Run `cost.sh --check 1.2` on Linux in CI. Add the list to the check after P-02.
-- Measure again what is in `benchmarks/results/gpui.jsonl` and `ablation.jsonl`. Those numbers are older than alpha.4.
-
-### P-02 Cheaper list keys
-
-Today every key is written as text, hashed, and put in a map that finds items with the same key:
-
-```rust
-write!(self.written, "{name:?}");
-let key = Key::named(&self.written);
-self.counts.entry(key).or_default();
-```
-
-- Hash the key itself, with a 128-bit hasher that takes 8 bytes at a time. `KeyHasher` does not fit: it gives
-  64 bits and takes text byte by byte.
-- `list()` only makes these raw keys. `keep_rows` compares them with those of the last draw. If they are the
-  same, it uses the finished keys again and needs no map.
-- If they differ, make the map once, with its size reserved.
-- `each` uses the same hasher.
-
-**API change:** a key must be `Hash` instead of `Debug`, for `list` and `each`. Numbers and text work as before. A
-float key no longer compiles.
-
-**Must stay true:** items with the same key are all drawn and told apart by their order. State follows an item
-when the order changes.
-
-### P-03 Fewer allocations while building
-
-- `track` starts a new `Vec` for each widget that reads a value. `note_build` gets the one of the last build back,
-  so keep it for the next widget.
-- Note a value once per widget, also when the widget reads it several times.
-- Write a group such as `("Count: ", count)` into one `String`, not one per part and one more for the result.
-- Reserve the room for children up front.
-- Each `Callback` allocates an `Rc`. Measure its share before changing it.
-
-### P-04 Less repeated text, style and theme work
-
-- Read the theme with `THEME.with(..)` instead of copying all of it with `THEME.get()`.
-- Keep the font found for a text style. An unchanged text is not shaped again today, but its font is looked up in
-  every draw.
-- Keep the `Style` from layout for clipping instead of working it out twice.
-- Make the focus `Ring` only for a control that has focus.
-
-### P-05 Less bookkeeping per widget
-
-- `Hosts::end_drawing` goes over all widgets after every draw. Do that only when one is gone.
-- Make fewer `Rc` clones and guards in `MountedWidget`.
-- Leave out any part that shows no gain.
-
-### P-06 `select` on atoms
-
-A widget that reads one field of an atom is drawn again when any field changes. With `select` it only follows that
-field (U-22):
-
-```rust
-let name = USER.select(|user| &user.name);
-```
-
-It acts like a derived value that belongs to the widget. `flush` already skips a widget when the derived value it
-read stayed the same. The final form goes into `docs/api.md`.
-
-### P-07 Urgent and less urgent updates
-
-Typing and pressing come first, heavy updates may wait, like transitions in React (U-23). This needs a design of
-its own first.
-
-## When a step is done
-
-- All tests pass, and new behaviour has tests.
-- `benchmarks/cost.sh` counts fewer instructions for the screen that the step is about.
-- No other measured screen got slower.
-- App code needs no performance control (BR-06), and list items stay a plain `Vec` (U-22).
+- `Hosts::end_drawing` goes over all widgets after every draw.
+- `Rc` clones and guards in `MountedWidget`.
+- The font of a text is looked up in every draw.
 
 ## What depends on GPUI
 
-GPUI work is the owner's (U-30), so this is not part of the steps above.
+GPUI work is the owner's (U-30).
 
 **Focus in long lists.** When no visible row has the focus, GPUI's list goes over every row that has a focus handle,
-and RustyUI gives one to each row. It takes an estimated 5 to 7% of a list draw. Two small changes to GPUI would fix
-it: skip the search when nothing has the focus, and look up the focused row directly.
+and RustyUI gives one to each row. Two small changes to GPUI would fix it: skip the search when nothing has the focus,
+and look up the focused row directly.
 
-**Drawing only what changed.** We do not build our own layer for this (U-30). GPUI is building it:
+**Drawing only what changed.** Any change draws the whole window. With 1,000 items, one change took about 26 ms in
+alpha.4, against 16 ms in plain GPUI and 2 ms in GPUI with cached views. We do not build our own layer for this (U-30).
+GPUI is building it:
 
 | GPUI work | State on 2027-01-01 |
 |---|---|
@@ -147,8 +86,8 @@ RustyUI has to change before it can use this:
 4. The place, the direction of a row and the order of drawing come from around a widget. GPUI does not check them
    before it reuses a view, so each widget must keep them.
 5. `undrawn` in the runtime is cleared when any widget is built. It must be cleared when the draw ends.
-
-Number 2 can be done early. The others wait until GPUI's design has settled.
+6. `flush` skips the checks of `select` when a whole value changed, because every widget is then built. With reuse that
+   is no longer so.
 
 ## Decided against
 
@@ -157,7 +96,7 @@ Number 2 can be done early. The others wait until GPUI's design has settled.
 | Our own layout or a layer that skips widgets | U-30 |
 | Asking app code to mark what may be skipped | BR-06 |
 | An allocator built into the library | It is the app's choice |
-| Build advice for apps (was P-08) | Dismissed by the owner |
+| Build advice for apps | Dismissed by the owner |
 
 ## Measuring again
 
@@ -166,13 +105,4 @@ benchmarks/cost.sh          # instructions
 benchmarks/cost.sh --time   # also time, with nothing else running
 ```
 
-The list is not in `cost.sh` until P-01. Until then:
-
-```sh
-CARGO_TARGET_DIR=target cargo build --release --locked --manifest-path benchmarks/gpui/Cargo.toml
-GPUI_HEADLESS=1 valgrind --tool=callgrind \
-  --toggle-collect='<gpui::window::Window>::draw' \
-  target/release/bench list rustyui
-```
-
-Use `gpui_raw` in place of `rustyui` for plain GPUI.
+A change for speed stays only if it counts fewer instructions for its screen and no other screen gets slower.

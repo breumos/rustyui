@@ -374,6 +374,76 @@ fn a_part_of_the_state_of_a_widget_can_be_selected() {
     }
 }
 
+#[widget]
+fn finder() -> impl View {
+    let query = use_state(String::new());
+    let slow = use_later(query.get());
+    let is_old = slow != query.get();
+    let found = use_memo(slow, |query| {
+        log(f!("search {query}"));
+        f!("found {query}")
+    });
+    column((
+        text_field("Search", query),
+        text(f!("typed {query}")),
+        text(found),
+        when(is_old, || text("old")),
+    ))
+}
+
+const MOMENT: Duration = Duration::from_millis(30);
+
+fn finder_page() -> impl View {
+    column(when(ONLINE.get(), finder))
+}
+
+fn open_finder() -> testing::TestApp {
+    let mut app = testing::open(finder_page);
+    assert!(app.sees("found "), "the first value is there at once");
+    app.click("Search");
+    logged();
+    app
+}
+
+#[test]
+fn a_later_value_lets_the_letters_show_first_and_searches_once() {
+    let mut app = open_finder();
+    for letter in ["m", "i", "l", "k"] {
+        app.type_text(letter);
+        app.advance(MOMENT);
+    }
+    assert!(app.sees("typed milk") && app.sees("found ") && app.sees("old"));
+    assert!(logged().is_empty());
+    app.advance(MOMENT);
+    assert!(app.sees("found milk") && !app.sees("old"));
+    assert_eq!(logged(), ["search milk"]);
+}
+
+#[test]
+fn a_later_value_does_not_wait_for_an_end_of_the_typing() {
+    let mut app = open_finder();
+    for _ in 0..20 {
+        app.type_text("a");
+        app.advance(MOMENT);
+    }
+    // 600 milliseconds, with a search at the latest 250 after the first letter that waits.
+    assert_eq!(logged().len(), 2);
+}
+
+#[test]
+fn a_later_value_that_changes_back_or_is_removed_does_nothing() {
+    let mut app = open_finder();
+    app.type_text("a");
+    app.press("backspace");
+    app.advance(MOMENT * 10);
+    assert!(app.sees("typed ") && !app.sees("old"));
+    app.type_text("b");
+    app.change(|| ONLINE.set(false));
+    app.advance(MOMENT * 10);
+    assert!(logged().is_empty());
+    assert_eq!(app.values_kept_for_tasks(), 0);
+}
+
 static ONLINE: Atom<bool> = atom(|| true);
 
 #[widget]

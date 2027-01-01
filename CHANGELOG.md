@@ -10,6 +10,7 @@ Speed
 New
 
 - `select` reads a part of an atom, state or derived value: `USER.select(|user| user.name.clone())`. The widget is drawn again only when that part changes.
+- `use_later(value)` gives a value a moment later than it changes, like `useDeferredValue` in React, so that slow work on what someone types does not hold up the typing.
 
 Changed
 

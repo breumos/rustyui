@@ -6,7 +6,13 @@ use crate::{
     runtime::{self, Seen},
 };
 use gpui::Task;
-use std::{cell::RefCell, fmt::Display, panic::Location, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    fmt::Display,
+    panic::Location,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 /// State that belongs to this widget and lasts as long as it is on the screen.
 #[track_caller]
@@ -56,6 +62,77 @@ where
         result: result.clone(),
     }));
     result
+}
+
+/// How long a value has to stay the same before [`use_later`] gives it.
+const QUIET: Duration = Duration::from_millis(50);
+/// How long [`use_later`] holds back a value that keeps changing.
+const LONGEST: Duration = Duration::from_millis(250);
+
+/// Gives `value` a moment later than it changes, so that slow work on it does not hold up typing.
+///
+/// When `value` changes, the screen is first drawn with the old result, and drawn again with the
+/// new one once `value` stays the same for 50 milliseconds. While it keeps changing, that happens
+/// every 250 milliseconds. The first time it gives `value` at once.
+///
+/// It only helps where the slow work depends on the result and not on `value`, as in [`use_memo`]:
+///
+/// ```
+/// # use rustyui::prelude::*;
+/// # fn search(query: &str) -> Vec<String> { vec![query.to_string()] }
+/// #[widget]
+/// fn finder() -> impl View {
+///     let query = use_state(String::new());
+///     let slow_query = use_later(query.get());
+///     let is_old = slow_query != query.get();
+///     let found = use_memo(slow_query, |query| search(query));
+///     column((
+///         text_field("Search", query),
+///         when(is_old, || text("Searching...")),
+///         each(found, |word| word.clone(), |word| text(word)),
+///     ))
+/// }
+/// ```
+///
+/// The work still runs on the thread of the app and cannot be interrupted. For work that takes
+/// longer than a few frames, use another thread, as [`spawn`] shows.
+#[track_caller]
+pub fn use_later<T: PartialEq + Clone + 'static>(value: T) -> T {
+    struct Wait<T> {
+        value: T,
+        since: Instant,
+        /// Dropping it ends the wait.
+        _task: Task<()>,
+    }
+
+    let (shown, wait) = runtime::slot(Location::caller(), || {
+        let wait = Rc::new(RefCell::new(None::<Wait<T>>));
+        (owned_state(value.clone()), wait)
+    });
+    let mut wait = wait.borrow_mut();
+    let old = shown.get();
+    if old == value {
+        *wait = None;
+        return value;
+    }
+    if wait.as_ref().is_some_and(|wait| wait.value == value) {
+        return old;
+    }
+
+    let now = runtime::app().background_executor().now();
+    let since = wait.as_ref().map_or(now, |wait| wait.since);
+    let left = LONGEST.saturating_sub(now.saturating_duration_since(since));
+    let next = value.clone();
+    let work = runtime::in_scope(async move {
+        sleep(QUIET.min(left)).await;
+        shown.set(next);
+    });
+    *wait = Some(Wait {
+        value,
+        since,
+        _task: runtime::app().spawn(async move |_| work.await),
+    });
+    old
 }
 
 /// Runs `effect` after drawing, the first time and each time `input` changes.

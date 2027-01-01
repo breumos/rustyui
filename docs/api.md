@@ -46,6 +46,7 @@ fn counter(start: i32) -> impl View {
 | `{open && <Panel />}` | `when(open.get(), \|\| panel())` |
 | `items.map(i => <Row key={i.id} />)` | `each(items, \|i\| i.id, \|i\| row_view(i))` |
 | `useMemo(() => f(x), [x])` | `use_memo(x, \|x\| f(x))` |
+| `useDeferredValue(query)` | `use_later(query)` |
 | `useEffect(() => { ...; return stop }, [x])` | `use_effect(x, \|x\| { ...; on_cleanup(stop) })` |
 | `useQuery(id, fetchUser)` | `use_resource(id, fetch_user)` |
 | `atom(0)`, derived atom | `atom(\|\| 0)`, `derived(\|\| ...)` |
@@ -220,6 +221,18 @@ button("Save").on_press(move || spawn(async move {
     saving.set(false);                     // safe even if this widget is gone
 }));
 ```
+
+`use_later(value)` gives a value a moment later than it changes, like `useDeferredValue` in React. Use it where
+slow work on what someone types holds up the typing:
+
+```rust
+let slow_query = use_later(query.get());              // the old value, until the typing pauses
+let found = use_memo(slow_query, |query| search(query));
+```
+
+The letters show first, and the search runs when the value stays the same for 50 milliseconds, or after 250 while it
+keeps changing. It is never needed: without it the app shows the same. It cannot interrupt the work once it runs,
+so work that takes longer than a few frames belongs in another thread.
 
 `use_memo`, `use_effect` and `use_resource` take a function that cannot capture variables. Everything it
 needs goes through the first argument, so a forgotten variable is a compile error.

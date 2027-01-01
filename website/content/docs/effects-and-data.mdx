@@ -62,6 +62,37 @@ fn search(words: Vec<String>) -> impl View {
 # fn main() {}
 ```
 
+## `use_later`
+
+`use_later(value)` gives a value a moment later than it changes, like `useDeferredValue` in React. Use it where
+slow work on what someone types holds up the typing:
+
+```rust,no_run
+# use rustyui::prelude::*;
+# fn search(query: &str) -> Vec<String> { vec![query.to_string()] }
+#[widget]
+fn finder() -> impl View {
+    let query = use_state(String::new());
+    let slow_query = use_later(query.get());
+    let is_old = slow_query != query.get();
+    let found = use_memo(slow_query, |query| search(query));
+
+    column((
+        text_field("Search", query),
+        when(is_old, || text("Searching...")),
+        each(found, |word| word.clone(), |word| text(word)),
+    ))
+}
+# fn main() {}
+```
+
+- A new letter shows at once, with the old results. The search runs when the value stays the same for 50
+  milliseconds. While it keeps changing, the search runs every 250 milliseconds.
+- It only helps when the slow work uses the later value, as `use_memo` does here.
+- You never need it. Without it the app shows the same, and each letter waits for its search.
+- It cannot interrupt the work once it runs. Work that takes longer than a few frames belongs in
+  [another thread](#tasks).
+
 ## `use_resource`
 
 `use_resource(input, load)` loads something, and loads it again when `input` changes. `load` is an async function
