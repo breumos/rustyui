@@ -248,7 +248,8 @@ fn a_memo_follows_an_atom_that_its_widget_read_before() {
     assert!(app.sees("1 to 1, twice 2"));
     for last in 2..4 {
         app.change(|| ORDERS.update(|orders| orders.push(last)));
-        assert!(app.sees(&f!("1 to {last}, twice {}", last * 2)));
+        let twice = last * 2;
+        assert!(app.sees(&f!("1 to {last}, twice {twice}")));
     }
 }
 
