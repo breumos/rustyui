@@ -99,6 +99,8 @@ card("Billing", (text("Visa ending 4242"), button("Change")))
 - Pass one child as it is, and several in parentheses: `column(text("Hi"))`, `column((text("Hi"), button("OK")))`.
   One group holds up to 20 children. Use `each` or a nested group for more.
 - A child can be a widget, a string, an `Option`, `each(...)`, or `children` passed along.
+- The key of an item in `each` and `list` can be a number, a text, a group of them, or any type with `#[derive(Hash)]`.
+  A float cannot be a key.
 - Branches that return different widgets end in `.view()`:
 
 ```rust

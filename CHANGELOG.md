@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Speed
+
+- A long `list` takes less than half the instructions to draw while it scrolls: with 10,000 items, from 2.9 to 1.4 times those of plain GPUI's list.
+
+Changed
+
+- The key of an item in `each` and `list` needs `Hash`, where it needed `Debug`. Numbers and texts work as before. For your own key type, add `#[derive(Hash)]`. A float can no longer be a key.
+
 ## 0.1.0-alpha.4 (2026-12-28)
 
 Speed

@@ -6,6 +6,7 @@
 #   benchmarks/cost.sh --time          plus interleaved timed runs and the median ratio
 #   benchmarks/cost.sh --check 1.5     exit 1 if the instruction ratio of a screen against plain
 #                                      GPUI is above 1.5
+#   benchmarks/cost.sh --check 1.2 --check-list 1.5    another limit for the list
 #
 # Screens: item (1,000 rows of two texts and a button), cards (1,000 columns with padding, radius,
 # border, a bold title, a muted text and a row of a text and two buttons) and list (10,000 of the
@@ -23,6 +24,7 @@ set -euo pipefail
 
 time_too=0
 check=""
+check_list=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --time) time_too=1 ;;
@@ -30,8 +32,12 @@ while [ $# -gt 0 ]; do
             check="${2:?--check needs a ratio}"
             shift
             ;;
+        --check-list)
+            check_list="${2:?--check-list needs a ratio}"
+            shift
+            ;;
         *)
-            echo "usage: cost.sh [--time] [--check <ratio>]" >&2
+            echo "usage: cost.sh [--time] [--check <ratio>] [--check-list <ratio>]" >&2
             exit 2
             ;;
     esac
@@ -81,10 +87,10 @@ if [ "$time_too" = 1 ]; then
     done
 fi
 
-python3 -I - "$work" "$time_too" "$check" <<'PY'
+python3 -I - "$work" "$time_too" "$check" "$check_list" <<'PY'
 import os, statistics, sys
 
-work, time_too, check = sys.argv[1], sys.argv[2] == "1", sys.argv[3]
+work, time_too, check, check_list = sys.argv[1], sys.argv[2] == "1", sys.argv[3], sys.argv[4]
 instr = {k: int(v) for k, v in (l.split() for l in open(f"{work}/instructions"))}
 pairs = [
     ("item", "rui_full", "raw"),
@@ -119,11 +125,14 @@ for screen, a, b in pairs:
     if b in ("raw", "raw_cards", "raw_list") and screen != "(extra)":
         headline[screen] = r
 
-worst = max(headline.values())
 print("\nCOST " + " ".join(f"{k}={v:.2f}" for k, v in headline.items()))
-if check:
-    if worst > float(check):
-        print(f"CHECK FAILED: {worst:.2f}x against plain GPUI is above {check}x", file=sys.stderr)
-        sys.exit(1)
-    print(f"check ok: {worst:.2f}x is at most {check}x")
+failed = False
+for screen, ratio in headline.items():
+    limit = check_list if screen == "list" and check_list else check
+    if limit and ratio > float(limit):
+        print(f"CHECK FAILED: {screen} is {ratio:.2f}x plain GPUI, above {limit}x", file=sys.stderr)
+        failed = True
+    elif limit:
+        print(f"check ok: {screen} is {ratio:.2f}x plain GPUI, at most {limit}x")
+sys.exit(failed)
 PY

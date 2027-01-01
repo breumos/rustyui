@@ -32,6 +32,29 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --all-features --locked --no-fail-fast
 
+  speed:
+    name: Speed against plain GPUI
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config valgrind \
+            fonts-dejavu-core libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: benchmarks/gpui -> ../../target
+      # Counts instructions, which do not depend on how busy the machine is. The list may cost more:
+      # its rows are focusable, and GPUI looks at each of them.
+      - run: benchmarks/cost.sh --check 1.2 --check-list 1.5
+
   desktop:
     name: ${{ matrix.os }} (test, examples)
     strategy:

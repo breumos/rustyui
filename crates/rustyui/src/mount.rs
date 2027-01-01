@@ -80,17 +80,11 @@ impl Key {
         Self(1, 1).mixed(position as u64)
     }
 
-    /// The key of the item of a list with this name.
-    pub(crate) fn named(name: &str) -> Self {
-        let (words, rest) = name.as_bytes().as_chunks::<8>();
-        let mut last = [0; 8];
-        last[..rest.len()].copy_from_slice(rest);
-        words
-            .iter()
-            .chain([&last])
-            .fold(Self(2, 2).mixed(name.len() as u64), |key, &word| {
-                key.mixed(u64::from_le_bytes(word))
-            })
+    /// The key of the item of a list that the app calls `name`.
+    pub(crate) fn named(name: &impl Hash) -> Self {
+        let mut hasher = NameHasher(Self(2, 2));
+        name.hash(&mut hasher);
+        hasher.0
     }
 
     /// Of several equal keys, the one that is the `count`th.
@@ -158,6 +152,53 @@ impl Hasher for KeyHasher {
 
     fn finish(&self) -> u64 {
         self.0
+    }
+}
+
+/// Makes a [`Key`] of the whole name of an item, 8 bytes at a time. Two items with the same key would
+/// share their state, so all 128 bits count, and not only the 64 of [`finish`](Hasher::finish).
+struct NameHasher(Key);
+
+impl Hasher for NameHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        let (words, rest) = bytes.as_chunks::<8>();
+        let mut last = [0; 8];
+        last[..rest.len()].copy_from_slice(rest);
+        // The length tells zeros at the end from the zeros that fill up the last word.
+        self.write_u64(bytes.len() as u64);
+        for &word in words.iter().chain([&last]) {
+            self.write_u64(u64::from_le_bytes(word));
+        }
+    }
+
+    fn write_u8(&mut self, number: u8) {
+        self.write_u64(u64::from(number));
+    }
+
+    fn write_u16(&mut self, number: u16) {
+        self.write_u64(u64::from(number));
+    }
+
+    fn write_u32(&mut self, number: u32) {
+        self.write_u64(u64::from(number));
+    }
+
+    fn write_u64(&mut self, number: u64) {
+        self.0 = self.0.mixed(number);
+    }
+
+    fn write_u128(&mut self, number: u128) {
+        self.write_u64(number as u64);
+        self.write_u64((number >> 64) as u64);
+    }
+
+    // The signed numbers are written as the unsigned ones of their size.
+    fn write_usize(&mut self, number: usize) {
+        self.write_u64(number as u64);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0.0
     }
 }
 
@@ -672,5 +713,30 @@ impl<E: Element> Element for Wrapped<E> {
         builder: &mut A11ySubtreeBuilder,
     ) {
         self.element.a11y_synthetic_children(prepaint, builder);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Key;
+    use std::collections::HashSet;
+
+    #[test]
+    fn items_with_other_names_have_other_keys() {
+        let mut keys: Vec<Key> = (0..1000_u32).map(|id| Key::named(&id)).collect();
+        // Zeros at the end, names of several parts, and parts that are split elsewhere.
+        keys.extend(["", "\0", "\0\0", "12345678", "12345678\0"].map(|name| Key::named(&name)));
+        keys.extend([("ab", "c"), ("a", "bc")].map(|name| Key::named(&name)));
+        keys.extend([(1, 2), (2, 1)].map(|name: (u64, u64)| Key::named(&name)));
+        keys.extend([1, 1 << 64].map(|name: u128| Key::named(&name)));
+        let different: HashSet<_> = keys.iter().map(|key| (key.0, key.1)).collect();
+        // `1_u128`, `1_u32` and such may be the same, but no list has names of two types.
+        assert!(different.len() >= keys.len() - 1, "{}", different.len());
+    }
+
+    #[test]
+    fn the_same_name_gives_the_same_key() {
+        assert_eq!(Key::named(&"Ada"), Key::named(&String::from("Ada")));
+        assert_eq!(Key::named(&7_u32), Key::named(&7_usize));
     }
 }

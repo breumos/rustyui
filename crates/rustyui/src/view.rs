@@ -6,7 +6,7 @@ use crate::{
     widgets::{cover::in_upper_layer, text::text},
 };
 use gpui::{AnyElement, App, Axis, IntoElement, LayoutId, Window};
-use std::fmt::{Debug, Display, Write};
+use std::{fmt::Display, hash::Hash};
 
 /// Any view, with its type erased. [`View::view`] makes one.
 pub struct AnyView(pub(crate) AnyElement, pub(crate) &'static Steps);
@@ -272,37 +272,38 @@ macro_rules! tuple_into_children {
 }
 for_tuples!(tuple_into_children: A B C D E F G H I J K L M N O P Q R S T);
 
-/// Makes the key of each item of a list from what the app calls it. Equal ones are told apart by
-/// their order.
-#[derive(Default)]
+/// Tells items with equal names apart by their order.
 pub(crate) struct ItemKeys {
     counts: KeyMap<Key, u64>,
-    /// Used again for each item, so writing one allocates nothing.
-    written: String,
 }
 
 impl ItemKeys {
-    pub(crate) fn next(&mut self, name: &impl Debug) -> Key {
-        self.written.clear();
-        write!(self.written, "{name:?}").expect("a Debug implementation returned an error");
-        let key = Key::named(&self.written);
-        let count = self.counts.entry(key).or_default();
+    /// For about `count` items.
+    pub(crate) fn of(count: usize) -> Self {
+        Self {
+            counts: KeyMap::with_capacity_and_hasher(count, Default::default()),
+        }
+    }
+
+    /// The key of the next item, which is called `name`.
+    pub(crate) fn next(&mut self, name: Key) -> Key {
+        let count = self.counts.entry(name).or_default();
         *count += 1;
-        key.repeated(*count)
+        name.repeated(*count)
     }
 }
 
 /// Draws every item. `key` tells items apart, so state follows an item when the order changes.
 /// Items with the same key are told apart by their order.
-pub fn each<T, K: Debug, V: View>(
+pub fn each<T, K: Hash, V: View>(
     items: impl IntoIterator<Item = T>,
     key: impl Fn(&T) -> K,
     view: impl Fn(T) -> V,
 ) -> Children {
-    let mut keys = ItemKeys::default();
+    let items = items.into_iter();
+    let mut keys = ItemKeys::of(items.size_hint().0);
     let items = items
-        .into_iter()
-        .map(|item| KeyedChild::new(keys.next(&key(&item)), view(item).view()))
+        .map(|item| KeyedChild::new(keys.next(Key::named(&key(&item))), view(item).view()))
         .collect();
     Children {
         items,

@@ -28,7 +28,7 @@ use gpui::{
 use gpui_base::{A11yDisabledExt, ScrollbarAxis, ScrollbarHandle, TestSupportExt};
 use std::{
     cell::{Cell, RefCell},
-    fmt::Debug,
+    hash::Hash,
     rc::Rc,
 };
 
@@ -74,15 +74,14 @@ pub fn list<T, K, V>(
 ) -> List
 where
     T: Clone + 'static,
-    K: Debug,
+    K: Hash,
     V: View + 'static,
 {
     let items: Vec<T> = items.into_iter().collect();
-    let mut keys = ItemKeys::default();
-    let keys = items.iter().map(|item| keys.next(&key(item))).collect();
+    let names = items.iter().map(|item| Key::named(&key(item))).collect();
     List {
         style: Box::default(),
-        keys: Rc::new(keys),
+        names,
         row: Rc::new(move |index| view(items[index].clone()).view()),
         label: None,
     }
@@ -92,7 +91,8 @@ where
 #[must_use = "a list is only drawn when it is returned or placed inside another widget"]
 pub struct List {
     style: Box<StyleData>,
-    keys: Rc<Vec<Key>>,
+    /// What the app calls each item. Two may have the same name.
+    names: Vec<Key>,
     row: Rc<dyn Fn(usize) -> AnyView>,
     label: Option<String>,
 }
@@ -120,7 +120,8 @@ impl View for List {
             let state = use_native(|| ListState::new(0, ListAlignment::Top, px(OVERDRAW)));
             let known = use_native(Known::default);
             let focus = use_native(|| cx.focus_handle().tab_stop(true));
-            let row_focus = keep_rows(&state, &known, &self.keys, cx);
+            let (keys, row_focus) = keep_rows(&state, &known, self.names, cx);
+            let count = keys.len();
             tab_to_hidden_rows(&state, &row_focus, window, cx);
 
             self.style.settle_border();
@@ -132,14 +133,7 @@ impl View for List {
 
             let view = window.current_view();
             let scrolled = state.clone();
-            let rows = rows(
-                state.clone(),
-                self.keys.clone(),
-                self.row,
-                gap,
-                &focus,
-                row_focus,
-            );
+            let rows = rows(state.clone(), keys, self.row, gap, &focus, row_focus);
             let seen = Rc::new(Cell::new(state.logical_scroll_top()));
             let (moved, measured_at) = (state.clone(), seen.clone());
             let measure = state.clone();
@@ -153,7 +147,7 @@ impl View for List {
 
             let frame = keys_ring(frame, window, cx)
                 .role(Role::List)
-                .aria_size_of_set(self.keys.len())
+                .aria_size_of_set(count)
                 .when_some(self.label, |list, label| list.aria_label(label))
                 .test_support()
                 .track_focus(&focus)
@@ -264,27 +258,46 @@ fn between(
     (Some(least.into()), Some(most.unwrap_or(size).into()))
 }
 
-/// The keys of the items at the last drawing, and the handles of their rows.
-type Known = Rc<RefCell<(Rc<Vec<Key>>, RowFocus)>>;
+/// What the list keeps from the last drawing.
+#[derive(Default)]
+struct KnownRows {
+    names: Vec<Key>,
+    keys: Rc<Vec<Key>>,
+    focus: RowFocus,
+}
+
+type Known = Rc<RefCell<KnownRows>>;
 
 /// One handle for each row, to know which row has the keyboard.
 type RowFocus = Rc<Vec<FocusHandle>>;
 
-/// Brings the list and the handles of its rows up to date with `keys`.
-fn keep_rows(state: &ListState, known: &Known, keys: &Rc<Vec<Key>>, cx: &mut App) -> RowFocus {
+/// Brings the list and the handles of its rows up to date with the items that are called `names`.
+/// Returns the keys of the items, no two of them the same, and the handles.
+fn keep_rows(
+    state: &ListState,
+    known: &Known,
+    names: Vec<Key>,
+    cx: &mut App,
+) -> (Rc<Vec<Key>>, RowFocus) {
     let mut known = known.borrow_mut();
-    let (old_keys, old_focus) = &*known;
-    if old_keys != keys {
-        let mut old: KeyMap<_, _> = old_keys.iter().zip(old_focus.iter()).collect();
+    // Most drawings, such as those of a scroll, find the same items.
+    if known.names != names {
+        let mut unique = ItemKeys::of(names.len());
+        let keys: Vec<Key> = names.iter().map(|&name| unique.next(name)).collect();
+        let mut old: KeyMap<_, _> = known.keys.iter().zip(known.focus.iter()).collect();
         let focus = keys.iter().map(|key| {
             let known = old.remove(key).cloned();
             known.unwrap_or_else(|| cx.focus_handle())
         });
-        let focus = Rc::new(focus.collect::<Vec<_>>());
-        update_rows(state, old_keys, keys, &focus);
-        *known = (keys.clone(), focus);
+        let focus = focus.collect::<Vec<_>>();
+        update_rows(state, &known.keys, &keys, &focus);
+        *known = KnownRows {
+            names,
+            keys: Rc::new(keys),
+            focus: Rc::new(focus),
+        };
     }
-    known.1.clone()
+    (known.keys.clone(), known.focus.clone())
 }
 
 /// Listens for a Tab that has to go to a row that does not show yet.
