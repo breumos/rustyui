@@ -4,7 +4,7 @@ use super::{
     media::svg_icon,
     shared::{fit, keys_ring, mark, marked, native, visual_text},
 };
-use crate::{AnyView, Bind, IntoText, Read, THEME, View, icons, raw};
+use crate::{AnyView, Bind, IntoText, Read, THEME, Theme, View, icons, raw};
 use gpui::{App, Div, ParentElement, Styled, Window, div, px};
 use gpui_base::{Checkbox, Switch};
 
@@ -68,6 +68,7 @@ impl View for Toggle {
 impl Toggle {
     fn build(self, window: &Window, cx: &App) -> AnyView {
         let (on, value, disabled) = (self.value.get(), self.value, self.disabled);
+        let theme = &THEME.get();
         let text = (!self.hide_label).then(|| visual_text(&self.label));
         match self.look {
             Look::CheckBox => raw(fit(marked(
@@ -81,8 +82,9 @@ impl Toggle {
                     cx,
                 ),
                 disabled,
+                theme,
             )
-            .child(check_mark(on))
+            .child(check_mark(on, theme))
             .children(text))),
             Look::Switch => raw(fit(marked(
                 keys_ring(
@@ -95,29 +97,28 @@ impl Toggle {
                     cx,
                 ),
                 disabled,
+                theme,
             )
-            .child(switch_mark(on))
+            .child(switch_mark(on, theme))
             .children(text))),
         }
     }
 }
 
-fn check_mark(on: bool) -> Div {
-    let color = THEME.get().on_primary;
-    mark(on)
+fn check_mark(on: bool, theme: &Theme) -> Div {
+    mark(on, theme)
         .justify_center()
-        .rounded(px(THEME.get().radius.min(4.)))
-        .children(on.then(|| svg_icon(icons::path("check"), Some(color), 12.)))
+        .rounded(px(theme.radius.min(4.)))
+        .children(on.then(|| svg_icon(icons::path("check"), Some(theme.on_primary), 12.)))
 }
 
-fn switch_mark(on: bool) -> Div {
-    let theme = THEME.get();
+fn switch_mark(on: bool, theme: &Theme) -> Div {
     let thumb = if on {
         theme.on_primary
     } else {
         theme.muted_text
     };
-    let track = mark(on)
+    let track = mark(on, theme)
         .mt(px(1.))
         .w(px(32.))
         .h(px(18.))

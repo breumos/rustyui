@@ -260,7 +260,7 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
 
         // The list goes below the button, or above it where only that side has room for it.
         let wanted =
-            (options.len() as f32 * control_height(THEME.get()) + 2. * GAP + 2.).min(LIST_HEIGHT);
+            (options.len() as f32 * THEME.with(control_height) + 2. * GAP + 2.).min(LIST_HEIGHT);
         let below = f32::from(window.viewport_size().height - bounds.bottom()) - GAP - EDGE;
         let above = f32::from(bounds.top()) - GAP - EDGE;
         let upwards = below < wanted && above > below;
@@ -280,7 +280,7 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
             };
             let rows = option_rows(&options, chosen, &opener, &choose);
             let list = keyed_list(label.clone(), options, &opener, typed, choose)
-                .max_h(px((room - 2. * GAP - 2.).max(control_height(THEME.get()))))
+                .max_h(px((room - 2. * GAP - 2.).max(THEME.with(control_height))))
                 .children(rows);
             drop_down(list, &opener, bounds.size.width, window)
         });
@@ -329,7 +329,7 @@ fn closed_box(
     let color = if chosen { theme.text } else { theme.muted_text };
     let arrow = icons::path("chevron_down");
     let measure = canvas(move |bounds, _, _| place.set(bounds), |_, (), _, _| {});
-    field_box(disabled)
+    field_box(disabled, &theme)
         .id("button")
         .relative()
         .justify_between()
@@ -353,10 +353,12 @@ fn opening(
         return button;
     }
     let list = opener.list.clone();
-    tinted_by_pointer(button).on_click(move |_, window, cx| {
-        show();
-        window.focus(&list, cx);
-    })
+    THEME
+        .with(|theme| tinted_by_pointer(button, theme))
+        .on_click(move |_, window, cx| {
+            show();
+            window.focus(&list, cx);
+        })
 }
 
 fn option_rows<T>(
@@ -386,7 +388,7 @@ fn option_rows<T>(
             .flex_none()
             .items_center()
             .gap(px(8.))
-            .h(px(control_height(theme)))
+            .h(px(control_height(&theme)))
             .px(px(8.))
             .rounded(px(theme.radius))
             .cursor_pointer()
@@ -562,12 +564,13 @@ impl<T: Clone + PartialEq + 'static> Choice<T> {
         let current = take_pick(&self.value, &waiting, &self.options, cx);
         let (disabled, count) = (self.disabled, self.options.len());
         let options = self.options.into_iter().enumerate();
+        let theme = &THEME.get();
         let buttons = options.map(|(index, (option, text))| {
             let (value, waiting) = (self.value.clone(), waiting.clone());
             let chosen = option == current;
             let dot = chosen.then(|| {
-                let color = THEME.get().on_primary;
-                div().size(px(6.)).rounded_full().bg(color.hsla())
+                let color = theme.on_primary.hsla();
+                div().size(px(6.)).rounded_full().bg(color)
             });
             let radio = Radio::new(index)
                 .checked(chosen)
@@ -575,8 +578,13 @@ impl<T: Clone + PartialEq + 'static> Choice<T> {
                 .set_position(index + 1, count)
                 .accessibility_label(text.clone())
                 .on_change(move |_, _, window, _| pick(&option, &value, &waiting, window));
-            fit(marked(keys_ring(radio, window, cx), disabled)
-                .child(mark(chosen).justify_center().rounded_full().children(dot))
+            fit(marked(keys_ring(radio, window, cx), disabled, theme)
+                .child(
+                    mark(chosen, theme)
+                        .justify_center()
+                        .rounded_full()
+                        .children(dot),
+                )
                 .child(visual_text(&text)))
         });
         let group = gpui_base::RadioGroup::new("options")

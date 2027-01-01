@@ -26,7 +26,7 @@ pub(super) const ROOM: f32 = 8.;
 
 /// `pixels` made for text of 14 pixels, larger where the text of the theme is larger. Smaller text
 /// does not make them smaller.
-pub(super) fn scaled(pixels: f32, theme: Theme) -> f32 {
+pub(super) fn scaled(pixels: f32, theme: &Theme) -> f32 {
     (pixels * theme.text_size.max(14.) / 14.).round()
 }
 
@@ -39,7 +39,7 @@ pub(super) fn pixels(length: DefiniteLength) -> Option<Pixels> {
 }
 
 /// The height of buttons and fields.
-pub(super) fn control_height(theme: Theme) -> f32 {
+pub(super) fn control_height(theme: &Theme) -> f32 {
     scaled(32., theme)
 }
 
@@ -204,8 +204,7 @@ pub(super) fn field(label: &str, hide_label: bool, control: impl IntoElement) ->
 }
 
 /// The frame around something to type in or choose from.
-pub(super) fn field_box(disabled: bool) -> Div {
-    let theme = THEME.get();
+pub(super) fn field_box(disabled: bool, theme: &Theme) -> Div {
     let field = div()
         .flex()
         .items_center()
@@ -241,11 +240,10 @@ const MARKED_LINE: f32 = 20.;
 
 /// The look shared by controls that are a small mark followed by their text. A text that does not
 /// fit on one line wraps and makes the control taller; the mark stays level with the first line.
-pub(super) fn marked<Control>(control: Control, disabled: bool) -> Control
+pub(super) fn marked<Control>(control: Control, disabled: bool, theme: &Theme) -> Control
 where
     Control: Styled + StatefulInteractiveElement,
 {
-    let theme = THEME.get();
     let (height, line) = (control_height(theme), scaled(MARKED_LINE, theme));
     let control = control
         .flex()
@@ -262,17 +260,17 @@ where
     if disabled {
         control.opacity(0.5).cursor_not_allowed()
     } else {
-        tinted_by_pointer(control)
+        tinted_by_pointer(control, theme)
     }
 }
 
 /// Tints a control under the pointer and while pressed. GPUI does it, also after the pointer left
 /// the window, so then it gets nothing to do.
-pub(super) fn tinted_by_pointer<Control>(control: Control) -> Control
+pub(super) fn tinted_by_pointer<Control>(control: Control, theme: &Theme) -> Control
 where
     Control: Styled + StatefulInteractiveElement,
 {
-    let (hovered, pressed) = tints();
+    let (hovered, pressed) = tints(theme);
     let control = control.cursor_pointer().active(|style| style.bg(pressed));
     if inside() {
         control.hover(|style| style.bg(hovered))
@@ -283,8 +281,7 @@ where
 
 /// The frame of a mark, level with the first line of the text beside it: filled with the main
 /// colour while it is on.
-pub(super) fn mark(on: bool) -> Div {
-    let theme = THEME.get();
+pub(super) fn mark(on: bool, theme: &Theme) -> Div {
     let (fill, line): (Color, Color) = if on {
         (theme.primary, theme.primary)
     } else {

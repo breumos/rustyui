@@ -1,7 +1,7 @@
 //! The colours of controls: tones, the palette of a tone, and the lines and tints around them.
 
 use super::shared::control_height;
-use crate::{Color, Read, THEME, Theme};
+use crate::{Color, Theme};
 use gpui::{Hsla, Styled, px, relative};
 use std::cell::Cell;
 
@@ -24,7 +24,7 @@ impl Tone {
 }
 
 /// What is behind a button, if anything, and the colour of its text.
-fn colors(theme: Theme, tone: Tone) -> (Option<Color>, Color) {
+fn colors(theme: &Theme, tone: Tone) -> (Option<Color>, Color) {
     match tone {
         Tone::Secondary => (Some(theme.surface), theme.text),
         Tone::Primary => (Some(theme.primary), theme.on_primary),
@@ -35,7 +35,7 @@ fn colors(theme: Theme, tone: Tone) -> (Option<Color>, Color) {
 
 /// The background of a button with some of its text colour mixed in, which works on light and dark
 /// backgrounds.
-fn tinted(theme: Theme, tone: Tone, amount: f32) -> Hsla {
+fn tinted(theme: &Theme, tone: Tone, amount: f32) -> Hsla {
     let (background, text) = colors(theme, tone);
     let tint = text.hsla().opacity(amount);
     background.map_or(tint, |color| color.hsla().blend(tint))
@@ -52,7 +52,7 @@ pub(super) struct Palette {
 }
 
 impl Palette {
-    fn of(theme: Theme, tone: Tone) -> Self {
+    fn of(theme: &Theme, tone: Tone) -> Self {
         let (background, text) = colors(theme, tone);
         Self {
             background: background.map(Color::hsla),
@@ -73,7 +73,7 @@ impl Palette {
         let looks = match LAST.get() {
             Some((of, looks)) if of == *theme => looks,
             _ => {
-                let looks = Tone::ALL.map(|tone| Self::of(*theme, tone));
+                let looks = Tone::ALL.map(|tone| Self::of(theme, tone));
                 LAST.set(Some((*theme, looks)));
                 looks
             }
@@ -89,7 +89,7 @@ impl Palette {
             .justify_center()
             .line_height(relative(1.))
             .flex_none()
-            .h(px(control_height(*theme)))
+            .h(px(control_height(theme)))
             .gap(px(6.))
             .px(px(12.))
             .rounded(px(theme.radius))
@@ -108,7 +108,7 @@ impl Palette {
 }
 
 /// The background of a control under the pointer.
-fn hovered(theme: Theme, tone: Tone) -> Hsla {
+fn hovered(theme: &Theme, tone: Tone) -> Hsla {
     // A theme made from `Theme::light()` keeps its light `surface_hover`, also behind light text.
     let (text, behind) = (theme.text, theme.surface_hover);
     let readable = text.contrast(behind, theme.background) >= 4.5;
@@ -120,7 +120,7 @@ fn hovered(theme: Theme, tone: Tone) -> Hsla {
 
 /// The line around a control, at least 3 to 1 against the background, where `border` alone is for
 /// lines that only separate.
-pub(super) fn control_border(theme: Theme) -> Hsla {
+pub(super) fn control_border(theme: &Theme) -> Hsla {
     theme
         .border
         .hsla()
@@ -128,8 +128,7 @@ pub(super) fn control_border(theme: Theme) -> Hsla {
 }
 
 /// The backgrounds of a control without its own colour: under the pointer, and while pressed.
-pub(super) fn tints() -> (Hsla, Hsla) {
-    let theme = THEME.get();
+pub(super) fn tints(theme: &Theme) -> (Hsla, Hsla) {
     let surface = theme.surface.hsla();
     (surface, surface.blend(theme.text.hsla().opacity(0.08)))
 }
@@ -147,10 +146,10 @@ mod tests {
             ..Theme::light()
         };
         let tint = dark.text.hsla().opacity(0.08);
-        let secondary = hovered(dark, Tone::Secondary);
+        let secondary = hovered(&dark, Tone::Secondary);
         assert_eq!(secondary, dark.surface.hsla().blend(tint));
-        assert_eq!(hovered(dark, Tone::Plain), tint);
+        assert_eq!(hovered(&dark, Tone::Plain), tint);
         let light = Theme::light();
-        assert_eq!(hovered(light, Tone::Secondary), light.surface_hover.hsla());
+        assert_eq!(hovered(&light, Tone::Secondary), light.surface_hover.hsla());
     }
 }

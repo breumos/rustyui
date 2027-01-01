@@ -126,9 +126,9 @@ impl View for Button {
         extent.announce();
         let (theme, disabled) = (&THEME.get(), self.disabled);
         let (height, padding, text_size, icon_size) = match self.size {
-            ButtonSize::Small => (scaled(24., *theme), 8., Some(theme.text_size - 2.), 14.),
-            ButtonSize::Medium => (control_height(*theme), 12., None, 16.),
-            ButtonSize::Large => (scaled(40., *theme), 16., Some(theme.text_size + 2.), 20.),
+            ButtonSize::Small => (scaled(24., theme), 8., Some(theme.text_size - 2.), 14.),
+            ButtonSize::Medium => (control_height(theme), 12., None, 16.),
+            ButtonSize::Large => (scaled(40., theme), 16., Some(theme.text_size + 2.), 20.),
         };
         let name = SharedString::from(self.name);
         let ring = Ring::new(theme);

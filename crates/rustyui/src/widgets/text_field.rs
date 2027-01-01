@@ -331,7 +331,7 @@ impl InputBody {
     }
 
     fn frame(&self) -> Div {
-        let mut frame = field_box(false).flex_none();
+        let mut frame = THEME.with(|theme| field_box(false, theme)).flex_none();
         if self.disabled {
             // Not faded as other disabled controls are: a faded value looks like a placeholder.
             frame = frame.bg(THEME.get().surface.hsla()).cursor_not_allowed();
