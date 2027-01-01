@@ -1,6 +1,6 @@
 # Performance plan
 
-Rev: 1 | Updated: 2027-01-01 | Serves: NF-01 and NF-02 in `rules/alpha.md`
+Rev: 2 | Updated: 2027-01-01 | Serves: NF-01 and NF-02 in `rules/alpha.md`
 
 What we change in RustyUI to make drawing faster, in which order, and how each step is checked. **Nothing
 here is built yet.**
@@ -42,7 +42,6 @@ One pull request each, in this order. Gains without a measurement are marked as 
 | P-05 | Less bookkeeping per widget | `mount.rs` | Small |
 | P-06 | `select` on atoms | `state.rs`, `runtime.rs` | Fewer draws |
 | P-07 | Urgent and less urgent updates | Not designed | Input stays quick during heavy updates |
-| P-08 | Build advice for apps | `README.md` | Not known for link-time optimization |
 
 ### P-01 Speed check in CI
 
@@ -114,11 +113,6 @@ read stayed the same. The final form goes into `docs/api.md`.
 Typing and pressing come first, heavy updates may wait, like transitions in React (U-23). This needs a design of
 its own first.
 
-### P-08 Build advice for apps
-
-- Measure link-time optimization and `codegen-units = 1` before advising them.
-- Name mimalloc and jemalloc as an option. The app picks its allocator, never the library.
-
 ## When a step is done
 
 - All tests pass, and new behaviour has tests.
@@ -163,6 +157,7 @@ Number 2 can be done early. The others wait until GPUI's design has settled.
 | Our own layout or a layer that skips widgets | U-30 |
 | Asking app code to mark what may be skipped | BR-06 |
 | An allocator built into the library | It is the app's choice |
+| Build advice for apps (was P-08) | Dismissed by the owner |
 
 ## Measuring again
 
